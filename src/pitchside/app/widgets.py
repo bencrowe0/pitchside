@@ -15,7 +15,7 @@ TICK = "Show"
 
 # Widget keys made by the app start with one of these. Streamlit forgets a widget's value when its page isn't shown;
 # `keep_state` copies them into plain session state on every run, so switching pages and back restores everything.
-PERSIST_PREFIXES = ("source", "f_", "table_view_", "tf", "tr_", "tg_", "ex", "ef", "sql_", "rp_")
+PERSIST_PREFIXES = ("source", "f_", "table_view_", "tf", "tr_", "tg_", "ex", "ef", "sql_", "rp_", "pl_", "tm_")
 NOT_SETTABLE = ("__all", "__none")   # buttons can't be written to session state
 
 

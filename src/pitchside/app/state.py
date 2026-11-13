@@ -122,3 +122,22 @@ def labels(name: str, column: str) -> dict:
 
 def files_size(name: str, view: str) -> int:
     return sum(p.stat().st_size for p in source(name).view_files(view) if Path(p).exists())
+
+
+@st.cache_data(max_entries=512, show_spinner=False)
+def _fig(config_path, name, fp, relpath, _build) -> bytes:
+    path = _sources(config_path)[1][name].cache.dir / "figs" / relpath
+    if path.exists():
+        return path.read_bytes()
+    data = _build()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".part")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+    return data
+
+
+def figure(name: str, relpath: str, build) -> bytes:
+    """A PNG drawn once per data fingerprint: on disk under `.cache/<source>/<fp>/figs/<relpath>`, then in memory.
+    Put every input that changes the drawing (ids, options, a version) in `relpath`."""
+    return _fig(config_arg(), name, source(name).cache.fp, relpath, build)

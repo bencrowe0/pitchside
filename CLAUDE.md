@@ -75,6 +75,15 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
 - Gotcha: Streamlit doesn't reload changed imported modules on rerun; restart the server after editing them.
 - Gotcha (13 Nov): the page scripts live in `app/views/`, not `app/pages/`. A `pages/` folder beside `main.py` makes
   Streamlit run a deep-linked page on a cold start without `main.py` (no sidebar, KeyError on `source`).
+- 2026-11-13, Ben's feedback on the match report (all built): text too small, so each panel is its own image,
+  two teams side by side, and a click on any image opens it full screen (Streamlit's fullscreen button stretched over
+  the image in `app/theme.py`); average shape in and out of possession; a player focus in the match report; player and
+  team report pages with comparisons (up to 3); a warning mark or intervals where data is too thin. Reference: Ben
+  Griffis' player report. Ideas needing more data: `docs/report-ideas.md`.
+- Report uncertainty (13 Nov, `football/stats.py` docstring): 90% intervals (Poisson counts, Wilson shares, t across
+  matches for sums), mapped to a percentile range; noisy = range over 50 points or under the minutes threshold
+  (default 180). Role weights (`stats.ROLES`) are Claude's first draft, not agreed.
+- The sidebar is resizable again: width comes from `initial_sidebar_state=380` (main.py), not a CSS width rule.
 - Match report speed (13 Nov): `report.py` memoises per (Database, match) and the page caches each PNG on disk
   (`.cache/<source>/<fp>/report/<match>_v<VERSION>.png`): about 1.5 s for a new match, instant after.
 

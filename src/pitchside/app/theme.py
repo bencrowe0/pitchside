@@ -31,7 +31,7 @@ CSS = f"""
 html, body, [class*="css"], .stMarkdown, .stText, label, button, input, textarea, select {{
   font-family: '{FONT}', 'Arial Narrow', sans-serif !important; letter-spacing: 0.01em; }}
 .stApp {{ background: {BG}; }}
-section[data-testid="stSidebar"] {{ background: {PANEL}; border-right: 1px solid {LINE}; width: 380px !important; min-width: 380px !important; }}
+section[data-testid="stSidebar"] {{ background: {PANEL}; border-right: 1px solid {LINE}; }}
 .block-container {{ padding-top: 1.6rem; max-width: 1500px; }}
 h1 {{ font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; font-size: 1.7rem !important;
       border-left: 5px solid {ACCENT}; padding-left: 0.6rem; }}
@@ -54,6 +54,14 @@ label, [data-testid="stWidgetLabel"] p {{ text-transform: uppercase; letter-spac
 div[data-testid="stPopover"] button {{ background: {PANEL}; border: 1px solid {LINE}; justify-content: space-between; }}
 .stButton button[kind="primary"] {{ text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; }}
 [data-testid="stCaptionContainer"] {{ color: {MUTED}; }}
+/* Click an image to open it fullscreen (Ben, 13 Nov): Streamlit's own fullscreen button, stretched invisibly over
+   the whole image; clicking again closes it. */
+[data-testid="stFullScreenFrame"]:has([data-testid="stImage"]) > div {{ position: relative; }}
+[data-testid="stFullScreenFrame"]:has([data-testid="stImage"]) [data-testid="stElementToolbar"] {{
+  position: absolute !important; inset: 0 !important; opacity: 0 !important; z-index: 3; }}
+[data-testid="stFullScreenFrame"]:has([data-testid="stImage"]) [data-testid="stElementToolbar"] *,
+[data-testid="stFullScreenFrame"]:has([data-testid="stImage"]) [data-testid="stElementToolbar"] button {{
+  width: 100% !important; height: 100% !important; max-width: none !important; cursor: zoom-in; }}
 </style>
 """
 

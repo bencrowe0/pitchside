@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-VERSION = "4"              # bump when a definition or the figure changes, so cached reports are redrawn
+VERSION = "5"              # bump when a definition or the figure changes, so cached reports are redrawn
 BOX_DEPTH = 16.5
 BOX_HALF_WIDTH = 20.16
 HIGH_REGAIN_M = 40.0      # a regain within this distance of the opponent's goal line
@@ -424,3 +424,77 @@ def timeline(db, mid: int, window: int = 5) -> pd.DataFrame:
     per = p.groupby(["team_id", "minute"]).xthreat.sum().reindex(idx, fill_value=0.0).reset_index()
     per["rolling"] = per.groupby("team_id").xthreat.transform(lambda s: s.rolling(window, min_periods=1).sum())
     return per
+
+
+# -- shape and players ----------------------------------------------------------------------------------------------
+_DIR = ("CASE WHEN ({t} = m.home_team_id) = ((CASE {p} WHEN 1 THEN m.home_side_1 ELSE m.home_side_2 END) "
+        "= 'left_to_right') THEN 1 ELSE -1 END")
+
+
+@_memo
+def average_shape(db, mid: int, team_id: int) -> pd.DataFrame:
+    """Each player's average position with the team in possession ('in') and out of it ('out'), over the same
+    unchanged-XI spell as the pass network, in the team's attacking frame."""
+    start, end, players_on = network_window(db, mid, team_id)
+    ids = ", ".join(map(str, players_on))
+    df = db.df(f"""
+        WITH {_dirs(int(mid))}
+        SELECT p.player_id, CASE WHEN f.possession_team_id = {int(team_id)} THEN 'in' ELSE 'out' END AS state,
+               avg(p.x_s * d.d) AS x, avg(p.y_s * d.d) AS y, avg(p.detected::INT) AS seen_share, count(*) AS frames
+        FROM positions p
+        JOIN frames f ON f.match_id = p.match_id AND f.frame = p.frame
+        JOIN dirs d ON d.team_id = p.team_id AND d.period = p.period
+        WHERE p.match_id = {int(mid)} AND p.team_id = {int(team_id)} AND f.possession_team_id IS NOT NULL
+          AND p.frame BETWEEN {start} AND {end} AND p.player_id IN ({ids})
+        GROUP BY 1, 2""")
+    names = db.df(f"""SELECT player_id, short_name, number, role_acronym FROM lineups
+                      WHERE match_id = {int(mid)} AND player_id IN ({ids})""")
+    out = df.merge(names, on="player_id")
+    out.attrs.update(from_min=_minute(db, mid, start), to_min=_minute(db, mid, end))
+    return out
+
+
+def _match_filter(mids) -> str:
+    return "" if mids is None else f"AND p.match_id IN ({', '.join(str(int(m)) for m in mids) or 'NULL'})"
+
+
+@_memo
+def player_positions(db, player_id: int, mids: tuple | None = None, step: int = 5) -> pd.DataFrame:
+    """A player's tracking positions (every `step`-th frame) in his team's attacking frame, with whether his team had
+    the ball. `mids`: a tuple of match ids, or None for all his matches."""
+    return db.df(f"""
+        SELECT p.match_id, p.frame, p.x_s * {_DIR.format(t='p.team_id', p='p.period')} AS x,
+               p.y_s * {_DIR.format(t='p.team_id', p='p.period')} AS y, p.detected, p.speed,
+               f.possession_team_id = p.team_id AS in_possession, f.possession_team_id IS NULL AS no_possession
+        FROM positions p JOIN matches m USING (match_id)
+        JOIN frames f ON f.match_id = p.match_id AND f.frame = p.frame
+        WHERE p.player_id = {int(player_id)} AND p.frame % {int(step)} = 0 {_match_filter(mids)}""")
+
+
+@_memo
+def player_events(db, player_id: int, mids: tuple | None = None) -> pd.DataFrame:
+    """A player's events (possessions, runs, passing options, engagements) in his team's attacking frame: x0/y0 the
+    start, x1/y1 the end (a pass's reception or target point for possessions ending in a pass)."""
+    d = _DIR.format(t="p.team_id", p="p.period")
+    return db.df(f"""
+        SELECT p.match_id, p.event_id, p.type, p.subtype, p.minute_start AS minute, p.start_type, p.end_type,
+               p.pass_outcome, p.carry, p.targeted, p.received, p.dangerous, p.player_targeted_xthreat AS xthreat,
+               p.start_x * {d} AS x0, p.start_y * {d} AS y0,
+               CASE WHEN p.end_type = 'pass' THEN coalesce(p.player_targeted_x_reception, p.player_targeted_x_pass)
+                    ELSE p.end_x * {d} END AS x1,
+               CASE WHEN p.end_type = 'pass' THEN coalesce(p.player_targeted_y_reception, p.player_targeted_y_pass)
+                    ELSE p.end_y * {d} END AS y1,
+               p.end_x * {d} AS xe, p.end_y * {d} AS ye
+        FROM events p JOIN matches m USING (match_id)
+        WHERE p.player_id = {int(player_id)} {_match_filter(mids)}
+        ORDER BY p.match_id, p.frame_start""")
+
+
+@_memo
+def threat_leaders(db, mid: int, n: int = 12) -> pd.DataFrame:
+    """Players by SkillCorner xThreat of their completed passes in the match."""
+    p = passes(db, mid)
+    p = p[p.complete]
+    g = p.groupby(["team_id", "player_id"]).xthreat.sum().reset_index()
+    names = db.df(f"SELECT player_id, short_name FROM lineups WHERE match_id = {int(mid)}")
+    return g.merge(names, on="player_id").sort_values("xthreat", ascending=False).head(n)

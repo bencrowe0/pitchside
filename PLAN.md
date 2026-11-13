@@ -208,7 +208,7 @@ Targets (checked in verification):
 - **Ben tries:** browse events and players for a match; completeness by event type; a few explore charts.
 
 **Match report (proposed 13 Nov after Ben's example, a match dashboard by @BeGriffis; Ben chose it before phase 2,
-13 Nov). First version built 13 Nov:** `football/report.py` (numbers), `football/report_fig.py` (figure),
+13 Nov). First version built 13 Nov; reworked the same day after Ben's feedback (larger panels, shape in and out of possession, player focus, player and team report pages, comparisons, noise marks; see CLAUDE.md decisions and `docs/report-ideas.md`):** `football/report.py` (numbers), `football/report_fig.py` (figure),
 `app/pages/report.py`. Built: everything below except zone-to-zone pass flows, average shape in and out of possession,
 and line height and block length per phase (these wait for phase 4's measures). Changes from the spec: goals come from
 the events' running score (the goal labels missed or mis-credited 4 of 20 matches); the pass network uses the team's
