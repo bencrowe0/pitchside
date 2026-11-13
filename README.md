@@ -1,0 +1,70 @@
+# pitchside
+
+A local app for exploring football tracking and event data: browse and profile tables, chart columns, find moments,
+and play them back on a pitch with overlays (trails, formation lines, Voronoi, pitch control, facing, vision cones,
+ghosts), then export clips. Built first for Ben's Analytics Cup 2.0 exploration (SkillCorner A-League data), and
+structured so other projects can plug in their own data. **Work in progress: phase 0 (setup) done.**
+
+Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only and nothing in it feeds the entry.
+
+## Status
+
+| Phase | What | State |
+|---|---|---|
+| 0 | Setup, library check | done (13 Nov 2026) |
+| 1 | Data layer, caching, table and explore pages | next |
+| 2 | Playback component and pitch view | |
+| 3 | Overlays | |
+| 4 | Team page, match timeline, saved moments, typical-shape ghost | |
+| 4b | Clip export (MP4/GIF) | |
+| 5 | Docs and portfolio | |
+
+The full plan, with each phase's checks: `PLAN.md`.
+
+## How it's built
+
+Three layers, each usable on its own:
+- **`pitchside.core`**: generic tables from any folder of parquet/CSV files or a DuckDB file. Sources, DuckDB
+  connections, caching, column profiles. Nothing football-specific.
+- **`pitchside.football`**: a standard tracking model (metres, origin at the centre spot, x along the pitch) that each
+  data provider's adapter converts into; geometry (orientation, back line, block, Voronoi, control), team-shape
+  measures, playback windows. Plain Python, importable from notebooks.
+- **`pitchside.player`**: the playback component, usable in any Streamlit app.
+- **`pitchside.app`**: the Streamlit pages, thin, calling the layers above.
+
+## How to run
+
+Needs Python 3.12+.
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate             # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+copy pitchside.example.toml pitchside.toml   # then set the paths to your data
+pitchside run                      # from phase 1
+```
+
+## Library check (13 Nov 2026)
+
+Checked against the football-analytics toolkit (`../../notes/toolkit.md`) before building anything by hand.
+
+| Library | Verdict |
+|---|---|
+| Streamlit 1.67 | **Used** for the app. Its new `st.components.v2` API runs custom components without an iframe or a JavaScript build step. |
+| plotly 7.1 | **Used** for every static chart (explore, team, timeline, the paused pitch). **Not** for playback: animation speed is fixed when a figure is built, any Streamlit rerun restarts it, Python can't read the current frame back, and heatmaps need a full redraw every frame. |
+| DuckDB 2.0 | **Used** as the query layer: joins on the fly over parquet, all matches as one table without loading them into memory. |
+| streamlit-soccer 0.0.1 (Devin Pleuler, Jan 2025) | **Not used**: a thin wrapper over one d3 file that loops frames with no play/pause, scrubber, speed, hover or overlays, and its end-of-clip check is broken. |
+| SkillCorner's `viz_tools/SkillCorner_Tracking_Viewer.html` (opendata, MIT, © 2020 SkillCorner) | **Borrowed from** for the playback component's drawing and timing (canvas playback, scrubber, speed, Voronoi, pitch control). Its notice stays in any file that borrows code. |
+| mplsoccer 1.8.1 | **Used** for static pitches and the Voronoi of the paused frame (`Pitch.voronoi`), rather than hand-clipping scipy cells. |
+| mplsoccer `animate` branch (unreleased, commit `95c2edc`, 27 Oct 2026) | **Used for clip export (phase 4b)**: `mplsoccer.animation` with layer classes for scatter, trails, hulls, lines, arrows, surfaces, polygons, scoreboard and camera follow. Pinned to the commit, kept as a local wheel, behind an optional extra and one wrapper module, until it's released. It renders files (matplotlib), so it's not the in-browser player. |
+| ligafooty 0.3 (PyPI, last updated May 2025) | **Not used**: built on kloppy and mplsoccer, it renders animations (no in-browser playback); mplsoccer's own animation module covers rendered clips with more layers. |
+| databallpy, accessible-space, PitchAura | **Not used in the viewer.** These are pitch-control and space models; the viewer's control layer is a visual aid with no fitted parameters. They stay candidates for analyses (Cup idea D). |
+| ffmpeg via imageio-ffmpeg | For MP4 export (phase 4b), as a bundled binary so nothing is installed system-wide. |
+
+## Tools
+
+Streamlit, plotly, DuckDB, pandas, numpy, scipy, pyarrow, mplsoccer; pytest. JavaScript: d3, d3-delaunay (vendored).
+
+## Licence
+
+MIT. Code borrowed from SkillCorner's viewer keeps SkillCorner's MIT notice.

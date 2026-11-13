@@ -1,0 +1,16 @@
+# Copy to pitchside.toml (gitignored) and set the paths for this machine. Relative paths are from this folder.
+# One [sources.<name>] block per data source. Sources are never mixed in one view.
+
+[cache]
+dir = ".cache"
+
+# The Analytics Cup 2.0 data: SkillCorner A-League 2024/25, cleaned by the analytics-cup-2 repo.
+[sources.cup]
+adapter = "skillcorner"
+clean_dir = "../2026-11_analytics-cup-2/data/clean"
+opendata_dir = "../../../football-data/data/skillcorner/data"
+
+# Any folder of parquet/CSV files or a DuckDB database: table and explore pages only.
+# [sources.football_db]
+# adapter = "tables"
+# path = "../../../football-data/football.duckdb"

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pitchside"
+version = "0.1.0"
+description = "A local viewer for football tracking and event data: tables, charts, playback with overlays, clips."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "streamlit>=1.67",
+    "plotly>=7.1",
+    "duckdb>=2.0",
+    "pandas>=2.2",
+    "numpy>=2.0",
+    "scipy>=1.11",
+    "pyarrow>=15",
+]
+
+[project.optional-dependencies]
+# Clip export uses mplsoccer's animation module, unreleased as of Nov 2026: pinned to a commit in phase 4b.
+export = ["imageio-ffmpeg>=0.5"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+pitchside = "pitchside.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"pitchside.player" = ["*.js", "*.css", "vendor/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: renders clips or reads whole matches"]

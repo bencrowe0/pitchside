@@ -1,0 +1,52 @@
+# CLAUDE.md: pitchside
+
+> **Before analysis or modelling work, read** `../../notes/analysis-checklist.md` (best practice) and
+> `../../notes/toolkit.md` (libraries by task, and its "Don't rebuild these" table). Say which items shaped the
+> approach and which libraries were picked; record them in the README's "Practices applied" and "Tools". If those
+> paths aren't there (a clone or cloud session), they're in the `bencrowe0/football-analytics` repo under `notes/`.
+> Rule source: `../../../CLAUDE.md`.
+
+## What this is
+
+A local Streamlit app for exploring football tracking and event data (tables, charts, playback with overlays, clip
+export). Built 13 Nov 2026 onwards for Ben's Analytics Cup 2.0 EDA, structured to be reused by other projects. Own repo
+(own-repo rule: a system with its own environment), untracked by football-analytics. GitHub `bencrowe0/pitchside`
+(private; Ben creates it; push only on his yes). Full plan with every phase: `PLAN.md` (agreed 13 Nov). Spec it came
+from: `../2026-11_analytics-cup-2/explore/viewer/SPEC.md`.
+
+## Rules
+
+- **Not part of the Cup entry.** It reads the Cup's `data/clean/` read-only. Nothing here goes into the entry's code,
+  README or requirements; anything the entry needs is reimplemented there. Never mix another source into a Cup view.
+- **Built in phases; Ben tries each phase on the real data before the next starts.**
+- Layering: `app` → `football` → `core`, never the other way. `core` stays football-free. Pages are thin.
+- New data providers come in as adapters that pass `football/contract.py` (`pitchside check-adapter <source>`); pages
+  never branch on provider.
+- Caching: everything cached is keyed by (source, fingerprint, parameters); derived tables live in `.cache/`, never
+  next to the source data.
+- mplsoccer's animation module is unreleased: only through `pitchside/export.py`, pinned to a commit, optional extra.
+- `core.autocrlf=false`; Python scripts that rewrite tracked files pass `newline="\n"`. Stage named paths.
+
+## Data
+
+Configured per machine in `pitchside.toml` (gitignored; template `pitchside.example.toml`). The Cup source reads
+`../2026-11_analytics-cup-2/data/clean/` (built by that repo's `scripts/clean.py` and `scripts/clean_pose.py`) and the
+SkillCorner opendata clone at `../../../football-data/data/skillcorner/data` (`match.json`, phases CSV).
+
+## How to run
+
+From this folder, with the venv: `pip install -r requirements.txt`, then `pitchside run` (from phase 1). Tests:
+`pytest` (slow ones: `pytest -m slow`).
+
+## Decisions
+
+- 2026-11-13: name `pitchside`; own repo; phases with Ben trying each; caching and reuse as first-class goals (Ben).
+- 2026-11-13: playback is a custom `st.components.v2` component (plain JavaScript, d3 vendored), not plotly animation;
+  plotly for static charts; DuckDB as the query layer; clip export via mplsoccer's `animate` branch (commit `95c2edc`),
+  MP4 default, GIF option (library check in README).
+- 2026-11-13: ghosting = "same players 1–3 s earlier" and "typical shape for the team (or league) given ball zone and
+  phase"; a model-based ghost is an idea, not built. Vision cones from estimated facing blurred by its uncertainty.
+- 2026-11-13: re-estimating unseen positions isn't needed for SkillCorner (its estimates already use later frames;
+  only 35 of 522 jumps sit at a seen/unseen change). Estimated players are shown hollow, fading with time unseen.
+
+_Tasks for this project go in the football tracker (`../../../TASKS.md`), not here._

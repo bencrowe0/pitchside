@@ -1,0 +1,12 @@
+# Python 3.12+ (tested on 3.12.10). Exact versions; install with
+#   pip install -r requirements.txt
+streamlit==1.67.0
+plotly==7.1.0
+duckdb==2.0.0
+pandas==3.1.1
+numpy==2.5.4
+scipy==1.18.1
+pyarrow==26.0.1
+pytest==9.2.0
+# this repo's own code (src/pitchside)
+-e .
