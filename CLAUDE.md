@@ -49,4 +49,23 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
 - 2026-11-13: re-estimating unseen positions isn't needed for SkillCorner (its estimates already use later frames;
   only 35 of 522 jumps sit at a seen/unseen change). Estimated players are shown hollow, fading with time unseen.
 
+- 2026-11-13, Ben's feedback on phase 1 (all built):
+  - every multiple choice is a **dropdown of tick boxes** with type-to-find and a list filter (`widgets.pick_many`),
+    never Streamlit's tag multiselect;
+  - **Football Manager style**: dark navy, condensed type (Barlow Semi Condensed), uppercase labels, green accent
+    (`app/theme.py`; Streamlit theme flags passed by `pitchside run` and `.claude/launch.json`); wider sidebar;
+  - **choices survive page switches** (`widgets.keep_state` + `init` for defaults; "none" options are strings,
+    because a restored None shows as an empty widget). Tabs and expander states still reset;
+  - column filters on Table and Explore (shared `colfilters.py`); **values offered follow every other filter**
+    (pick a match, the player list holds that match's players); ids filtered by ticking named values;
+  - sidebar filters reach every table that can take them (team via home/away on matches) and pages say which
+    filters applied or didn't;
+  - Explore: a chart chooser per column kinds; x/y columns draw on a pitch (heatmap, scatter); "same attacking
+    direction" toggle flips each team's coordinates per half (`home_side_1/2`); scatter never silently becomes a
+    density chart;
+  - a Roadmap page shows what's built vs planned (Ben didn't know what Explore was meant to cover).
+- 2026-11-13: Ben expected basic match analysis (example: a match dashboard by @BeGriffis). A **match report** page
+  is specced in PLAN.md (SkillCorner has no xG: shots and goals only). Open: build it before or after phase 2.
+- Gotcha: Streamlit doesn't reload changed imported modules on rerun; restart the server after editing them.
+
 _Tasks for this project go in the football tracker (`../../../TASKS.md`), not here._

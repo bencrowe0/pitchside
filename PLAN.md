@@ -426,5 +426,4 @@ Display options (not layers): camera follow (zoom and pan with the ball or a cho
 
 ## Housekeeping before phase 0
 
-- Ben asked about the permission prompts. Once out of plan mode, offer the `fewer-permission-prompts` skill: it adds
-  his common read-only commands to `.claude/settings.json`.
+- Done 13 Nov: `fewer-permission-prompts` run; allowlist in the base folder's `.claude/settings.json`.

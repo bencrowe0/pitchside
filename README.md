@@ -3,7 +3,7 @@
 A local app for exploring football tracking and event data: browse and profile tables, chart columns, find moments,
 and play them back on a pitch with overlays (trails, formation lines, Voronoi, pitch control, facing, vision cones,
 ghosts), then export clips. Built first for Ben's Analytics Cup 2.0 exploration (SkillCorner A-League data), and
-structured so other projects can plug in their own data. **Work in progress: phase 1 done, for Ben to try.**
+structured so other projects can plug in their own data. **Work in progress: phase 1 done and refined with Ben (13 Nov); next: the match report or the pitch view (his call).**
 
 Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only and nothing in it feeds the entry.
 
@@ -12,7 +12,7 @@ Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only
 | Phase | What | State |
 |---|---|---|
 | 0 | Setup, library check | done (13 Nov 2026) |
-| 1 | Data layer, caching, table, explore and SQL pages | done (13 Nov 2026), Ben trying |
+| 1 | Data layer, caching, table, explore and SQL pages, roadmap page | done (13 Nov 2026) |
 | 2 | Playback component and pitch view | |
 | 3 | Overlays | |
 | 4 | Team page, match timeline, saved moments, typical-shape ghost | |
