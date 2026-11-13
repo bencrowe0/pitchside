@@ -13,11 +13,15 @@ PHASES = [
         "SQL: read-only DuckDB queries over every table.",
         "Sidebar filters (matches, team, half, phases) applied wherever a table has the column.",
     ]),
-    ("Match report (proposed 13 Nov, to confirm)", "Not built", [
-        "One page per match in the spirit of a match dashboard: score and summary table (possession, field tilt, "
-        "passes, line breaks, runs in behind, shots, regains, PPDA, distance covered), pass networks from tracking "
-        "average positions, passes into the final third and box, shot map, xThreat zones, defensive actions, pass "
-        "flows, a game-control timeline. Exportable as an image.",
+    ("Match report (first version)", "Built (13 Nov)", [
+        "One figure per match, downloadable as PNG: score, summary table (possession, field tilt, passes into the "
+        "final third and box, crosses, line breaks, xThreat, runs in behind, shots, goals, regains, counter-press "
+        "regains, PPDA, corners, free kicks, distance, high-speed running, seen share), a game-control timeline, "
+        "and per team: pass network on tracking average positions, passes into the final third and box, where "
+        "xThreat came from, on-ball engagements by outcome, shot map.",
+        "Under it, the numbers with the definition of each.",
+        "Not yet: zone-to-zone pass flows, average shape in and out of possession, line height and block length "
+        "per phase (these come with phase 4's measures).",
     ]),
     ("Phase 2: pitch view and playback", "Next", [
         "Find a moment (filters on event type, line breaks, runs in behind...), see it on a pitch: 22 players, "
@@ -49,5 +53,6 @@ st.markdown("""
 - **Table:** does every table you expect open; are completeness and the by-group view useful; do filters behave.
 - **Explore:** try a few column pairs and switch between the charts offered; is anything you'd want missing?
 - **SQL:** try a query of your own (examples on the page).
+- **Match report:** open a few matches you know; do the numbers and panels make sense; what's missing or unclear?
 - Anything slow, confusing or missing: say so before phase 2.
 """)

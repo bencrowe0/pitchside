@@ -3,7 +3,7 @@
 A local app for exploring football tracking and event data: browse and profile tables, chart columns, find moments,
 and play them back on a pitch with overlays (trails, formation lines, Voronoi, pitch control, facing, vision cones,
 ghosts), then export clips. Built first for Ben's Analytics Cup 2.0 exploration (SkillCorner A-League data), and
-structured so other projects can plug in their own data. **Work in progress: phase 1 done and refined with Ben (13 Nov); next: the match report or the pitch view (his call).**
+structured so other projects can plug in their own data. **Work in progress: phase 1 done and refined with Ben (13 Nov); match report first version built (13 Nov), Ben to try it; next: the pitch view and playback (phase 2).**
 
 Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only and nothing in it feeds the entry.
 
@@ -13,6 +13,7 @@ Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only
 |---|---|---|
 | 0 | Setup, library check | done (13 Nov 2026) |
 | 1 | Data layer, caching, table, explore and SQL pages, roadmap page | done (13 Nov 2026) |
+| MR | Match report: summary table, pass networks, final-third passes, xThreat zones, engagements, shots, game-control timeline; PNG download | first version (13 Nov 2026), Ben to try |
 | 2 | Playback component and pitch view | |
 | 3 | Overlays | |
 | 4 | Team page, match timeline, saved moments, typical-shape ghost | |
@@ -56,7 +57,8 @@ Checked against the football-analytics toolkit (`../../notes/toolkit.md`) before
 | DuckDB 2.0 | **Used** as the query layer: joins on the fly over parquet, all matches as one table without loading them into memory. |
 | streamlit-soccer 0.0.1 (Devin Pleuler, Jan 2025) | **Not used**: a thin wrapper over one d3 file that loops frames with no play/pause, scrubber, speed, hover or overlays, and its end-of-clip check is broken. |
 | SkillCorner's `viz_tools/SkillCorner_Tracking_Viewer.html` (opendata, MIT, © 2020 SkillCorner) | **Borrowed from** for the playback component's drawing and timing (canvas playback, scrubber, speed, Voronoi, pitch control). Its notice stays in any file that borrows code. |
-| mplsoccer 1.8.1 | **Used** for static pitches and the Voronoi of the paused frame (`Pitch.voronoi`), rather than hand-clipping scipy cells. |
+| mplsoccer 1.8.1 | **Used** for the match report figure (SkillCorner pitch type, `bin_statistic`/`heatmap`, arrows, lines) and, from phase 2, static pitches and the Voronoi of the paused frame (`Pitch.voronoi`), rather than hand-clipping scipy cells. |
+| socceraction (xT) | **Not used for the match report**: SkillCorner's own xThreat comes with every passing option, so the report sums that instead of fitting an xT grid on 20 matches. |
 | mplsoccer `animate` branch (unreleased, commit `95c2edc`, 27 Oct 2026) | **Used for clip export (phase 4b)**: `mplsoccer.animation` with layer classes for scatter, trails, hulls, lines, arrows, surfaces, polygons, scoreboard and camera follow. Pinned to the commit, kept as a local wheel, behind an optional extra and one wrapper module, until it's released. It renders files (matplotlib), so it's not the in-browser player. |
 | ligafooty 0.3 (PyPI, last updated May 2025) | **Not used**: built on kloppy and mplsoccer, it renders animations (no in-browser playback); mplsoccer's own animation module covers rendered clips with more layers. |
 | databallpy, accessible-space, PitchAura | **Not used in the viewer.** These are pitch-control and space models; the viewer's control layer is a visual aid with no fitted parameters. They stay candidates for analyses (Cup idea D). |
@@ -64,7 +66,22 @@ Checked against the football-analytics toolkit (`../../notes/toolkit.md`) before
 
 ## Tools
 
-Streamlit, plotly, DuckDB, pandas, numpy, scipy, pyarrow, mplsoccer; pytest. JavaScript: d3, d3-delaunay (vendored).
+Streamlit, plotly, DuckDB, pandas, numpy, scipy, pyarrow, mplsoccer, matplotlib; pytest. JavaScript: d3, d3-delaunay (vendored).
+
+## Practices applied (analysis checklist)
+
+- **§2 verify before using:** the match report's goals are reconciled with the official score on every match. The
+  events' goal-interruption labels matched in 16 of 20 Cup matches and the events' running score in 19, so goals come
+  from the running score (one goal's label sat on the scorer's own shot as `goal_against`). Raw event coordinates and
+  reception points are tested against tracking (`tests/test_report.py`).
+- **§3 simple, honest metrics:** each number on the report has its definition beside it. Where the data differs from
+  the usual metric, the label says so (PPDA from SkillCorner engagements; xThreat, not xG; no xG exists in this data).
+- **§5 limits:** estimated positions are flagged with a seen share on every tracking measure, and passes without a
+  recorded possession are named as missing.
+- **§6 communicate:** headline score and summary first, panels underneath; titles say what's shown; source on the
+  figure; colour-blind-safe team colours (Paul Tol's vibrant cyan/orange), not kit colours, which vanish on the dark
+  background.
+- **§7 reproducible:** pinned `requirements.txt`; tests run against the real data.
 
 ## Licence
 

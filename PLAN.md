@@ -207,7 +207,13 @@ Targets (checked in verification):
   - a frame-window query reads only the expected row groups.
 - **Ben tries:** browse events and players for a match; completeness by event type; a few explore charts.
 
-**Match report (proposed 13 Nov after Ben's example, a match dashboard by @BeGriffis; order to confirm)**
+**Match report (proposed 13 Nov after Ben's example, a match dashboard by @BeGriffis; Ben chose it before phase 2,
+13 Nov). First version built 13 Nov:** `football/report.py` (numbers), `football/report_fig.py` (figure),
+`app/pages/report.py`. Built: everything below except zone-to-zone pass flows, average shape in and out of possession,
+and line height and block length per phase (these wait for phase 4's measures). Changes from the spec: goals come from
+the events' running score (the goal labels missed or mis-credited 4 of 20 matches); the pass network uses the team's
+longest spell with an unchanged XI (one team changed at 13'); team colours are a colour-blind-safe pair, not kits;
+shots are unweighted (`xshot` is only on engagements, so not used).
 - **What:** one page per match with a summary table and pitch panels for both teams, rendered with mplsoccer as one
   figure (downloadable as PNG, so it can be shared) plus the numbers as a table.
 - **Header:** teams, score, date, kit colours.

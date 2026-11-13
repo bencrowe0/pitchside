@@ -65,7 +65,17 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
     density chart;
   - a Roadmap page shows what's built vs planned (Ben didn't know what Explore was meant to cover).
 - 2026-11-13: Ben expected basic match analysis (example: a match dashboard by @BeGriffis). A **match report** page
-  is specced in PLAN.md (SkillCorner has no xG: shots and goals only). Open: build it before or after phase 2.
+  is specced in PLAN.md (SkillCorner has no xG: shots and goals only). Ben chose it before phase 2 (13 Nov); first
+  version built the same day (PLAN.md "Match report" says what's in and what changed from the spec).
+- 2026-11-13, match report data findings: goals come from the events' running score (`team_score`,
+  `opponent_team_score`), not `game_interruption_after` labels (16/20 vs 19/20 matches reconciled; 1899585's events
+  stop before its last goal). Raw event `x/y_start/end` are exactly tracking × attacking direction (rotated 180° for
+  the -x side); `player_targeted_x/y_reception` is where the receiver's next possession starts (<0.1 m). Bump
+  `report.VERSION` when a definition or the figure changes, so the page's cache redraws.
 - Gotcha: Streamlit doesn't reload changed imported modules on rerun; restart the server after editing them.
+- Gotcha (13 Nov): the page scripts live in `app/views/`, not `app/pages/`. A `pages/` folder beside `main.py` makes
+  Streamlit run a deep-linked page on a cold start without `main.py` (no sidebar, KeyError on `source`).
+- Match report speed (13 Nov): `report.py` memoises per (Database, match) and the page caches each PNG on disk
+  (`.cache/<source>/<fp>/report/<match>_v<VERSION>.png`): about 1.5 s for a new match, instant after.
 
 _Tasks for this project go in the football tracker (`../../../TASKS.md`), not here._
