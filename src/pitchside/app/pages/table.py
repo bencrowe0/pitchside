@@ -5,9 +5,10 @@ import streamlit as st
 
 from pitchside.app import sidebar, state
 from pitchside.app.charts import kind_of
+from pitchside.app.colfilters import column_filters
 from pitchside.app.widgets import pick_many
 from pitchside.core.db import quote
-from pitchside.core.filters import Filter, build_where
+from pitchside.core.filters import build_where
 
 name, side_filters = sidebar.current()
 src = state.source(name)
@@ -27,38 +28,7 @@ types = dict(zip(cols.column_name, cols.column_type))
 kinds = {c: ("id" if state.is_id(c, t) else kind_of(t)) for c, t in types.items()}
 prof_idx = state.profile(name, view, build_where([], set(colnames))).set_index("column")
 
-# ---- column filters ------------------------------------------------------------------------------------------
-page_filters: list[Filter] = []
-with st.expander("Column filters", expanded=False):
-    fcols = pick_many("Filter on", colnames, key=f"tf_cols_{name}_{view}",
-                      format_func=lambda c: f"{c}  ·  {types[c].lower()}")
-    for c in fcols:
-        k = kinds[c]
-        distinct = prof_idx.at[c, "distinct_approx"] if c in prof_idx.index else None
-        few = distinct is not None and distinct == distinct and distinct <= 500
-        if k == "id" or k == "boolean" or (k == "category" and few):
-            vals = state.query(name, f"SELECT DISTINCT {quote(c)} v FROM {quote(view)} WHERE {quote(c)} IS NOT NULL "
-                                     f"ORDER BY 1 LIMIT 2000").v.tolist()
-            names = state.labels(name, c)
-            pick = pick_many(c, vals, key=f"tf_{name}_{view}_{c}",
-                             format_func=lambda v, n=names: f"{n[v]}  ·  {v}" if v in n else str(v))
-            if pick:
-                page_filters.append(Filter(c, "in", pick, label=f"{c} ({len(pick)})"))
-        elif k == "numeric":
-            lo, hi = float(prof_idx.at[c, "min"]), float(prof_idx.at[c, "max"])
-            if lo == hi:
-                st.caption(f"{c}: a single value ({lo:g})")
-                continue
-            a, b = st.columns([4, 1])
-            rng = a.slider(c, lo, hi, (lo, hi), key=f"tf_{name}_{view}_{c}")
-            keep = b.checkbox("keep missing", True, key=f"tf_{name}_{view}_{c}_null",
-                              help="Rows with no value aren't outside the range, they're unknown")
-            if rng != (lo, hi) or not keep:
-                page_filters.append(Filter(c, "range", rng, keep_nulls=keep, label=f"{c} range"))
-        else:
-            text = st.text_input(f"{c} contains", key=f"tf_{name}_{view}_{c}")
-            if text:
-                page_filters.append(Filter(c, "contains", text, label=f"{c} contains '{text}'"))
+page_filters = column_filters(name, view, types, kinds, prof_idx, key="tf")
 
 where = build_where(side_filters + page_filters, set(colnames))
 n_rows = int(state.query(name, f"SELECT count(*) n FROM {quote(view)} {where.sql()}", where.params).n.iloc[0])

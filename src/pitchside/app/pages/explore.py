@@ -4,6 +4,7 @@ from __future__ import annotations
 import streamlit as st
 
 from pitchside.app import charts, sidebar, state
+from pitchside.app.colfilters import column_filters
 from pitchside.app.widgets import pick_many
 from pitchside.core.db import quote
 from pitchside.core.filters import build_where
@@ -21,6 +22,9 @@ prof = state.profile(name, view, build_where([], set(cols.column_name))).set_ind
 low_card = [c for c in usable if charts.is_cat(kinds[c]) and (prof.at[c, "distinct_approx"] or 0) <= 30]
 low_card += [c for c in ("team_id", "period") if c in usable and c not in low_card]
 low_card = list(dict.fromkeys(low_card))
+types = dict(zip(cols.column_name, cols.column_type))
+fkinds = {c: ("id" if state.is_id(c, tp) else charts.kind_of(tp)) for c, tp in types.items()}
+page_filters = column_filters(name, view, types, fkinds, prof, key="ef")
 
 c1, c2, c3 = st.columns([4, 2, 2])
 with c1:
@@ -44,7 +48,7 @@ chart = st.radio("Chart", charts.options(pk), horizontal=True, key=f"ex_chart_{c
 cat = num = None
 if charts.pattern(pk) == "cat,num":
     cat, num = (x, y) if charts.is_cat(kinds[x]) else (y, x)
-where = build_where(side_filters, set(cols.column_name))
+where = build_where(side_filters + page_filters, set(cols.column_name))
 needed = [c for c in dict.fromkeys([x, y, colour]) if c]
 notnull = " AND ".join(f"{quote(c)} IS NOT NULL" for c in needed if c != colour)
 w_sql = where.sql() + (" AND " if where.clauses else "WHERE ") + notnull
