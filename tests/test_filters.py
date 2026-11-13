@@ -21,3 +21,12 @@ def test_range_keeps_nulls_unless_asked():
 
 def test_empty_in_filter_is_ignored():
     assert build_where([Filter("a", "in", [])], {"a"}).clauses == []
+
+
+def test_any_of_falls_back_and_reports_skips():
+    con = duckdb.connect()
+    con.execute("CREATE TABLE m AS SELECT * FROM (VALUES (1, 10, 20), (2, 30, 10), (3, 30, 40)) v(id, home_team_id, away_team_id)")
+    f = Filter("team_id", "eq", 10, any_of=("home_team_id", "away_team_id"), label="Team: A")
+    w = build_where([f, Filter("period", "eq", 1, label="Half: 1")], {"id", "home_team_id", "away_team_id"})
+    assert con.execute(f"SELECT count(*) FROM m {w.sql()}", w.params).fetchone()[0] == 2
+    assert w.applied == ["Team: A"] and w.skipped == ["Half: 1"]

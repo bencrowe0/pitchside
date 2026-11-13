@@ -61,7 +61,10 @@ def cmd_check(args) -> int:
 
 def cmd_run(args) -> int:
     app = Path(__file__).parent / "app" / "main.py"
+    from pitchside.app.theme import STREAMLIT_THEME
     cmd = [sys.executable, "-m", "streamlit", "run", str(app)]
+    for k, v in STREAMLIT_THEME.items():
+        cmd += [f"--{k}", v]
     if args.port:
         cmd += ["--server.port", str(args.port)]
     if args.headless:

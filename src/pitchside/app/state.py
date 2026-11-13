@@ -95,5 +95,30 @@ def completeness_by(name: str, view: str, group: str, where: Where) -> pd.DataFr
                             json.dumps({"clauses": where.clauses, "params": where.params}, default=str))
 
 
+TEAM_ID_COLS = {"team_id", "home_team_id", "away_team_id", "team_in_possession_id", "possession_team_id",
+                "phase_team_in_possession_id", "attacking_side_id"}
+PLAYER_ID_COLS = {"player_id", "player_in_possession_id", "player_targeted_id"}
+
+
+def is_id(column: str, duck_type: str) -> bool:
+    """Integer identifiers and codes: filtered by picking values, not by a numeric range."""
+    t = str(duck_type).upper()
+    return (column.endswith("_id") or column in ("number", "period")) and ("INT" in t or t.startswith("VARCHAR"))
+
+
+def labels(name: str, column: str) -> dict:
+    """Readable names for an id column (match label, team, player), or {} when there are none."""
+    views = source(name).views()
+    if column == "match_id" and "matches" in views:
+        return dict(query(name, "SELECT match_id, label FROM matches").values)
+    if column in TEAM_ID_COLS and "teams" in views:
+        return dict(query(name, "SELECT team_id, short_name FROM teams").values)
+    if column in PLAYER_ID_COLS and "lineups" in views:
+        q = """SELECT l.player_id, any_value(l.short_name) || ' (' || any_value(t.short_name) || ')'
+               FROM lineups l JOIN teams t USING (team_id) GROUP BY l.player_id"""
+        return dict(query(name, q).values)
+    return {}
+
+
 def files_size(name: str, view: str) -> int:
     return sum(p.stat().st_size for p in source(name).view_files(view) if Path(p).exists())

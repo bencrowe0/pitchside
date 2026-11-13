@@ -39,7 +39,7 @@ def completeness_by(db: Database, view: str, group: str, where: Where | None = N
     sql = (f"SELECT {g} AS __group, count(*) AS __rows, {parts} FROM {quote(view)} {where.sql()} "
            f"GROUP BY {g} ORDER BY __rows DESC LIMIT {int(max_groups)}")
     wide = db.df(sql, where.params)
-    wide["__group"] = wide["__group"].astype(str)
+    wide["__group"] = [("(none)" if g is None or g != g else str(g)) for g in wide["__group"]]  # NULL group -> label
     table = wide.set_index("__group").drop(columns="__rows").T
     table.columns.name = group
     table.loc["(rows)"] = wide.set_index("__group")["__rows"]
