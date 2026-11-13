@@ -207,6 +207,35 @@ Targets (checked in verification):
   - a frame-window query reads only the expected row groups.
 - **Ben tries:** browse events and players for a match; completeness by event type; a few explore charts.
 
+**Match report (proposed 13 Nov after Ben's example, a match dashboard by @BeGriffis; order to confirm)**
+- **What:** one page per match with a summary table and pitch panels for both teams, rendered with mplsoccer as one
+  figure (downloadable as PNG, so it can be shared) plus the numbers as a table.
+- **Header:** teams, score, date, kit colours.
+- **Summary table**, all from the cleaned SkillCorner data:
+  - possession %, from frames by possession team;
+  - field tilt: share of possession time with the ball in the opponent's final third;
+  - passes completed/attempted, into the final third, into the box;
+  - line-breaking passes (first, second-last, last line);
+  - runs in behind (made, targeted, received);
+  - shots (possessions ending in a shot) and goals;
+  - SkillCorner xThreat of completed passes;
+  - high regains, counter-press regains, PPDA (opponent passes in their own 60% per defensive engagement there);
+  - crosses (wide channel into the box), corners, fouls (from game interruptions and end types);
+  - from tracking only: distance covered, high-speed running, average line height and block length per phase.
+- **Pitch panels per team:**
+  - pass network on **average positions from tracking** in possession (sturdier than event averages), edges for
+    completed passes passer → receiver, node size by touches;
+  - xThreat start zones;
+  - passes in the final third, into the final third, into the box (complete/incomplete);
+  - shot map. **No xG exists in SkillCorner's open data**, so it's shots and goals only, sized by nothing or by
+    SkillCorner's `xshot` (labelled clearly);
+  - defensive actions (on-ball engagements by outcome, high-regain zone);
+  - zone-to-zone pass flows;
+  - average shape in and out of possession (formation lines);
+  - a game-control timeline: rolling difference in xThreat (or territory) with goals marked.
+- **Caveats on the page:** estimated positions shape tracking averages (seen share shown); SkillCorner's pass events
+  come from player possessions, so passes without a recorded possession are missing.
+
 **Phase 2: playback component and pitch view** (feature 5 without overlays)
 - **Spike first, at most half a day:** a minimal v2 component playing 100 frames of 23 dots with play/pause and
   speed. If v2 doesn't hold up, fall back to the v1 iframe API (same JavaScript), and only then to plotly frames with

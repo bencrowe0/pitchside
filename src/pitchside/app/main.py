@@ -12,6 +12,7 @@ nav = st.navigation([
     st.Page(str(PAGES / "table.py"), title="Table", icon=":material/table_chart:", default=True),
     st.Page(str(PAGES / "explore.py"), title="Explore", icon=":material/insights:"),
     st.Page(str(PAGES / "sql.py"), title="SQL", icon=":material/terminal:"),
+    st.Page(str(PAGES / "roadmap.py"), title="Roadmap", icon=":material/map:"),
 ])
 sidebar.render()
 nav.run()

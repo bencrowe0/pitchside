@@ -30,15 +30,20 @@ colour = c2.selectbox("Colour by", [None] + low_card, key=f"ex_colour_{view}")
 sample_n = c3.select_slider("Sample (point charts)", [10_000, 50_000, 100_000, 250_000, 500_000], 100_000,
                             key="ex_sample")
 if not picked:
-    st.info("Pick one to three columns. One numeric column gives a histogram, one category a bar chart, two numerics "
-            "a scatter (or density), a category and a numeric a box plot, two categories a heatmap of counts.")
+    st.info("Pick one to three columns, then choose a chart from those that suit them. A third column colours the "
+            "chart. This page charts columns; pitch views (playback, Voronoi, overlays) come in phases 2 and 3: "
+            "see the Roadmap page.")
     st.stop()
 
 if len(picked) == 3 and colour is None:
     colour = picked[2]
 x = picked[0]
 y = picked[1] if len(picked) > 1 else None
-chart = charts.choose([kinds[c] for c in picked])
+pk = [kinds[c] for c in picked[:2]]
+chart = st.radio("Chart", charts.options(pk), horizontal=True, key=f"ex_chart_{charts.pattern(pk)}")
+cat = num = None
+if charts.pattern(pk) == "cat,num":
+    cat, num = (x, y) if charts.is_cat(kinds[x]) else (y, x)
 where = build_where(side_filters, set(cols.column_name))
 needed = [c for c in dict.fromkeys([x, y, colour]) if c]
 notnull = " AND ".join(f"{quote(c)} IS NOT NULL" for c in needed if c != colour)
@@ -49,6 +54,8 @@ if n_total == 0:
     st.stop()
 
 sel = ", ".join(quote(c) for c in needed)
+
+
 def as_label(series, c):
     """Ids -> names; categories -> plain text with '(none)' for missing, so charts never see NaN groups."""
     lab = state.labels(name, c)
@@ -64,36 +71,37 @@ def labelled(df):
     return df
 
 
-if chart in ("bar", "heatmap"):
+colour_arg = colour if colour not in (x, y) else None
+if chart in ("Bar of mean", "Bar of median"):
+    fn = "avg" if chart == "Bar of mean" else "median"
+    keys = ", ".join(quote(c) for c in dict.fromkeys([cat, colour]) if c)
+    df = labelled(state.query(name, f"SELECT {keys}, {fn}({quote(num)}) AS value, count(*) rows FROM {quote(view)} "
+                                    f"{w_sql} GROUP BY ALL ORDER BY rows DESC LIMIT 400", where.params))
+    sub = f"All {n_total:,} rows with values (top categories shown)"
+    title = f"{'Mean' if fn == 'avg' else 'Median'} {num} by {cat}"
+elif chart in charts.AGGREGATED:
     group = ", ".join(quote(c) for c in needed)
     df = labelled(state.query(name, f"SELECT {group}, count(*) rows FROM {quote(view)} {w_sql} GROUP BY ALL "
                                     f"ORDER BY rows DESC LIMIT 400", where.params))
     sub = f"All {n_total:,} rows with values (top categories shown)"
-    if chart == "bar":
-        fig = charts.bar(df, x, colour if colour != x else None)
-        title = f"Rows by {x}" + (f" and {colour}" if colour and colour != x else "")
-    else:
-        fig = charts.heatmap(df, x, y, "rows")
-        title = f"Rows by {x} and {y}"
+    title = f"Rows by {x}" + (f" and {y}" if y else "") + (f", coloured by {colour}" if colour_arg else "")
 else:
     df = labelled(state.query(name, f"SELECT * FROM (SELECT {sel} FROM {quote(view)} {w_sql}) "
                                     f"USING SAMPLE reservoir({int(sample_n)} ROWS) REPEATABLE (42)", where.params))
     sampled = len(df) < n_total
     sub = (f"Random sample of {len(df):,} of {n_total:,} rows (seed 42)" if sampled else f"All {n_total:,} rows")
-    if chart == "histogram":
-        fig, title = charts.histogram(df, x, colour), f"Distribution of {x}"
-    elif chart == "scatter":
-        fig, title = charts.scatter(df, x, y, colour), f"{y} against {x}"
-        if len(df) > 20_000 and colour is None:
-            sub += "; shown as density"
-        elif len(df) > 20_000:
-            sub += "; first 20,000 points drawn"
-    else:
-        cat, num = (x, y) if charts.is_cat(kinds[x]) else (y, x)
+    if cat:
         top = df[cat].value_counts().head(20).index
         df = df[df[cat].isin(top)]
-        fig, title = charts.box(df, cat, num, colour if colour not in (cat, num) else None), f"{num} by {cat}"
         sub += "; top 20 categories"
+        title = f"{num} by {cat}"
+    elif y:
+        title = f"{y} against {x}"
+        if chart.startswith("Scatter") and len(df) > 20_000:
+            sub += "; shown as density" if colour_arg is None else "; first 20,000 points drawn"
+    else:
+        title = f"Distribution of {x}"
 
+fig = charts.make(chart, df, x, y, colour_arg, cat, num)
 st.plotly_chart(charts.style(fig, title, sub, f"Source: {src.label}, table {view}. {sidebar.filters_note(where)}"),
                 width="stretch")

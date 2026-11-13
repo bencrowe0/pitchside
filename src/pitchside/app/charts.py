@@ -30,16 +30,30 @@ def is_cat(kind: str) -> bool:
     return kind in ("category", "boolean", "time")
 
 
-def choose(kinds: list[str]) -> str:
-    """Chart type for 1-3 columns of these kinds (third column = colour)."""
+OPTIONS = {
+    "num": ["Histogram", "Box", "Violin", "Cumulative share (ECDF)"],
+    "cat": ["Bar of counts", "Horizontal bar of counts", "Treemap"],
+    "num,num": ["Scatter (density when large)", "Density heatmap", "Density contours", "Binned average (line)"],
+    "cat,num": ["Box", "Violin", "Strip (points)", "Bar of mean", "Bar of median"],
+    "cat,cat": ["Heatmap of counts", "Stacked bar", "Grouped bar", "100% stacked bar"],
+}
+# charts computed in SQL over every filtered row; the rest draw a seeded sample
+AGGREGATED = {"Bar of counts", "Horizontal bar of counts", "Treemap", "Heatmap of counts", "Stacked bar",
+              "Grouped bar", "100% stacked bar", "Bar of mean", "Bar of median"}
+
+
+def pattern(kinds: list[str]) -> str:
     k = [("cat" if is_cat(x) else "num") for x in kinds[:2]]
-    if len(k) == 1:
-        return "bar" if k[0] == "cat" else "histogram"
-    if k == ["num", "num"]:
-        return "scatter"
-    if k == ["cat", "cat"]:
-        return "heatmap"
-    return "box"
+    return "cat,num" if sorted(k) == ["cat", "num"] else ",".join(k)
+
+
+def options(kinds: list[str]) -> list[str]:
+    """Charts that suit 1-2 columns of these kinds (a third column colours the chart); the first is the default."""
+    return OPTIONS[pattern(kinds)]
+
+
+def choose(kinds: list[str]) -> str:
+    return options(kinds)[0]
 
 
 def style(fig, title: str, subtitle: str, source: str):
@@ -70,3 +84,54 @@ def box(df: pd.DataFrame, cat: str, num: str, colour: str | None):
 def heatmap(df: pd.DataFrame, x: str, y: str, value: str):
     wide = df.pivot_table(index=y, columns=x, values=value, aggfunc="sum")
     return px.imshow(wide, aspect="auto", color_continuous_scale="Blues", text_auto=True)
+
+
+def make(chart: str, df: pd.DataFrame, x: str, y: str | None, colour: str | None, cat: str | None = None,
+         num: str | None = None):
+    """Build the chosen chart. For category x number charts pass cat/num; aggregated charts expect a 'rows' column
+    (counts) or a 'value' column (mean/median) from SQL."""
+    if chart == "Histogram":
+        return histogram(df, x, colour)
+    if chart == "Box" and y is None:
+        return px.box(df, y=x, color=colour, points=False)
+    if chart == "Violin" and y is None:
+        return px.violin(df, y=x, color=colour, box=True, points=False)
+    if chart == "Cumulative share (ECDF)":
+        return px.ecdf(df, x=x, color=colour)
+    if chart == "Bar of counts":
+        return px.bar(df, x=x, y="rows", color=colour, barmode="stack")
+    if chart == "Horizontal bar of counts":
+        return px.bar(df.sort_values("rows"), y=x, x="rows", color=colour, orientation="h", barmode="stack")
+    if chart == "Treemap":
+        path = [x] + ([colour] if colour and colour != x else [])
+        return px.treemap(df, path=path, values="rows")
+    if chart == "Scatter (density when large)":
+        return scatter(df, x, y, colour)
+    if chart == "Density heatmap":
+        return px.density_heatmap(df, x=x, y=y, nbinsx=60, nbinsy=60, color_continuous_scale="Blues")
+    if chart == "Density contours":
+        return px.density_contour(df, x=x, y=y, color=colour)
+    if chart == "Binned average (line)":
+        d = df.assign(_bin=pd.cut(df[x], 30))
+        g = d.groupby(["_bin"] + ([colour] if colour else []), observed=True)[y].mean().reset_index()
+        g[x] = g["_bin"].apply(lambda b: b.mid).astype(float)
+        return px.line(g, x=x, y=y, color=colour, markers=True)
+    if chart == "Box":
+        return box(df, cat, num, colour)
+    if chart == "Violin":
+        return px.violin(df, x=cat, y=num, color=colour, box=True, points=False)
+    if chart == "Strip (points)":
+        return px.strip(df.head(20_000), x=cat, y=num, color=colour)
+    if chart in ("Bar of mean", "Bar of median"):
+        return px.bar(df, x=cat, y="value", color=colour, barmode="group",
+                      labels={"value": f"{'mean' if 'mean' in chart else 'median'} {num}"})
+    if chart == "Heatmap of counts":
+        return heatmap(df, x, y, "rows")
+    if chart == "Stacked bar":
+        return px.bar(df, x=x, y="rows", color=y, barmode="stack")
+    if chart == "Grouped bar":
+        return px.bar(df, x=x, y="rows", color=y, barmode="group")
+    if chart == "100% stacked bar":
+        d = df.assign(share=100 * df.rows / df.groupby(x).rows.transform("sum"))
+        return px.bar(d, x=x, y="share", color=y, barmode="stack", labels={"share": "% of rows"})
+    raise ValueError(chart)

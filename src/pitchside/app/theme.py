@@ -31,7 +31,7 @@ CSS = f"""
 html, body, [class*="css"], .stMarkdown, .stText, label, button, input, textarea, select {{
   font-family: '{FONT}', 'Arial Narrow', sans-serif !important; letter-spacing: 0.01em; }}
 .stApp {{ background: {BG}; }}
-section[data-testid="stSidebar"] {{ background: {PANEL}; border-right: 1px solid {LINE}; }}
+section[data-testid="stSidebar"] {{ background: {PANEL}; border-right: 1px solid {LINE}; width: 380px !important; min-width: 380px !important; }}
 .block-container {{ padding-top: 1.6rem; max-width: 1500px; }}
 h1 {{ font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; font-size: 1.7rem !important;
       border-left: 5px solid {ACCENT}; padding-left: 0.6rem; }}
