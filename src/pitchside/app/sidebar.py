@@ -38,14 +38,13 @@ def render() -> None:
                 {'WHERE list_contains(?, m.match_id)' if chosen else ''} ORDER BY 2""",
                                 [[int(c) for c in chosen]] if chosen else [])
             tname = {int(k): v for k, v in zip(teams.team_id, teams.short_name)}
-            team = st.selectbox("Team", [None] + list(tname), format_func=lambda t: "All" if t is None else tname[t],
+            team = st.selectbox("Team", ["All"] + list(tname), format_func=lambda t: tname.get(t, t),
                                 key=f"f_team_{name}")
-            if team is not None:
+            if team != "All":
                 filters.append(Filter("team_id", "eq", int(team), any_of=("home_team_id", "away_team_id"),
                                       label=f"Team: {tname[team]}"))
-            half = st.radio("Half", [None, 1, 2], format_func=lambda h: "Both" if h is None else str(h),
-                            horizontal=True, key=f"f_half_{name}")
-            if half is not None:
+            half = st.radio("Half", ["Both", 1, 2], format_func=str, horizontal=True, key=f"f_half_{name}")
+            if half != "Both":
                 filters.append(Filter("period", "eq", int(half), label=f"Half: {half}"))
             if Capability.PHASES in src.capabilities:
                 ph = state.query(name, "SELECT DISTINCT in_possession_phase a, out_of_possession_phase b FROM phases")

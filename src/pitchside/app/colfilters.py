@@ -13,7 +13,7 @@ from pitchside.core.db import quote
 from pitchside.core.filters import Filter
 
 from . import state
-from .widgets import pick_many
+from .widgets import init, pick_many
 
 
 def column_filters(name: str, view: str, types: dict, kinds: dict, prof_idx: pd.DataFrame, key: str,
@@ -43,8 +43,10 @@ def column_filters(name: str, view: str, types: dict, kinds: dict, prof_idx: pd.
                     st.caption(f"{c}: a single value ({lo:g})")
                     continue
                 a, b = st.columns([4, 1])
-                rng = a.slider(c, lo, hi, (lo, hi), key=wkey)
-                keep = b.checkbox("keep missing", True, key=f"{wkey}_null",
+                init(wkey, (lo, hi))
+                rng = a.slider(c, lo, hi, key=wkey)
+                init(f"{wkey}_null", True)
+                keep = b.checkbox("keep missing", key=f"{wkey}_null",
                                   help="Rows with no value aren't outside the range, they're unknown")
                 if rng != (lo, hi) or not keep:
                     out.append(Filter(c, "range", rng, keep_nulls=keep, label=f"{c} range"))

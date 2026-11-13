@@ -4,6 +4,7 @@ from pathlib import Path
 import streamlit as st
 
 from pitchside.app import sidebar
+from pitchside.app.widgets import keep_state
 
 st.set_page_config(page_title="pitchside", page_icon=":material/sports_soccer:", layout="wide")
 
@@ -14,5 +15,6 @@ nav = st.navigation([
     st.Page(str(PAGES / "sql.py"), title="SQL", icon=":material/terminal:"),
     st.Page(str(PAGES / "roadmap.py"), title="Roadmap", icon=":material/map:"),
 ])
+keep_state()
 sidebar.render()
 nav.run()

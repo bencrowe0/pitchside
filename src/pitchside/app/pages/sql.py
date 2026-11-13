@@ -43,8 +43,8 @@ with right:
         with st.expander(v):
             cols = state.query(name, f"DESCRIBE SELECT * FROM {quote(v)}")[["column_name", "column_type"]]
             st.dataframe(cols, hide_index=True, width="stretch", height=min(35 * len(cols) + 40, 320))
-    example = st.selectbox("Examples", [None] + list(EXAMPLES), key="sql_example")
-    if example and st.button("Use example"):
+    example = st.selectbox("Examples", ["(choose)"] + list(EXAMPLES), key="sql_example")
+    if example != "(choose)" and st.button("Use example"):
         st.session_state["sql_text"] = EXAMPLES[example]
 
 with left:

@@ -13,6 +13,26 @@ import streamlit as st
 
 TICK = "Show"
 
+# Widget keys made by the app start with one of these. Streamlit forgets a widget's value when its page isn't shown;
+# `keep_state` copies them into plain session state on every run, so switching pages and back restores everything.
+PERSIST_PREFIXES = ("source", "f_", "table_view_", "tf", "tr_", "tg_", "ex", "ef", "sql_")
+NOT_SETTABLE = ("__all", "__none")   # buttons can't be written to session state
+
+
+def keep_state() -> None:
+    for k in list(st.session_state.keys()):
+        if (isinstance(k, str) and k.startswith(PERSIST_PREFIXES) and "__ed_" not in k
+                and not k.endswith(NOT_SETTABLE) and not k.startswith(("csv_", "dl_"))):
+            st.session_state[k] = st.session_state[k]
+
+
+def init(key: str, default, options=None):
+    """Give a widget its default through session state (not the widget's own default argument), so a restored value
+    and a default never clash. Resets when the stored value is no longer one of the options."""
+    if key not in st.session_state or (options is not None and st.session_state[key] not in list(options)):
+        st.session_state[key] = default
+    return key
+
 
 def _set(sel_key: str, ver_key: str, value: list) -> None:
     st.session_state[sel_key] = value

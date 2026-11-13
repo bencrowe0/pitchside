@@ -5,7 +5,7 @@ import streamlit as st
 
 from pitchside.app import charts, sidebar, state
 from pitchside.app.colfilters import column_filters
-from pitchside.app.widgets import pick_many
+from pitchside.app.widgets import init, pick_many
 from pitchside.core.db import quote
 from pitchside.core.filters import build_where
 
@@ -13,8 +13,8 @@ name, side_filters = sidebar.current()
 src = state.source(name)
 
 st.title("Explore")
-view = st.selectbox("Table", src.views(), index=src.views().index("events") if "events" in src.views() else 0,
-                    key="ex_view")
+init("ex_view", "events" if "events" in src.views() else src.views()[0], src.views())
+view = st.selectbox("Table", src.views(), key="ex_view")
 cols = state.query(name, f"DESCRIBE SELECT * FROM {quote(view)}")[["column_name", "column_type"]]
 kinds = {c: ("category" if state.is_id(c, t) else charts.kind_of(t)) for c, t in zip(cols.column_name, cols.column_type)}
 usable = [c for c in cols.column_name if kinds[c] != "other"]
@@ -30,8 +30,10 @@ c1, c2, c3 = st.columns([4, 2, 2])
 with c1:
     picked = pick_many("Columns (1-3)", usable, key=f"ex_cols_{name}_{view}", max_n=3,
                        format_func=lambda c: f"{c}  ·  {kinds[c]}")
-colour = c2.selectbox("Colour by", [None] + low_card, key=f"ex_colour_{view}")
-sample_n = c3.select_slider("Sample (point charts)", [10_000, 50_000, 100_000, 250_000, 500_000], 100_000,
+colour = c2.selectbox("Colour by", ["(none)"] + low_card, key=f"ex_colour_{view}")
+colour = None if colour == "(none)" else colour
+init("ex_sample", 100_000)
+sample_n = c3.select_slider("Sample (point charts)", [10_000, 50_000, 100_000, 250_000, 500_000],
                             key="ex_sample")
 if not picked:
     st.info("Pick one to three columns, then choose a chart from those that suit them. A third column colours the "
