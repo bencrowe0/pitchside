@@ -46,7 +46,31 @@ if len(picked) == 3 and colour is None:
 x = picked[0]
 y = picked[1] if len(picked) > 1 else None
 pk = [kinds[c] for c in picked[:2]]
-chart = st.radio("Chart", charts.options(pk), horizontal=True, key=f"ex_chart_{charts.pattern(pk)}")
+
+# ---- pitch coordinates ------------------------------------------------------------------------------------------
+X_COORDS = {"x", "x_s", "start_x", "end_x", "ball_x"}
+Y_COORDS = {"y", "y_s", "start_y", "end_y", "ball_y"}
+TEAM_RELATIVE = {"x", "y", "x_s", "y_s", "vx", "vy", "start_x", "start_y", "end_x", "end_y"}
+on_pitch = y is not None and x in X_COORDS and y in Y_COORDS
+can_flip = ({"team_id", "period", "match_id"} <= set(types) and "matches" in src.views()
+            and any(c in TEAM_RELATIVE for c in picked))
+flip = False
+if can_flip:
+    init("ex_flip", True)
+    flip = st.toggle("Same attacking direction: every team attacks left to right", key="ex_flip",
+                     help="Teams swap ends at half time, so raw coordinates mix both directions. On: each row's x, y "
+                          "(and velocity) are turned round for the team attacking right to left in that half.")
+rel = quote(view)
+if flip:
+    flipped = [c for c in types if c in TEAM_RELATIVE]
+    inner = (f"SELECT v0.*, CASE WHEN (v0.team_id = m.home_team_id) = ((CASE v0.period WHEN 1 THEN m.home_side_1 "
+             f"ELSE m.home_side_2 END) = 'left_to_right') THEN 1 ELSE -1 END AS __f "
+             f"FROM {quote(view)} v0 JOIN matches m ON m.match_id = v0.match_id")
+    rel = (f"(SELECT * EXCLUDE (__f) REPLACE ({', '.join(f'{quote(c)} * __f AS {quote(c)}' for c in flipped)}) "
+           f"FROM ({inner})) AS t")
+
+chart = st.radio("Chart", charts.options(pk, on_pitch), horizontal=True,
+                 key=f"ex_chart_{charts.pattern(pk)}{'_pitch' if on_pitch else ''}")
 cat = num = None
 if charts.pattern(pk) == "cat,num":
     cat, num = (x, y) if charts.is_cat(kinds[x]) else (y, x)
@@ -54,10 +78,18 @@ where = build_where(side_filters + page_filters, set(cols.column_name))
 needed = [c for c in dict.fromkeys([x, y, colour]) if c]
 notnull = " AND ".join(f"{quote(c)} IS NOT NULL" for c in needed if c != colour)
 w_sql = where.sql() + (" AND " if where.clauses else "WHERE ") + notnull
-n_total = int(state.query(name, f"SELECT count(*) n FROM {quote(view)} {w_sql}", where.params).n.iloc[0])
+n_total = int(state.query(name, f"SELECT count(*) n FROM {rel} {w_sql}", where.params).n.iloc[0])
 if n_total == 0:
     st.warning("No rows with values in those columns under the current filters.")
     st.stop()
+
+pitch = (105.0, 68.0)
+if on_pitch and "matches" in src.views():
+    mcols = set(state.query(name, "DESCRIBE SELECT * FROM matches").column_name)
+    mw = build_where(side_filters + page_filters, mcols)
+    dims = state.query(name, f"SELECT median(pitch_length) l, median(pitch_width) w FROM matches {mw.sql()}", mw.params)
+    if len(dims) and dims.l.iloc[0] == dims.l.iloc[0]:
+        pitch = (float(dims.l.iloc[0]), float(dims.w.iloc[0]))
 
 sel = ", ".join(quote(c) for c in needed)
 
@@ -81,18 +113,18 @@ colour_arg = colour if colour not in (x, y) else None
 if chart in ("Bar of mean", "Bar of median"):
     fn = "avg" if chart == "Bar of mean" else "median"
     keys = ", ".join(quote(c) for c in dict.fromkeys([cat, colour]) if c)
-    df = labelled(state.query(name, f"SELECT {keys}, {fn}({quote(num)}) AS value, count(*) rows FROM {quote(view)} "
+    df = labelled(state.query(name, f"SELECT {keys}, {fn}({quote(num)}) AS value, count(*) rows FROM {rel} "
                                     f"{w_sql} GROUP BY ALL ORDER BY rows DESC LIMIT 400", where.params))
     sub = f"All {n_total:,} rows with values (top categories shown)"
     title = f"{'Mean' if fn == 'avg' else 'Median'} {num} by {cat}"
 elif chart in charts.AGGREGATED:
     group = ", ".join(quote(c) for c in needed)
-    df = labelled(state.query(name, f"SELECT {group}, count(*) rows FROM {quote(view)} {w_sql} GROUP BY ALL "
+    df = labelled(state.query(name, f"SELECT {group}, count(*) rows FROM {rel} {w_sql} GROUP BY ALL "
                                     f"ORDER BY rows DESC LIMIT 400", where.params))
     sub = f"All {n_total:,} rows with values (top categories shown)"
     title = f"Rows by {x}" + (f" and {y}" if y else "") + (f", coloured by {colour}" if colour_arg else "")
 else:
-    df = labelled(state.query(name, f"SELECT * FROM (SELECT {sel} FROM {quote(view)} {w_sql}) "
+    df = labelled(state.query(name, f"SELECT * FROM (SELECT {sel} FROM {rel} {w_sql}) "
                                     f"USING SAMPLE reservoir({int(sample_n)} ROWS) REPEATABLE (42)", where.params))
     sampled = len(df) < n_total
     sub = (f"Random sample of {len(df):,} of {n_total:,} rows (seed 42)" if sampled else f"All {n_total:,} rows")
@@ -102,12 +134,16 @@ else:
         sub += "; top 20 categories"
         title = f"{num} by {cat}"
     elif y:
-        title = f"{y} against {x}"
-        if chart.startswith("Scatter") and len(df) > 20_000:
-            sub += "; shown as density" if colour_arg is None else "; first 20,000 points drawn"
+        title = f"{y} against {x}" if not on_pitch else f"Where: {x}, {y}"
+        if chart in ("Scatter", "Pitch scatter") and len(df) > charts.SCATTER_CAP:
+            sub += f"; {charts.SCATTER_CAP:,} points drawn"
     else:
         title = f"Distribution of {x}"
+if flip:
+    sub += "; each team attacking left to right"
+if on_pitch:
+    sub += f"; pitch {pitch[0]:g} x {pitch[1]:g} m"
 
-fig = charts.make(chart, df, x, y, colour_arg, cat, num)
+fig = charts.make(chart, df, x, y, colour_arg, cat, num, pitch=pitch)
 st.plotly_chart(charts.style(fig, title, sub, f"Source: {src.label}, table {view}. {sidebar.filters_note(where)}"),
                 width="stretch")
