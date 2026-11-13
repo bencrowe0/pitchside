@@ -195,6 +195,9 @@ Targets (checked in verification):
   - pick 1–3 columns, and the chart follows their kinds (histogram, scatter, box, bar, line);
   - colour or group by team, phase or event type;
   - sample cap, with the sample size on the chart.
+- **SQL page** (added 13 Nov at Ben's request): DuckDB SQL over the source's views, read-only (one SELECT-style
+  statement; writes, ATTACH, COPY, INSTALL and settings blocked by `core/sqlguard.py`), a schema list per view,
+  example queries, first 10,000 rows shown, CSV up to 1,000,000.
 - Also tried on a generic source (one `football.duckdb` table) to prove the core is generic.
 - Tests:
   - the contract passes for the Cup source;

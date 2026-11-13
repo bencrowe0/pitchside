@@ -1,0 +1,17 @@
+"""Streamlit entry point: `pitchside run` (or `streamlit run src/pitchside/app/main.py -- --config pitchside.toml`)."""
+from pathlib import Path
+
+import streamlit as st
+
+from pitchside.app import sidebar
+
+st.set_page_config(page_title="pitchside", page_icon=":material/sports_soccer:", layout="wide")
+
+PAGES = Path(__file__).parent / "pages"
+nav = st.navigation([
+    st.Page(str(PAGES / "table.py"), title="Table", icon=":material/table_chart:", default=True),
+    st.Page(str(PAGES / "explore.py"), title="Explore", icon=":material/insights:"),
+    st.Page(str(PAGES / "sql.py"), title="SQL", icon=":material/terminal:"),
+])
+sidebar.render()
+nav.run()

@@ -6,6 +6,7 @@ dir = ".cache"
 
 # The Analytics Cup 2.0 data: SkillCorner A-League 2024/25, cleaned by the analytics-cup-2 repo.
 [sources.cup]
+label = "Analytics Cup 2.0: SkillCorner A-League 2024/25, cleaned"
 adapter = "skillcorner"
 clean_dir = "../2026-11_analytics-cup-2/data/clean"
 opendata_dir = "../../../football-data/data/skillcorner/data"
