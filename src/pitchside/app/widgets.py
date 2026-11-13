@@ -56,6 +56,20 @@ def _apply(editor_key: str, sel_key: str, ver_key: str, shown: list, options: li
     _set(sel_key, ver_key, sorted(chosen, key=lambda o: order.get(o, 1e9)) if not max_n else chosen)
 
 
+def _add_found(find_key: str, sel_key: str, ver_key: str, options: list, max_n: int | None) -> None:
+    value = st.session_state.get(find_key)
+    if value is None:
+        return
+    chosen = [o for o in st.session_state[sel_key] if o != value] + [value]
+    if max_n:
+        chosen = chosen[-max_n:]
+    else:
+        order = {o: i for i, o in enumerate(options)}
+        chosen.sort(key=lambda o: order.get(o, 1e9))
+    st.session_state[find_key] = None
+    _set(sel_key, ver_key, chosen)
+
+
 def pick_many(label: str, options: Sequence, key: str, default: Sequence | None = None,
               format_func: Callable = str, empty_means_all: bool = False, max_n: int | None = None,
               help: str | None = None, width: str = "stretch") -> list:
@@ -66,6 +80,8 @@ def pick_many(label: str, options: Sequence, key: str, default: Sequence | None 
     if sel_key not in st.session_state:
         st.session_state[sel_key] = [o for o in (default or []) if o in options]
     chosen = [o for o in st.session_state[sel_key] if o in options]
+    if len(chosen) != len(st.session_state[sel_key]):  # values that no longer fit (other filters changed) are dropped
+        st.session_state[sel_key] = chosen
     if empty_means_all and not chosen:
         summary = "all"
     elif len(chosen) <= 2 and chosen:
@@ -73,7 +89,11 @@ def pick_many(label: str, options: Sequence, key: str, default: Sequence | None 
     else:
         summary = f"{len(chosen)} of {len(options)}"
     with st.popover(f"{label}: {summary}", help=help, width=width):
-        q = st.text_input("Search", key=f"{key}__q", placeholder="Search", label_visibility="collapsed")
+        st.selectbox("Find", options, index=None, key=f"{key}__find", format_func=format_func,
+                     placeholder="Type to find, Enter to tick", label_visibility="collapsed",
+                     on_change=_add_found, args=(f"{key}__find", sel_key, ver_key, options, max_n))
+        q = st.text_input("Narrow the list", key=f"{key}__q", placeholder="Narrow the list below (press Enter)",
+                          label_visibility="collapsed")
         shown = [o for o in options if q.lower() in str(format_func(o)).lower()] if q else options
         if not max_n:
             c1, c2 = st.columns(2)

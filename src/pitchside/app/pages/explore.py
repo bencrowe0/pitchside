@@ -24,7 +24,7 @@ low_card += [c for c in ("team_id", "period") if c in usable and c not in low_ca
 low_card = list(dict.fromkeys(low_card))
 types = dict(zip(cols.column_name, cols.column_type))
 fkinds = {c: ("id" if state.is_id(c, tp) else charts.kind_of(tp)) for c, tp in types.items()}
-page_filters = column_filters(name, view, types, fkinds, prof, key="ef")
+page_filters = column_filters(name, view, types, fkinds, prof, key="ef", side_filters=side_filters)
 
 c1, c2, c3 = st.columns([4, 2, 2])
 with c1:

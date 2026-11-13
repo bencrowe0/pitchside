@@ -29,7 +29,7 @@ types = dict(zip(cols.column_name, cols.column_type))
 kinds = {c: ("id" if state.is_id(c, t) else kind_of(t)) for c, t in types.items()}
 prof_idx = state.profile(name, view, build_where([], set(colnames))).set_index("column")
 
-page_filters = column_filters(name, view, types, kinds, prof_idx, key="tf")
+page_filters = column_filters(name, view, types, kinds, prof_idx, key="tf", side_filters=side_filters)
 
 where = build_where(side_filters + page_filters, set(colnames))
 n_rows = int(state.query(name, f"SELECT count(*) n FROM {quote(view)} {where.sql()}", where.params).n.iloc[0])
