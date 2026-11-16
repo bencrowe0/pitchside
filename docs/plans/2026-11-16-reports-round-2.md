@@ -196,6 +196,7 @@ bar (open report / compare) and pushes a back-stack entry, so "Back" returns to 
 - 2026-11-16 11:36 · #20 started
 - 2026-11-16 11:42 · #20 finished — tasks 20-22 in one stretch (team page, formations by slot, sections = compact layout); 9aaf588; all sections render
 - 2026-11-16 11:42 · #23 started
+- 2026-11-16 11:43 · #23 finished — docs committed ecb1ef9; 53 tests pass; C3 waits on Ben
 
 ## Findings
 
