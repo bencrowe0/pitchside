@@ -33,10 +33,11 @@ html, body, [class*="css"], .stMarkdown, .stText, label, button, input, textarea
   font-family: '{FONT}', 'Arial Narrow', sans-serif !important; letter-spacing: 0.01em; }}
 .stApp {{ background: {BG}; }}
 section[data-testid="stSidebar"] {{ background: {PANEL}; border-right: 1px solid {LINE}; }}
-.block-container {{ padding-top: 1.6rem; max-width: 1500px; }}
+/* content starts below Streamlit's fixed header: the Back button above the title was half under it (Ben, 16 Nov) */
+.block-container {{ padding-top: 3.4rem; max-width: 1500px; }}
 /* page title: a short accent rule under it (a full-height green bar beside it looked heavy: Ben, 16 Nov) */
 h1 {{ font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.45rem !important;
-      padding: 1.25rem 0 0.45rem !important; position: relative; }}
+      padding: 0.15rem 0 0.45rem !important; position: relative; }}
 h1::after {{ content: ""; position: absolute; left: 0; bottom: 0; width: 2.2rem; height: 3px; border-radius: 2px;
              background: {ACCENT}; }}
 h2, h3 {{ text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }}
@@ -67,6 +68,15 @@ div[data-testid="stVerticalBlock"][class*="border"], [data-testid="stVerticalBlo
 ul.ps-notes {{ margin: 0.1rem 0.4rem 0.3rem; padding-left: 1rem; font-size: 0.92rem; color: #c3c9d6; }}
 ul.ps-notes li {{ margin: 0.1rem 0; }}
 ul.ps-notes li::marker {{ color: {ACCENT}; }}
+ul.ps-notes .ps-lead {{ color: {MUTED}; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.8rem;
+                        font-weight: 600; margin-right: 0.15rem; }}
+ul.ps-notes .ps-name {{ color: {TEXT}; font-weight: 600; }}
+ul.ps-notes .ps-item {{ display: inline-block; background: {BG}; border: 1px solid {LINE}; border-radius: 6px;
+                        padding: 0 0.45rem; margin: 0.1rem 0.3rem 0.1rem 0; line-height: 1.55; }}
+.ps-pick {{ font-weight: 700; color: {TEXT}; margin-right: 0.3rem; }}
+/* hover boxes may run past a chart's edge instead of being cut off at it (Ben, 16 Nov) */
+.stPlotlyChart, [data-testid="stPlotlyChart"], .js-plotly-plot, .js-plotly-plot .plot-container,
+.js-plotly-plot .svg-container, .js-plotly-plot .main-svg {{ overflow: visible !important; }}
 .ps-h {{ text-transform: uppercase; letter-spacing: 0.1em; font-weight: 600; font-size: 0.95rem; color: {TEXT};
         border-bottom: 1px solid {LINE}; padding: 0.2rem 0 0.35rem; margin: 0.8rem 0 0.2rem; }}
 .ps-h span {{ text-transform: none; letter-spacing: 0; font-weight: 400; color: {MUTED}; margin-left: 0.7rem;

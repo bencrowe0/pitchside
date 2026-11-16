@@ -146,7 +146,8 @@ def network(db, mid: int, team_id: int) -> tuple[pd.DataFrame, pd.DataFrame, dic
 
 def player_actions(db, pid: int, mids: tuple | None = None) -> dict[str, pd.DataFrame]:
     """One player's actions across matches (all his, or `mids`), as contract frames for the same charts the match
-    report uses: passes, carries, runs, engagements, regains, shots. Attacking frame."""
+    report uses: passes, carries, runs, engagements, regains, receptions (where his possessions began from a
+    team-mate's pass), shots. Attacking frame."""
     e = R.player_events(db, pid, mids).copy()
     lu = db.df(f"""SELECT match_id, player_id, team_id, number, short_name AS player FROM lineups
                    WHERE player_id = {int(pid)}""")
@@ -172,11 +173,12 @@ def player_actions(db, pid: int, mids: tuple | None = None) -> dict[str, pd.Data
                                 eng.end_type.eq("foul_committed")], ["regain", "disruption", "foul"], "none")
     eng = eng.assign(x=eng.x0, y=eng.y0).dropna(subset=["x", "y"])
     reg = pos[pos.start_type.isin(R.REGAIN_STARTS)].assign(x=lambda d: d.x0, y=lambda d: d.y0)
+    recv = pos[pos.start_type.eq("pass_reception")].assign(x=lambda d: d.x0, y=lambda d: d.y0)  # where he got it
     shots = [shots_one for mid in (mids or tuple(e.match_id.dropna().unique()))
              for shots_one in [FR_shots(db, int(mid), pid)] if len(shots_one)]
     sh = pd.concat(shots) if shots else check(pd.DataFrame(columns=list(CONTRACTS["shots"][0])), "shots")
     return {"passes": check(p, "passes"), "carries": check(c, "carries"), "runs": runs,
-            "engagements": check(eng, "engagements"), "regains": reg, "shots": sh}
+            "engagements": check(eng, "engagements"), "regains": reg, "receptions": recv, "shots": sh}
 
 
 def FR_shots(db, mid: int, pid: int) -> pd.DataFrame:

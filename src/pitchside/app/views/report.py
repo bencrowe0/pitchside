@@ -65,14 +65,26 @@ CMP = f"pl_compare_{name}"
 
 
 def chart(fig, key: str, **kw) -> None:
-    UI.chart(fig, f"ch_{key}_{mid}", name, compare_key=CMP, labels=plabels, **kw)
+    UI.chart(fig, f"ch_{key}_{mid}", name, compare_key=CMP, labels=plabels, focus_match=mid, **kw)
 
 
-def two_teams(build, take, key: str) -> None:
-    """The same chart for both teams side by side, takeaways under each, each in its own card."""
+TMT = stats_cache.tables(name)["team_match"]
+TLAB = {k: lb for k, lb, *_ in S.TEAM_METRICS}
+TBETTER = {k: b for k, _, b, *_ in S.TEAM_METRICS}
+
+
+def vs_match(tid: int, *keys) -> list[str]:
+    """One takeaway: this team's numbers in this match against the league's per-match median (Ben, 16 Nov)."""
+    r = TMT[(TMT.match_id == mid) & (TMT.team_id == tid)]
+    return TK.vs_league(r.iloc[0], TMT, list(keys), TLAB, TBETTER, per="per team-match") if len(r) else []
+
+
+def two_teams(build, take, key: str, keys: tuple = ()) -> None:
+    """The same chart for both teams side by side, takeaways under each, each in its own card; `keys`: measures
+    compared with the league's per-match median."""
     for c, tid in zip(st.columns(2, gap="medium"), (m.home_id, m.away_id)):
         with c:
-            chart(build(tid), f"{key}_{tid}", notes=take(tid))
+            chart(build(tid), f"{key}_{tid}", notes=take(tid)[:3 if keys else 4] + vs_match(tid, *keys))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -104,7 +116,7 @@ if sec == "Overview":
 elif sec == "In possession":
     UI.heading("Pass networks", "hover a player or a link; click a player to open him")
     two_teams(lambda tid: MC.network(*FR.network(db, mid, tid), col[tid], m.name(tid), m.length, m.width),
-              lambda tid: TK.network(*FR.network(db, mid, tid)[:2], m.width), "network")
+              lambda tid: TK.network(*FR.network(db, mid, tid)[:2], m.width), "network", ("passes", "pass_pct"))
     UI.heading("Average shape in possession")
 
     def span(tid):
@@ -117,10 +129,11 @@ elif sec == "In possession":
     P, C = FR.passes(db, mid), FR.carries(db, mid)
     two_teams(lambda tid: MC.entries(P[P.team_id == tid], C[C.team_id == tid], col[tid], m.name(tid), m.length,
                                      m.width),
-              lambda tid: TK.entries(P[P.team_id == tid], C[C.team_id == tid], m.width), "entries")
+              lambda tid: TK.entries(P[P.team_id == tid], C[C.team_id == tid], m.width), "entries",
+              ("final_third", "box_passes"))
     UI.heading("Most threatening passes", "the passes that added the most xThreat")
     two_teams(lambda tid: MC.threat_passes(P[P.team_id == tid], col[tid], m.name(tid), m.length, m.width),
-              lambda tid: TK.xthreat(P[P.team_id == tid], None, m.length, m.width), "xthreat")
+              lambda tid: TK.xthreat(P[P.team_id == tid], None, m.length, m.width), "xthreat", ("xthreat_for",))
 
 elif sec == "Out of possession":
     UI.heading("Average shape out of possession")
@@ -131,7 +144,8 @@ elif sec == "Out of possession":
     E = FR.engagements(db, mid)
     two_teams(lambda tid: MC.engagements(E[E.team_id == tid], col[tid], m.name(tid), m.length, m.width,
                                          R.HIGH_REGAIN_M),
-              lambda tid: TK.engagements(E[E.team_id == tid], m.length), "engagements")
+              lambda tid: TK.engagements(E[E.team_id == tid], m.length), "engagements",
+              ("ppda", "high_regains", "counter_press_regains"))
 
 elif sec == "Shots":
     s = FR.shots(db, mid)
@@ -139,7 +153,7 @@ elif sec == "Shots":
     for c, tid in zip(cols, (m.home_id, m.away_id)):
         with c:
             chart(MC.shots(s[s.team_id == tid], col[tid], m.name(tid), m.length, m.width), f"shots_{tid}",
-                  notes=TK.shots(s[s.team_id == tid], length=m.length))
+                  notes=TK.shots(s[s.team_id == tid], length=m.length)[:3] + vs_match(tid, "shots_for", "goals_for"))
     st.caption("No xG or shot end location in this data. Outcome comes from the restart after the shot: a goal kick "
                "means off target, a corner saved or deflected out; with no stoppage the shot was blocked, saved and "
                "held, or play went on. The chart sizes shots by xG when a source has it.")

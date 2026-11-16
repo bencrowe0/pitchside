@@ -15,7 +15,8 @@ Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only
 | 1 | Data layer, caching, table, explore and SQL pages, roadmap page | done (13 Nov 2026) |
 | MR | Match report (team panels, player focus, one-figure PNG), player report (pizza, role scores, percentiles with intervals, comparisons, similar players), team report (profile vs league, form, shape, flow); noisy values marked | built (13 Nov 2026) |
 | MR2 | Reports round 2: interactive plotly pitch charts with hover and click-through, takeaways, goal markers, xG-ready shot map, chosen comparison groups, sections with saved charts, team shape per formation | built (16 Nov 2026) |
-| MR3 | Reports round 3: browser back and bookmarks per report (subject in the URL), choices kept between visits, role scores for positions played, cards and cleaner look, readable scatters (no label overlap, axes fit the points), most threatening passes, shot zones | built (16 Nov 2026), Ben to try |
+| MR3 | Reports round 3: browser back and bookmarks per report (subject in the URL), choices kept between visits, role scores for positions played, cards and cleaner look, readable scatters (no label overlap, axes fit the points), most threatening passes, shot zones | built (16 Nov 2026) |
+| MR4 | Reports round 4: takeaways compared with the group or league median, readable action buttons with player focus, unclipped hovers, one heat scale, intervals through the dot, receptions and regain zones, pass flow arrows | built (16 Nov 2026), Ben to try |
 | 2 | Playback component and pitch view | |
 | 3 | Overlays | |
 | 4 | Team page, match timeline, saved moments, typical-shape ghost | |

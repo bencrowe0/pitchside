@@ -86,3 +86,37 @@ def test_prefs_snapshot_keeps_plain_report_choices_only():
                "f_date": object()}
     snap = prefs.snapshot(session)
     assert snap == {"pl_player_cup": 5, "rp_view_cup": "Shots", "pl_compare_cup__sel": [1, 2]}
+
+
+def test_note_html_bolds_names_and_splits_lists():
+    from pitchside.app.report_ui import note_html
+    h = note_html("Top links: #27 B. Halloran ↔ #26 J. O'Shea 11; #6 J. Caletti ↔ #21 A. Burke-Gilroy 10")
+    assert "<span class='ps-lead'>Top links</span>" in h
+    assert h.count("class='ps-item'") == 2
+    assert "<b class='ps-name'>#26 J. O'Shea</b>" in h and "<b class='ps-name'>#21 A. Burke-Gilroy</b>" in h
+    assert "<script" not in note_html("<script>x</script>")
+
+
+def test_vs_group_marks_better_and_worse_with_flipped_lower_is_better():
+    import pandas as pd
+    from pitchside.football import stats as S
+    from pitchside.football import takeaways as TK
+    me = pd.Series({"pressures": 28.4, "losses": 7.6})
+    g = pd.DataFrame({"pressures": [20.0, 21, 22], "losses": [5.0, 6, 7]})
+    (line,) = TK.vs_group(me, pd.Series({"pressures": 72, "losses": 4}), g, ["pressures", "losses"], S.METRIC,
+                          "strikers")
+    assert line.startswith("Vs strikers median: ")
+    assert "Pressing engagements 28.4 p90 ▲ median 21.0, 72nd pct" in line
+    assert "Possession losses 7.60 p90 ▼" in line   # more losses than the median is worse
+    assert TK.ordinal(11) == "11th" and TK.ordinal(22) == "22nd" and TK.ordinal(3) == "3rd"
+
+
+def test_wrap_hover_keeps_lines_short():
+    from pitchside.app.pitch import wrap_hover
+    out = wrap_hover("<b>Passing</b><br>" + "word " * 40)
+    assert all(len(ln) <= 60 for ln in out.split("<br>")[1:])
+
+
+def test_axis_range_stretch_is_capped():
+    assert L.axis_range([0, 10], pad=0, extra=[-100, 2]) == [-3.0, 10.0]
+    assert L.axis_range([0, 10], pad=0, extra=[-1, 11]) == [-1.2, 11.2]

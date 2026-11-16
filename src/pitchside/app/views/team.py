@@ -91,6 +91,11 @@ sec = UI.section("Section", SECTIONS, f"tm_section_{name}")
 keys = [k for k, *_ in S.TEAM_METRICS]
 lab = {k: lb for k, lb, *_ in S.TEAM_METRICS}
 GROUP_KEYS = {g: [k for k in keys if S.TEAM_METRIC_GROUP.get(k) == g] for g in set(S.TEAM_METRIC_GROUP.values())}
+BETTER = {k: b for k, _, b, *_ in S.TEAM_METRICS}
+
+
+def vs(*ks):  # one takeaway: the team's per-match means against the league median, with ranks (Ben, 16 Nov)
+    return TK.vs_league(row, teams, list(ks), lab, BETTER, ranks[ranks.team_id == tid].iloc[0])
 
 
 def shape_block(state_: str) -> None:
@@ -131,18 +136,18 @@ elif sec == "In possession":
     with c2:
         p, _, _ = frames()
         chart(MC.threat_passes(p, RC.MAIN, row.team, length, width, top=15), "xt",
-              notes=TK.xthreat(p, None, length, width))
+              notes=TK.xthreat(p, None, length, width)[:2] + vs("xthreat_for", "box_passes", "line_breaks"))
     from pitchside.football import player_fig as PF  # noqa: E402  (Ben's flow field stays a matplotlib figure)
     c1, c2 = st.columns(2, gap="medium")
     with c1, UI.card():
-        st.image(state.figure(name, f"team/v{R.VERSION}/{tid}_flow_0.png",
+        st.image(state.figure(name, f"team/v{R.VERSION}/{tid}_flow_2.png",
                               lambda: PF.team_png("flow", db, tid, RC.MAIN, row.team)), width="stretch")
     with c2:
         p, _, _ = frames()
         carries = pd.concat([FR.carries(db, int(m)) for m in mine.match_id])
         carries = carries[carries.team_id == tid]
         chart(MC.entry_zones(p, carries, RC.MAIN, f"{row.team}: where entries arrived", length, width,
-                             len(mine)), "entries", notes=TK.entries(p, carries, width))
+                             len(mine)), "entries", notes=TK.entries(p, carries, width)[:3] + vs("final_third", "box_passes"))
 
 elif sec == "Out of possession":
     chart(RC.team_rows(teams, ranks, [tid] + compare, GROUP_KEYS["Out of possession"],
@@ -151,24 +156,27 @@ elif sec == "Out of possession":
     with c1, UI.card():
         shape_block("out")
     with c2:
-        _, e, _ = frames()
-        reg = e[e.outcome == "regain"]
-        chart(MC.heatmap(e.x, e.y, "#EE8866", f"{row.team}: where they engaged",
-                         f"{len(e)} on-ball engagements in {len(mine)} matches ({len(e) / len(mine):.0f} per match), "
-                         f"{len(reg)} won the ball | their attacking direction: left to right", length, width), "eng",
-              notes=TK.engagements(e, length))
+        # replaced "where they engaged" (a blob over the whole pitch: Ben, 16 Nov) with where they won the ball back
+        reg = pd.concat([R.regains(db, int(m)) for m in mine.match_id])
+        reg = reg[reg.team_id == tid]
+        third = length / 2 - length / 3
+        chart(MC.regain_zones(reg, "#EE8866", f"{row.team}: where they won the ball back", length, width,
+                              len(mine)), "regains",
+              notes=([f"Regains per match: {len(reg) / len(mine):.0f}; {100 * (reg.x >= third).mean():.0f}% in the "
+                      f"final third; {100 * (reg.x < -third).mean():.0f}% in their own third"] if len(reg) else [])
+              + vs("ppda", "high_regains", "counter_press_regains"))
 
 elif sec == "Shots":
     _, _, s = frames()
     c1, c2 = st.columns(2, gap="medium")
     with c1:
         f = s[s.team_id == tid]
-        chart(MC.shots(f, RC.MAIN, row.team, length, width, title=f"{row.team}: shots for"), "shots_for",
-              notes=TK.shots(f, length=length))
+        chart(MC.shots(f, RC.MAIN, row.team, length, width, title=f"{row.team}: shots for", label_goals=False), "shots_for",
+              notes=TK.shots(f, length=length)[:1] + vs("shots_for", "goals_for", "xthreat_for"))
     with c2:
         a = s[s.team_id != tid]
-        chart(MC.shots(a, "#EE7733", row.team, length, width, title=f"{row.team}: shots against"), "shots_against",
-              notes=TK.shots(a, length=length))
+        chart(MC.shots(a, "#EE7733", row.team, length, width, title=f"{row.team}: shots against", label_goals=False), "shots_against",
+              notes=TK.shots(a, length=length)[:1] + vs("shots_against", "goals_against", "xthreat_against"))
     st.caption("All matches. Outcome from the restart after each shot; no xG or end location in this data.")
 
 elif sec == "Squad":

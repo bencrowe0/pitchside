@@ -15,14 +15,22 @@ POSITIONS = ("top center", "bottom center", "middle right", "middle left")
 DIAGONALS = ("top right", "top left", "bottom right", "bottom left")   # clear of a point's own whiskers
 
 
-def axis_range(values, pad: float = 0.08) -> list[float] | None:
+def axis_range(values, pad: float = 0.08, extra=None, stretch: float = 0.3) -> list[float] | None:
+    """The points' range plus `pad`. `extra` (interval ends of the chosen players) may stretch it by up to `stretch`
+    of the span on each side, so more of an interval shows without squeezing the points (Ben, 16 Nov)."""
     v = np.asarray([x for x in values if x is not None], dtype=float)
     v = v[np.isfinite(v)]
     if not len(v):
         return None
     lo, hi = float(v.min()), float(v.max())
     span = hi - lo or abs(hi) or 1.0
-    return [lo - pad * span, hi + pad * span]
+    a, b = lo - pad * span, hi + pad * span
+    e = np.asarray([x for x in (extra or []) if x is not None], dtype=float)
+    e = e[np.isfinite(e)]
+    if len(e):
+        a = min(a, max(float(e.min()) - 0.02 * span, lo - stretch * span))
+        b = max(b, min(float(e.max()) + 0.02 * span, hi + stretch * span))
+    return [a, b]
 
 
 def _box(px, py, text, pos, font, gap):

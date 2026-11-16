@@ -24,7 +24,7 @@ def card():
 
 def chart(fig, key: str, source: str, *, compare_key: str | None = None, labels: dict | None = None,
           match_view: str | None = None, notes: list[str] | None = None, caption: str | None = None,
-          boxed: bool = True) -> None:
+          boxed: bool = True, focus_match: int | None = None) -> None:
     """A plotly chart in a card, with its takeaways and caption under it; clicking a player/match point shows an
     action bar (open report, compare). `boxed=False` when the caller already opened a card (controls above)."""
     with (card() if boxed else st.container()):
@@ -34,16 +34,32 @@ def chart(fig, key: str, source: str, *, compare_key: str | None = None, labels:
         if hit:
             kind, ident = hit
             nav.action_bar(kind, ident, (labels or {}).get((kind, ident), f"{kind} {ident}"), source,
-                           compare_key=compare_key, match_view=match_view, key=key)
+                           compare_key=compare_key, match_view=match_view, focus_match=focus_match, key=key)
         bullets(notes or [])
         if caption:
             st.caption(caption)
 
 
+NAME = re.compile(r"(#\d+ (?:[A-Z][\w'’.\-]*)(?: [A-Z][\w'’.\-]*)*)")
+
+
+def note_html(item: str) -> str:
+    """One takeaway as HTML: the lead before the first colon in bold, a "; "-separated list as separate chips, and
+    every "#9 Name" in bold white, so players and pairs stand apart (Ben, 16 Nov: lists were hard to read)."""
+    lead, rest = (item.split(": ", 1) if ": " in item and len(item.split(": ", 1)[0]) <= 32 else ("", item))
+
+    def names(t: str) -> str:
+        return NAME.sub(r"<b class='ps-name'>\1</b>", html.escape(t, quote=False))
+    parts = [r for r in rest.split("; ") if r]
+    body = ("".join(f"<span class='ps-item'>{names(r)}</span>" for r in parts) if len(parts) > 1
+            else names(rest))
+    return (f"<span class='ps-lead'>{html.escape(lead, quote=False)}</span> " if lead else "") + body
+
+
 def bullets(items: list[str]) -> None:
     """Takeaways as a compact list (styled by .ps-notes in theme.py)."""
     if items:
-        lis = "".join(f"<li>{html.escape(i)}</li>" for i in items)
+        lis = "".join(f"<li>{note_html(i)}</li>" for i in items)
         st.markdown(f"<ul class='ps-notes'>{lis}</ul>", unsafe_allow_html=True)
 
 

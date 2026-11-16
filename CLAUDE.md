@@ -132,6 +132,26 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   - game control goals have a line from the zero line (like the xThreat flow); smaller ⚽;
   - look: each chart in a card with its takeaways (`report_ui.chart(..., notes=)`, `card()`), headings
     (`heading`), a header strip with chips (`hero`), page title with a short accent rule (no green side bar).
+- 2026-11-16, Ben's fourth round (all built):
+  - action bar is one row sized to its labels (`st.container(horizontal=True)`); a player clicked on a match-report
+    chart also gets "Player focus, this match" (`nav._focus`);
+  - takeaways: lead in small caps, "; "-separated lists as chips, every "#9 Name" bold (`report_ui.note_html`);
+    each chart's takeaways end with a comparison: players vs their comparison group's median (with percentile),
+    teams vs the league median (with rank), match teams vs the league's per-match median (`takeaways.vs_group`,
+    `vs_league`; ▲/▼ = better/worse, lower-is-better flipped);
+  - percentiles: higher is always better (already so); lower-is-better metrics say "(fewer = better)";
+  - long hover texts wrapped to ~52 characters in `base_layout` (`pitch.wrap_hover`), and plot containers allow
+    overflow, so hover boxes aren't cut at the card edge;
+  - beeswarm: each chosen player on a lane under the strip, dot on his interval line; axes may stretch up to 30% of
+    the span to show more of a chosen player's interval (`labels.axis_range(extra=)`); beeswarms 290 px tall;
+  - heatmaps: one scale everywhere (`pitch.HEAT`: clear, green, yellow, orange, red), bins end at the pitch lines;
+  - carries solid; run-type dots share the arrows' legend group (double-click isolates both);
+  - team page: "where they engaged" replaced by where they won the ball back (thirds by lane, per match); team shot
+    maps unlabelled; pass flow arrows redrawn (filled heads, outline, length = consistency, width 1-7 pt = volume);
+  - section review: added "where he received the ball" (Movement; run types moved to a takeaway). Nothing else
+    added: the other sections already cover their metrics, and Ben asked for no clutter.
+- Gotcha (16 Nov): `pitch.py` already had a `hover_lines(*parts)` defined later in the file; a new function of the
+  same name was silently overridden. The hover wrapper is `wrap_hover`.
 - Gotcha (16 Nov): `fig.update_layout(shapes=list)` merges with the existing shapes by position instead of replacing
   them; it silently dropped every zone of `Pitch.grid`. Assign `fig.layout.shapes = list`.
 - Gotcha (16 Nov): buttons can't be written to session state, so a button key must not start with a persisted

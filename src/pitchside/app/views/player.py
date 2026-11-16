@@ -20,6 +20,7 @@ from pitchside.app.widgets import clear_button, init, pick_many
 from pitchside.football import frames as FR
 from pitchside.football import report as R
 from pitchside.football import stats as S
+from pitchside.football import takeaways as TK
 
 name, _ = sidebar.current()
 db = state.db(name)
@@ -136,9 +137,9 @@ def topic(sec_: str) -> None:
     swarm, (kx, ky), why = PICKS[sec_]
     c1, c2 = st.columns(2, gap="medium")
     with c1:
-        chart(RC.beeswarm(group, S.METRIC[swarm], hl, group_label, height=430), f"swarm_{swarm}",
-              caption=f"One dot per player in the group ({len(group)}); the chosen players' 90% intervals run "
-                      "under the strip. Click a dot to open or compare.")
+        chart(RC.beeswarm(group, S.METRIC[swarm], hl, group_label), f"swarm_{swarm}",
+              caption=f"One dot per player in the group ({len(group)}); each chosen player has a row below the "
+                      "line, his dot on his 90% interval. Click a dot to open or compare.")
     with c2:
         chart(RC.quadrant(group, S.METRIC[kx], S.METRIC[ky], hl, group_label, height=430), f"quad_{kx}_{ky}",
               caption=why)
@@ -151,7 +152,7 @@ if sec == "Overview":
     with left, UI.card():
         pz_metrics = [S.METRIC[k] for k in PF.PIZZA_KEYS]
         cmp = (P[P.player_id == compare[0]].iloc[0], pct_rows.loc[compare[0]]) if compare else None
-        rel = (f"player/v{R.VERSION}-{S.STATS_VERSION}-pz4/{pid}_{min_minutes:.0f}_{grp}_"
+        rel = (f"player/v{R.VERSION}-{S.STATS_VERSION}-pz5/{pid}_{min_minutes:.0f}_{grp}_"
                f"{compare[0] if compare else 0}_pizza.png")
         st.image(state.figure(name, rel, lambda: PF.pizza_png(me, pr, pz_metrics, len(group), group_label, cmp)),
                  width="stretch")
@@ -168,13 +169,13 @@ if sec == "Overview":
         chart(RC.group_rows(S.group_summary(pr)), "groups")
     c1, c2 = st.columns([5, 5], gap="medium")
     with c1, UI.card():
-        UI.heading("Most similar players", "click a row to open or compare")
+        UI.heading("Most similar players", "tick a row to open his report or compare")
         pool = pd.concat([group, P[P.player_id == pid]]).drop_duplicates("player_id").reset_index(drop=True)
         sim = S.similar(pool, pid).merge(P[["player_id", "team", "label"]], on="player_id", how="left")
         ev = st.dataframe(sim[["label", "team", "roles", "minutes", "similarity"]].rename(
             columns={"label": "Player", "team": "Team", "roles": "Roles", "minutes": "Minutes",
                      "similarity": "Similarity (0-100)"}), hide_index=True, width="stretch", on_select="rerun",
-            selection_mode="single-row", key=f"ch_sim_{pid}",
+            selection_mode="single-row", key=f"ch_sim_{pid}", height=35 * (len(sim) + 1) + 3,
             column_config={"Minutes": st.column_config.NumberColumn(format="%.0f"),
                            "Similarity (0-100)": st.column_config.ProgressColumn(min_value=0, max_value=100,
                                                                                 format="%.1f")})
@@ -182,8 +183,10 @@ if sec == "Overview":
         if sel:
             other = int(sim.player_id.iloc[sel[0]])
             nav.action_bar("player", other, plabels[("player", other)], name, compare_key=CMP, key="sim")
-        st.caption(f"Cosine similarity of z-scored per-90 values within the comparison group. Click a row to open "
-                   "or compare. With a few hundred minutes each, treat it as a lead, not a finding.")
+        if not sel:
+            st.caption("Tick a row (the box on the left) for buttons to open his report or add him to the comparison.")
+        st.caption("Cosine similarity of z-scored per-90 values within the comparison group. With a few hundred "
+                   "minutes each, treat it as a lead, not a finding.")
     with c2, UI.card():
         pos = R.player_positions(db, pid)
         hs = st.segmented_control("Heatmap", ["All", "In possession", "Out of possession"],
@@ -197,6 +200,11 @@ elif sec in GROUPS_OF:
     topic(sec)
     A = actions()
     UI.heading("On the pitch", "all his matches")
+    who = grp.lower()
+
+    def vs(*keys):  # one takeaway: his per-90 values against the comparison group's median (Ben, 16 Nov)
+        return TK.vs_group(me, pr, group, list(keys), S.METRIC, who)
+    third = length / 2 - length / 3
     c1, c2 = st.columns(2, gap="medium")
     if sec == "Passing and progression":
         with c1, UI.card():
@@ -204,44 +212,61 @@ elif sec in GROUPS_OF:
                                         key=init(f"pl_passes_{name}", "progressive"),
                                         label_visibility="collapsed") or "progressive"
             chart(MC.pass_map(A["passes"], RC.MAIN, f"{me.short_name}: passes", length, width, only), "passmap",
-                  boxed=False)
+                  boxed=False, notes=vs("passes", "pass_pct", "line_breaks"))
         with c2:
-            chart(MC.entries(A["passes"], A["carries"], RC.MAIN, me.short_name, length, width), "entries")
+            chart(MC.entries(A["passes"], A["carries"], RC.MAIN, me.short_name, length, width), "entries",
+                  notes=TK.entries(A["passes"], A["carries"], width)[:2] + vs("final_third", "box_passes", "carries"))
     elif sec == "Chance creation and shots":
         with c1:
-            chart(MC.threat_passes(A["passes"], RC.MAIN, me.short_name, length, width), "xtzones")
+            chart(MC.threat_passes(A["passes"], RC.MAIN, me.short_name, length, width), "xtzones",
+                  notes=vs("xthreat", "box_passes", "crosses"))
         with c2:
             if len(A["shots"]):
-                chart(MC.shots(A["shots"], RC.MAIN, me.short_name, length, width), "shots")
+                chart(MC.shots(A["shots"], RC.MAIN, me.short_name, length, width), "shots",
+                      notes=TK.shots(A["shots"], length=length)[:1] + vs("shots"))
             else:
                 with UI.card():
                     UI.heading("Shots")
                     st.caption(f"No shots by {me.short_name} in this data.")
+                    UI.bullets(vs("shots"))
     elif sec == "Movement":
+        rt = A["runs"].subtype.value_counts()
+        per90 = rt * 90 / max(me.minutes, 1)
         with c1:
-            chart(MC.runs_map(A["runs"], f"{me.short_name}: off-ball runs", length, width), "runs")
-        with c2, UI.card():
-            rt = A["runs"].subtype.value_counts()
-            per90 = (rt * 90 / max(me.minutes, 1)).round(2)
-            UI.heading("Run types per 90")
-            st.dataframe(pd.DataFrame({"Run type": [str(s).replace("_", " ") for s in per90.index],
-                                       "Per 90": per90.values, "Count": rt.values}), hide_index=True,
-                         width="stretch")
+            chart(MC.runs_map(A["runs"], f"{me.short_name}: off-ball runs", length, width), "runs",
+                  notes=["Run types per 90: " + "; ".join(f"{str(k).replace('_', ' ')} {v:.2f}"
+                                                         for k, v in per90.head(5).items())]
+                  + vs("runs", "runs_behind", "dangerous_runs"))
+        with c2:
+            rc = A["receptions"]
+            # added after the section review (16 Nov): where he gets the ball says more about a role than run
+            # counts, and nothing else on the page showed it
+            share = 100 * (rc.x >= third).mean() if len(rc) else 0
+            chart(MC.heatmap(rc.x, rc.y, RC.MAIN, f"{me.short_name}: where he received the ball",
+                             f"{len(rc)} passes received ({len(rc) * 90 / max(me.minutes, 1):.1f} per 90) | ring: "
+                             "average reception spot", length, width), "receptions",
+                  notes=([f"{share:.0f}% in the final third; by lane: {TK._lanes_text(rc.y, width)}"] if len(rc)
+                         else []) + vs("options", "received_pct"))
     elif sec == "Defending":
         with c1:
             chart(MC.engagements(A["engagements"], RC.MAIN, me.short_name, length, width, R.HIGH_REGAIN_M),
-                  "eng")
+                  "eng", notes=vs("pressures", "counter_press", "eng_regains"))
         with c2:
             reg = A["regains"]
             chart(MC.heatmap(reg.x, reg.y, "#EE8866", f"{me.short_name}: where he won the ball",
-                             f"{len(reg)} recoveries and interceptions", length, width), "regains")
+                             f"{len(reg)} recoveries and interceptions", length, width), "regains",
+                  notes=([f"{100 * (reg.x >= third).mean():.0f}% in the final third, "
+                          f"{100 * (reg.x < -third).mean():.0f}% in his own third"] if len(reg) else [])
+                  + vs("regains", "high_regains"))
     elif sec == "Physical":
         pm = pm_all[pm_all.player_id.isin(ids)]
         pm = pd.concat([pm[pm.player_id == p] for p in ids])
         with c1:
-            chart(RC.history(pm, S.METRIC["distance"], float(group["distance"].median()), names), "hist_dist")
+            chart(RC.history(pm, S.METRIC["distance"], float(group["distance"].median()), names), "hist_dist",
+                  notes=vs("distance", "top_speed"))
         with c2:
-            chart(RC.history(pm, S.METRIC["hsr"], float(group["hsr"].median()), names), "hist_hsr")
+            chart(RC.history(pm, S.METRIC["hsr"], float(group["hsr"].median()), names), "hist_hsr",
+                  notes=vs("hsr", "sprint"))
 
 elif sec == "Match by match":
     keys = [m.key for m in S.PLAYER_METRICS]

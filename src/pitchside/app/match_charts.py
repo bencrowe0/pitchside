@@ -118,7 +118,7 @@ def entries(passes: pd.DataFrame, carries: pd.DataFrame, colour: str, team: str,
              hover=hov(bad, "pass, incomplete"), name=f"Pass, incomplete ({len(bad)})")
     p.arrows(good.x0, good.y0, good.x1, good.y1, colour, width=2.6, hover=hov(good, "pass, completed"),
              name=f"Pass, completed ({len(good)})")
-    p.arrows(cs.x0, cs.y0, cs.x1, cs.y1, TEXT, width=2.2, dash="dash", opacity=0.85, hover=hov(cs, "carry"),
+    p.arrows(cs.x0, cs.y0, cs.x1, cs.y1, TEXT, width=1.8, opacity=0.8, hover=hov(cs, "carry"),  # solid (Ben)
              name=f"Carry ({len(cs)})")
     who = f"{team}" if highlight is None else (_lab(ps)[0] if len(ps) else _lab(cs)[0] if len(cs) else team)
     return p.finish(f"{who}: into the final third and box",
@@ -209,8 +209,8 @@ SHOT_STYLE = {  # outcome -> (symbol, filled, size factor)
 
 
 def shots(s: pd.DataFrame, colour: str, team: str, length: float, width: float,
-          highlight: int | None = None, title: str | None = None) -> go.Figure:
-    """Half pitch, attacking upwards. Size: xG when the frame has it, else one size. Outcome by fill: goals filled
+          highlight: int | None = None, title: str | None = None, label_goals: bool = True) -> go.Figure:
+    """Half pitch, attacking upwards. `label_goals=False` (team page, many matches): goals unlabelled. Size: xG when the frame has it, else one size. Outcome by fill: goals filled
     with a white ring and labelled, saved/deflected filled, blocked or play-on hollow, off target a cross."""
     lo = float(np.nanmin(s.x)) - 4 if len(s) and np.isfinite(s.x).any() else 0.0
     p = Pitch(length, width, half=True, vertical=True, x_from=min(max(lo, 0.0), length / 2 - 30))
@@ -236,7 +236,7 @@ def shots(s: pd.DataFrame, colour: str, team: str, length: float, width: float,
                  name=f"{OUTCOMES[key]} ({len(q)})", line_colour=TEXT if key == "goal" else c,
                  line_width=2.5 if key == "goal" else (2 if not filled else 0),
                  custom=[["player", int(i)] for i in q.player_id])
-        if key == "goal" and len(q):
+        if key == "goal" and len(q) and label_goals:
             X, Y = p.xy(q.x, q.y)
             taken: list[tuple[float, float]] = []   # label centres already used (data units, metres)
             for xx, yy, lb, mn in sorted(zip(X, Y, _lab(q), q.minute), key=lambda r: -r[1]):
@@ -455,10 +455,11 @@ def runs_map(runs: pd.DataFrame, title: str, length: float, width: float) -> go.
                f"{', received' if r else ''}{', dangerous' if d else ''}"
                for mn, t, r, d in zip(g.minute, g.targeted.fillna(False), g.received.fillna(False),
                                       g.dangerous.fillna(False))]
-        p.arrows(g.x0, g.y0, g.x1, g.y1, c, width=1.8, opacity=0.85, hover=hov, head=7,
-                 name=f"{str(sub).replace('_', ' ')} ({len(g)})")
+        nm = f"{str(sub).replace('_', ' ')} ({len(g)})"
+        p.arrows(g.x0, g.y0, g.x1, g.y1, c, width=1.8, opacity=0.85, hover=hov, head=7, name=nm)
         rec = g[g.received.fillna(False)]
-        p.points(rec.x1, rec.y1, c, size=9, line_colour=TEXT, line_width=1, legend=False,
+        # same legend group as the arrows, so hiding or isolating a run type hides its dots too (Ben, 16 Nov)
+        p.points(rec.x1, rec.y1, c, size=9, line_colour=TEXT, line_width=1, legend=False, group=nm,
                  hover=[f"received, {int(mn)}'" for mn in rec.minute])
     return p.finish(title, f"{len(runs)} runs by type | {int(runs.targeted.fillna(False).sum())} targeted, "
                     f"{int(runs.received.fillna(False).sum())} received (dots) | click the legend to hide a type",
@@ -500,6 +501,19 @@ def slot_shape(slots: pd.DataFrame, who: pd.DataFrame, state: str, colour: str, 
         customdata=[["player", int(top.loc[s, "player_id"])] if s in top.index else None for s in slots.slot],
         showlegend=False))
     return p.finish(title, sub)
+
+
+def regain_zones(reg: pd.DataFrame, colour: str, title: str, length: float, width: float,
+                 n_matches: int) -> go.Figure:
+    """Where a team won the ball back (recoveries and interceptions), per match, in thirds by lane."""
+    p = Pitch(length, width)
+    L, W = length / 2, width / 2
+    xe = [-L, -L + length / 3, L - length / 3, L]
+    ye = [-W, -W / 3, W / 3, W]
+    p.grid(reg.x, reg.y, np.full(len(reg), 1.0 / max(n_matches, 1)), colour=colour, label="regains per match",
+           hover_fmt="{:.1f}", edges=(xe, ye))
+    return p.finish(title, f"{len(reg)} recoveries and interceptions in {n_matches} matches, per match by third and "
+                    "lane | attacking left to right")
 
 
 def entry_zones(passes: pd.DataFrame, carries: pd.DataFrame, colour: str, title: str, length: float,

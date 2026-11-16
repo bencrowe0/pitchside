@@ -54,7 +54,9 @@ def pizza(player: pd.Series, pct: pd.Series, metrics: list[S.Metric], n_group: i
     category, label = the value (per 90 for counts and distances, % for shares, km/h for top speed). Noisy metrics
     (interval too wide, or under the minutes threshold) are hatched and faded, with "!" on the name."""
     noisy = [bool(pct[m.key + "_noisy"]) for m in metrics]
-    params = [_wrap(m.label + (" !" if nz else "")) for m, nz in zip(metrics, noisy)]
+    # slice size is always "better" (a lower-is-better metric is flipped); its name says so (Ben, 16 Nov)
+    params = [_wrap(m.label + (" (fewer = better)" if m.better < 0 else "") + (" !" if nz else ""))
+              for m, nz in zip(metrics, noisy)]
     vals = [0 if np.isnan(pct[m.key]) else round(float(pct[m.key])) for m in metrics]
     alt = [_fmt90(player[m.key]) for m in metrics]
     baker = PyPizza(params=params, background_color=F.BG, straight_line_color=F.LINE, straight_line_lw=1,
@@ -145,15 +147,34 @@ def team_flow(ax, db, team_id, colour, name) -> None:
                   alpha=0.75)
     p = p.assign(dx=p.x1 - p.x0, dy=p.y1 - p.y0, bx=np.clip(np.digitize(p.x0, st["x_grid"][0][1:-1]), 0, 5),
                  by=np.clip(np.digitize(p.y0, st["y_grid"][:, 0][1:-1]), 0, 3))
+    # Arrows (Ben, 16 Nov: "make arrows better"): a filled head and a dark outline so they read on any shade; the
+    # direction is the zone's average pass direction, the length how consistent it is (all passes one way = full
+    # length), the width how many passes start there.
+    from matplotlib import patheffects
+    cell_w = float(np.diff(st["x_grid"][0])[0])
+    cell_h = float(abs(np.diff(st["y_grid"][:, 0])[0]))
+    top = p.groupby(["bx", "by"]).size().max() or 1
     for (bx, by), g in p.groupby(["bx", "by"]):
         cx, cy = st["cx"][by, bx], st["cy"][by, bx]
+        num_y = cy - 0.36 * cell_h    # the number sits at the zone's lower edge, the arrow above it
+        cy = cy + 0.08 * cell_h
         dx, dy = g.dx.mean(), g.dy.mean()
-        scale = 0.6
-        pitch.arrows(cx - dx * scale / 2, cy - dy * scale / 2, cx + dx * scale / 2, cy + dy * scale / 2,
-                     width=3, headwidth=3.5, headlength=3.5, color=F.TEXT, ax=ax, zorder=3)
-        pitch.annotate(f"{len(g) / n:.0f}", (cx, cy - 6), color=F.TEXT, fontsize=F.FS_SMALL, ha="center", ax=ax)
-    F._title(ax, f"{name}: pass flow", f"Shading: completed passes started per zone | arrow: average direction "
-             f"(half length) | number: passes per match | {n} matches")
+        mag = float(np.hypot(dx, dy))
+        if mag < 1e-6:
+            continue
+        consistency = mag / max(float(np.hypot(g.dx, g.dy).mean()), 1e-6)
+        half = min(0.42 * cell_w, 0.3 * cell_h) * float(np.clip(consistency, 0.45, 1.0)) * 1.25
+        ux, uy = dx / mag, dy / mag
+        lw = 1.0 + 6.0 * len(g) / top   # 1 to 7 pt: thickness must read at a glance (Ben, 16 Nov)
+        ax.annotate("", xy=(cx + ux * half, cy + uy * half), xytext=(cx - ux * half, cy - uy * half), zorder=3,
+                    arrowprops=dict(arrowstyle=f"-|>,head_length={0.35 + 0.05 * lw:.2f},head_width={0.2 + 0.035 * lw:.2f}",
+                                    color=F.TEXT, lw=lw, shrinkA=0, shrinkB=0,
+                                    path_effects=[patheffects.withStroke(linewidth=lw + 2.5, foreground=F.BG)]))
+        pitch.annotate(f"{len(g) / n:.0f}", (cx, num_y), color=F.MUTED, fontsize=F.FS_SMALL, ha="center", ax=ax,
+                       va="center",
+                       path_effects=[patheffects.withStroke(linewidth=3, foreground=F.BG)])
+    F._title(ax, f"{name}: pass flow", f"Shading, number: completed passes started per zone, per match ({n}) | "
+             "arrow: average direction; longer = more one-way, thicker = busier")
     F._arrow_hint(ax)
 
 

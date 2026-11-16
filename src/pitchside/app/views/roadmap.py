@@ -13,6 +13,14 @@ PHASES = [
         "SQL: read-only DuckDB queries over every table.",
         "Sidebar filters (matches, team, half, phases) applied wherever a table has the column.",
     ]),
+    ("Reports, round 4 (Ben's feedback)", "Built (16 Nov)", [
+        "Takeaways easier to scan (names bold, lists as chips) and each ends with a comparison: players against "
+        "their group's median, teams against the league's.",
+        "Clicked players: report, player focus in this match, or compare, on readable buttons. Hover boxes no longer "
+        "cut off; one green-to-red heat scale; heatmaps stop at the pitch lines.",
+        "Beeswarm dots sit on their interval; where he received the ball; where a team won the ball back; clearer "
+        "pass flow arrows; solid carries.",
+    ]),
     ("Reports, round 3 (Ben's feedback)", "Built (16 Nov)", [
         "The browser's back button steps back through the players, matches and teams you opened; a bookmark of a "
         "report's URL opens that report; your last choices come back next visit.",

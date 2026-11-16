@@ -42,6 +42,14 @@ def _v(x) -> str:
     return "-" if x is None or (isinstance(x, float) and np.isnan(x)) else f"{x:.2f}" if abs(x) < 10 else f"{x:.1f}"
 
 
+def _legend_top(fig: go.Figure) -> None:
+    """Legend in one row above the plot, right-aligned, with its own strip of top margin: it used to sit over the
+    subtitle when it wrapped (Ben, 16 Nov)."""
+    fig.update_layout(legend=dict(orientation="h", y=1.0, x=1, xanchor="right", yanchor="bottom"),
+                      margin=dict(t=(fig.layout.margin.t or 60) + 26))
+    fig.update_layout(height=(fig.layout.height or 400) + 26)
+
+
 def _rows_layout(fig, labels: list[str], title: str, sub: str, n_rows: int, right: int = 150):
     fig.update_yaxes(categoryorder="array", categoryarray=labels[::-1], showgrid=False, tickfont=dict(size=15),
                      fixedrange=True)
@@ -59,7 +67,9 @@ def percentile_rows(rows: list[tuple[str, pd.Series, pd.Series]], metrics: list[
     """One row per metric. Main player: dot = percentile, line = 90% interval as a percentile range, coloured by
     category (grey and ⚠ when noisy). Compared players: smaller circles in their colour. Right-hand column: the main
     player's value (per 90 / % / km/h) and percentile. rows = [(name, values row, percentile row)]."""
-    labels = [f"<span style='color:{CATEGORY.get(m.group, TEXT)}'>■</span> {m.label}" for m in metrics]
+    # higher percentile is always better: a lower-is-better metric is flipped, and its label says so (Ben, 16 Nov)
+    labels = [f"<span style='color:{CATEGORY.get(m.group, TEXT)}'>■</span> {m.label}"
+              + (f" <span style='color:{MUTED}'>(fewer = better)</span>" if m.better < 0 else "") for m in metrics]
     fig = go.Figure()
     fig.add_vrect(x0=35, x1=65, fillcolor="#ffffff", opacity=0.035, line_width=0)
     name0, v0, p0 = rows[0]
@@ -91,8 +101,8 @@ def percentile_rows(rows: list[tuple[str, pd.Series, pd.Series]], metrics: list[
                            text=f"<b>{_v(v0[m.key])}</b> {_unit(m)}  <span style='color:{MUTED}'>"
                                 f"{'' if np.isnan(p0[m.key]) else f'{p0[m.key]:.0f}th'}</span>{' ' + WARN if nz else ''}",
                            font=dict(size=14, color=NOISY if nz else TEXT))
-    sub = (f"vs {n_group} {group_label} | dot: {name0}'s percentile, line: its 90% interval | grey ⚠: noisy | "
-           "right: his value and percentile")
+    sub = (f"vs {n_group} {group_label} | right is always better | dot: {name0}'s percentile, line: its 90% "
+           "interval | grey ⚠: noisy | right: his value and percentile")
     return _rows_layout(fig, labels, title, sub, len(metrics))
 
 
@@ -153,37 +163,41 @@ def _group_hover(group: pd.DataFrame) -> list[str]:
 
 
 def beeswarm(group: pd.DataFrame, metric: S.Metric, highlight: list[tuple[str, pd.Series]],
-             group_label: str, height: int = 330) -> go.Figure:
-    """Every player in the group on one metric (jittered strip); chosen players as same-size circles in their
-    colour, with their 90% interval as a line under the strip."""
+             group_label: str, height: int = 290) -> go.Figure:
+    """Every player in the group on one metric (jittered strip); each chosen player on a lane of his own under the
+    strip, his dot sitting on his 90% interval line (Ben, 16 Nov: an interval drawn apart from the dot read as not
+    passing through it). The axis fits the group and stretches a little for the intervals."""
     rng = np.random.default_rng(7)
     ids = {int(r.player_id) for _, r in highlight}
     rest = group[~group.player_id.isin(ids)]
     fig = go.Figure(go.Scatter(
-        x=rest[metric.key], y=rng.uniform(-0.35, 0.35, len(rest)), mode="markers", name=group_label,
-        marker=dict(size=12, color=CROWD, line=dict(color="#5d6780", width=1)), hovertext=_group_hover(rest),
+        x=rest[metric.key], y=rng.uniform(-0.26, 0.26, len(rest)), mode="markers", name="rest of group",
+        marker=dict(size=11, color=CROWD, line=dict(color="#5d6780", width=1)), hovertext=_group_hover(rest),
         hoverinfo="text+x", customdata=[["player", int(p)] for p in rest.player_id]))
+    ends = []
     for i, (name, row) in enumerate(highlight):
         c = player_colour(i)
         lo, hi = row.get(metric.key + "_lo", np.nan), row.get(metric.key + "_hi", np.nan)
-        y = -0.5 - 0.12 * i
+        y = -0.5 - 0.22 * i
         if not (np.isnan(lo) or np.isnan(hi)):
-            fig.add_trace(go.Scatter(x=[lo, hi], y=[y, y], mode="lines", line=dict(color=c, width=4),
-                                     showlegend=False, hoverinfo="skip"))
-        fig.add_trace(go.Scatter(x=[row[metric.key]], y=[rng.uniform(-0.2, 0.2)], mode="markers", name=name,
+            ends += [lo, hi]
+            fig.add_trace(go.Scatter(x=[lo, hi], y=[y, y], mode="lines", line=dict(color=c, width=3), opacity=0.7,
+                                     showlegend=False, hoverinfo="skip", legendgroup=name))
+        fig.add_trace(go.Scatter(x=[row[metric.key]], y=[y], mode="markers", name=name, legendgroup=name,
                                  marker=dict(size=12, color=c, line=dict(width=2, color=TEXT)),
                                  hovertext=[f"<b>{name}</b>: {_v(row[metric.key])} {_unit(metric)}<br>90% interval "
-                                            f"{_v(lo)}-{_v(hi)} (line below)"], hoverinfo="text",
+                                            f"{_v(lo)}-{_v(hi)}"], hoverinfo="text",
                                  customdata=[["player", int(row.player_id)]]))
+    fig.add_hline(y=-0.36, line=dict(color="#2a3142", width=1))
     fig.add_vline(x=group[metric.key].median(), line_dash="dot", line_color=TEXT, opacity=0.5,
-                  annotation_text="median", annotation_font_color=MUTED)
-    fig.update_yaxes(visible=False, range=[-0.62 - 0.12 * len(highlight), 0.5], fixedrange=True)
-    xr = L.axis_range(list(group[metric.key]) + [row[metric.key] for _, row in highlight], 0.05)
+                  annotation_text="median", annotation_font_color=MUTED, annotation_position="top right")
+    fig.update_yaxes(visible=False, range=[-0.68 - 0.22 * max(len(highlight) - 1, 0), 0.34], fixedrange=True)
+    xr = L.axis_range(list(group[metric.key]) + [row[metric.key] for _, row in highlight], 0.05, extra=ends)
     fig.update_xaxes(title=f"{metric.label} ({_unit(metric)})", color=MUTED, gridcolor="#2a3142", fixedrange=True,
                      range=xr)
-    fig = base_layout(fig, f"{metric.label}: where they sit", f"{len(group)} {group_label} | lines under the strip: "
-                      "90% intervals, cut at the axis edge | dotted: median", height=height, legend=True)
-    fig.update_layout(legend=dict(orientation="h", y=1.0, x=1, xanchor="right", yanchor="bottom"))
+    fig = base_layout(fig, f"{metric.label}: where they sit", f"{len(group)} {group_label} | chosen players below "
+                      "the line, dot on their 90% interval | dotted: median", height=height, legend=True)
+    _legend_top(fig)
     return fig
 
 
@@ -196,8 +210,10 @@ def quadrant(group: pd.DataFrame, mx: S.Metric, my: S.Metric, highlight: list[tu
     rest = group[~group.player_id.isin(ids)]
     hx = [row[mx.key] for _, row in highlight]
     hy = [row[my.key] for _, row in highlight]
-    xr = L.axis_range(list(group[mx.key]) + hx)
-    yr = L.axis_range(list(group[my.key]) + hy)
+    xr = L.axis_range(list(group[mx.key]) + hx, extra=[row.get(mx.key + s) for _, row in highlight
+                                                        for s in ("_lo", "_hi")])
+    yr = L.axis_range(list(group[my.key]) + hy, extra=[row.get(my.key + s) for _, row in highlight
+                                                        for s in ("_lo", "_hi")])
     xs = list(hx) + list(rest[mx.key])
     ys = list(hy) + list(rest[my.key])
     names = [n for n, _ in highlight] + list(rest.short_name)
@@ -209,7 +225,7 @@ def quadrant(group: pd.DataFrame, mx: S.Metric, my: S.Metric, highlight: list[tu
         x=rest[mx.key], y=rest[my.key], mode="markers+text", text=[t if q else "" for t, q in zip(rest.short_name, rpos)],
         textposition=[q or "top center" for q in rpos], textfont=dict(size=11, color="#8d96a9"),
         marker=dict(size=12, color=CROWD, line=dict(color="#5d6780", width=1)),
-        name=group_label, hovertext=_group_hover(rest), hoverinfo="text+x+y",
+        name="rest of group", hovertext=_group_hover(rest), hoverinfo="text+x+y",
         customdata=[["player", int(p)] for p in rest.player_id], cliponaxis=False))
     for i, (name, row) in enumerate(highlight):
         c = player_colour(i)
@@ -232,7 +248,7 @@ def quadrant(group: pd.DataFrame, mx: S.Metric, my: S.Metric, highlight: list[tu
     fig = base_layout(fig, f"{my.label} vs {mx.label}", f"{len(group)} {group_label} | dotted: medians | "
                       "whiskers: 90% intervals, cut at the axis edge | names that would overlap: on hover",
                       height=height, legend=True)
-    fig.update_layout(legend=dict(orientation="h", y=1.0, x=1, xanchor="right", yanchor="bottom"))
+    _legend_top(fig)
     return fig
 
 
@@ -260,7 +276,7 @@ def history(pm: pd.DataFrame, metric: S.Metric, group_median: float, names: dict
     fig.update_xaxes(color=MUTED, showgrid=False, fixedrange=True)
     fig = base_layout(fig, f"{metric.label} match by match", "Marker size: minutes played (short appearances swing "
                       "per-90 values most) | click a match to open it", height=380, legend=True)
-    fig.update_layout(legend=dict(orientation="h", y=1.0, x=1, xanchor="right", yanchor="bottom"))
+    _legend_top(fig)
     return fig
 
 
@@ -343,7 +359,7 @@ def team_form(tm: pd.DataFrame, key: str, label: str, team_ids: list[int], names
     fig.update_xaxes(color=MUTED, showgrid=False, fixedrange=True)
     fig = base_layout(fig, f"{label} match by match", "Hover for result and opponent | click a match to open it",
                       height=360, legend=True)
-    fig.update_layout(legend=dict(orientation="h", y=1.0, x=1, xanchor="right", yanchor="bottom"))
+    _legend_top(fig)
     return fig
 
 

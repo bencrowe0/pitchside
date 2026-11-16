@@ -197,3 +197,55 @@ def flow(t: pd.DataFrame, home_id: int, away_id: int, home: str, away: str, goal
             r = g.rolling(15, min_periods=1).sum()
             out.append(f"{nm}'s best 15 min: {max(int(r.idxmax()) - 14, 0)}'-{int(r.idxmax())}' ({r.max():.2f})")
     return out[:MAX]
+
+
+# -- against the average (Ben, 16 Nov: "with a comparison against the average (by position for players)") -----------
+def _num(v: float) -> str:
+    if v is None or not np.isfinite(v):
+        return "-"
+    return f"{v:.2f}" if abs(v) < 10 else f"{v:.1f}" if abs(v) < 100 else f"{v:.0f}"
+
+
+def ordinal(n: float) -> str:
+    n = int(round(n))
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _mark(v: float, ref: float, better: int) -> str:
+    """▲ / ▼ for better / worse than the reference (lower-is-better metrics flipped), = when within 5%."""
+    if not (np.isfinite(v) and np.isfinite(ref)) or abs(v - ref) <= 0.05 * max(abs(ref), 1e-9):
+        return "="
+    return "▲" if (v > ref) == (better > 0) else "▼"
+
+
+def vs_group(me: pd.Series, pct: pd.Series, group: pd.DataFrame, keys: list[str], metrics: dict,
+             who: str = "group") -> list[str]:
+    """One takeaway: the player's per-90 value on each metric against the comparison group's median, with his
+    percentile; ▲/▼ for better/worse than the median."""
+    items = []
+    for k in keys:
+        m = metrics.get(k)
+        if m is None or k not in me or k not in group:
+            continue
+        v, med = float(me[k]), float(group[k].median())
+        unit = "%" if m.kind == "share" else " km/h" if m.kind == "max" else " p90"
+        p = pct.get(k, np.nan) if pct is not None else np.nan
+        items.append(f"{m.label} {_num(v)}{unit} {_mark(v, med, m.better)} median {_num(med)}"
+                     + (f", {ordinal(p)} pct" if np.isfinite(p) else ""))
+    lead = f"Vs {who} median" if len(who) <= 20 else "Vs group median"
+    return [f"{lead}: " + "; ".join(items)] if items else []
+
+
+def vs_league(row: pd.Series, table: pd.DataFrame, keys: list[str], labels: dict, better: dict,
+              ranks: pd.Series | None = None, per: str = "per match") -> list[str]:
+    """One takeaway: a team's value on each measure against the league median (`table`: one row per team, or one
+    per team-match for a single match), with its rank when `ranks` is given."""
+    items = []
+    for k in keys:
+        if k not in row or k not in table:
+            continue
+        v, med = float(row[k]), float(table[k].median())
+        rk = ranks.get(k + "_rank") if ranks is not None else None
+        items.append(f"{labels.get(k, k)} {_num(v)} {_mark(v, med, better.get(k, 1))} median {_num(med)}"
+                     + (f", #{int(rk)}/{len(table)}" if rk is not None and np.isfinite(rk) else ""))
+    return [f"Vs league median, {per}: " + "; ".join(items)] if items else []

@@ -112,10 +112,12 @@ def draw_pitch(fig, length: float = 105.0, width: float = 68.0):
 
 def pitch_heatmap(df: pd.DataFrame, x: str, y: str, length: float, width: float, cell: float = 3.0):
     import plotly.graph_objects as go
+
+    from pitchside.app.pitch import HEAT
     L, W = length / 2, width / 2
     fig = go.Figure(go.Histogram2d(
         x=df[x], y=df[y], xbins={"start": -L, "end": L, "size": cell}, ybins={"start": -W, "end": W, "size": cell},
-        colorscale=[[0, "rgba(22,38,28,0)"], [0.15, "#2a6f97"], [0.5, "#61a5c2"], [1, "#f2c14e"]],
+        colorscale=HEAT,  # the dashboard's heat scale (pitch.HEAT)
         colorbar={"title": "rows"}, hovertemplate=f"{x} %{{x}}<br>{y} %{{y}}<br>rows %{{z}}<extra></extra>"))
     return draw_pitch(fig, length, width)
 

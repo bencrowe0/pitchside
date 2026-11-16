@@ -36,35 +36,42 @@ def faded(hex_colour: str, alpha: float) -> str:
     return f"rgba({r},{g},{b},{alpha})"
 
 
+def _visible(t: str) -> int:
+    import re
+    return len(re.sub(r"<[^>]+>", "", t))
+
+
+def wrap_words(p: str, width: int) -> list[str]:
+    """Word-wrap one line of plotly text to ~`width` visible characters, never inside an HTML tag or an open
+    <span> (plotly clips text, it never wraps it)."""
+    out = []
+    while _visible(p) > width:
+        spaces, depth, seen = [], 0, 0   # spaces outside tags and spans, with the visible length before each
+        for i, ch in enumerate(p):
+            depth += ch == "<"
+            if depth == 0:
+                if ch == " " and p[:i].count("<span") == p[:i].count("</span"):
+                    spaces.append((i, seen))
+                seen += 1
+            depth -= ch == ">"
+        fits = [i for i, n in spaces if n <= width]
+        cut = fits[-1] if fits else (spaces[0][0] if spaces else None)
+        if not cut:
+            break
+        out.append(p[:cut])
+        p = p[cut + 1:]
+    return out + [p]
+
+
 def wrap(text: str, width: int = 70) -> list[str]:
     """Split a subtitle at " | " separators (or spaces) into lines of at most ~`width` visible characters, since
     plotly titles don't wrap. Inline HTML tags don't count towards the width."""
     import re
-    def visible(t):
-        return len(re.sub(r"<[^>]+>", "", t))
-    parts = []
-    for p in (p for p in re.split(r"\s\|\s", text) if p):
-        while visible(p) > width:   # a long segment is word-wrapped (plotly clips, never wraps)
-            # spaces outside HTML tags and outside any open <span>, with the visible length before each
-            spaces, depth, seen = [], 0, 0
-            for i, ch in enumerate(p):
-                depth += ch == "<"
-                if depth == 0:
-                    if ch == " " and p[:i].count("<span") == p[:i].count("</span"):
-                        spaces.append((i, seen))
-                    seen += 1
-                depth -= ch == ">"
-            fits = [i for i, n in spaces if n <= width]
-            cut = fits[-1] if fits else (spaces[0][0] if spaces else None)
-            if not cut:
-                break
-            parts.append(p[:cut])
-            p = p[cut + 1:]
-        parts.append(p)
+    parts = [w for p in re.split(r"\s\|\s", text) if p for w in wrap_words(p, width)]
     lines, cur = [], ""
     for p in parts:
         cand = f"{cur} | {p}" if cur else p
-        if len(re.sub(r"<[^>]+>", "", cand)) <= width or not cur:
+        if _visible(cand) <= width or not cur:
             cur = cand
         else:
             lines.append(cur)
@@ -72,9 +79,35 @@ def wrap(text: str, width: int = 70) -> list[str]:
     return lines + ([cur] if cur else [])
 
 
+HOVER_WIDTH = 52
+
+
+def wrap_hover(text, width: int = HOVER_WIDTH):
+    """Wrap each <br>-separated line of a hover text: a long hover box ran past the chart's edge and was cut off
+    (Ben, 16 Nov)."""
+    if not isinstance(text, str):
+        return text
+    return "<br>".join(w for ln in text.split("<br>") for w in wrap_words(ln, width))
+
+
+def _wrap_hovers(fig: go.Figure) -> None:
+    for tr in fig.data:
+        ht = getattr(tr, "hovertext", None)
+        if ht is None:
+            continue
+        if isinstance(ht, str):
+            tr.hovertext = wrap_hover(ht)
+        else:
+            try:
+                tr.hovertext = [wrap_hover(h) for h in ht]
+            except TypeError:
+                pass
+
+
 def base_layout(fig: go.Figure, title: str = "", sub: str = "", height: int = 520, legend: bool = False,
                 wrap_at: int = 70) -> go.Figure:
-    """Dark theme, large type, title with subtitle lines (what is drawn, the sample)."""
+    """Dark theme, large type, title with subtitle lines (what is drawn, the sample). Long hover texts are wrapped."""
+    _wrap_hovers(fig)
     lines = wrap(sub, wrap_at) if sub else []
     subtitle = "".join(f"<br><span style='font-size:14px;color:{MUTED}'>{ln}</span>" for ln in lines)
     top = 66 + 20 * len(lines)  # room for the title block: it was clipped by ~7 px (Ben, 16 Nov)
@@ -90,6 +123,9 @@ def base_layout(fig: go.Figure, title: str = "", sub: str = "", height: int = 52
     return fig
 
 
+# Heatmaps everywhere: clear where nothing happened, then green, yellow, orange, red (Ben, 16 Nov)
+HEAT = [[0, "rgba(0,0,0,0)"], [0.06, "rgba(46,160,90,0.30)"], [0.3, "rgba(60,190,100,0.75)"],
+        [0.55, "#e8d44d"], [0.78, "#f08a3c"], [1, "#e8423f"]]
 PX_PER_M = 4.2   # a half-width card draws the 105 m pitch about 440 px wide
 
 
@@ -206,12 +242,12 @@ class Pitch:
             name=name, showlegend=legend))
 
     def points(self, x, y, colour, size=10, hover=None, name="", symbol="circle", line_colour=None, line_width=0.0,
-               opacity=1.0, custom=None, legend=True, fill=True) -> None:
+               opacity=1.0, custom=None, legend=True, fill=True, group: str | None = None) -> None:
         X, Y = self.xy(x, y)
         if len(X) == 0:
             return
         self.fig.add_trace(go.Scatter(
-            x=X, y=Y, mode="markers", name=name, showlegend=legend,
+            x=X, y=Y, mode="markers", name=name or group or "", showlegend=legend, legendgroup=group,
             marker=dict(size=size, color=colour if (fill or symbol.endswith("-open")) else "rgba(0,0,0,0)", symbol=symbol, opacity=opacity,
                         line=dict(color=line_colour or colour, width=line_width or (0 if fill else 2))),
             customdata=custom, hovertext=list(hover) if hover is not None else None,
@@ -305,8 +341,11 @@ class Pitch:
         ok = np.isfinite(x) & np.isfinite(y)
         if not ok.any():
             return
-        xe, ye = np.arange(-L, L + cell, cell), np.arange(-W, W + cell, cell)
-        h, _, _ = np.histogram2d(x[ok], y[ok], bins=[xe, ye])
+        # bins end exactly at the touchlines and goal lines (arange overshot by up to a cell, so heat spilled past
+        # the pitch: Ben, 16 Nov); positions just off the pitch count in the edge cells
+        xe = np.linspace(-L, L, max(int(round(2 * L / cell)), 1) + 1)
+        ye = np.linspace(-W, W, max(int(round(2 * W / cell)), 1) + 1)
+        h, _, _ = np.histogram2d(np.clip(x[ok], -L, L), np.clip(y[ok], -W, W), bins=[xe, ye])
         h = gaussian_filter(h / h.sum(), smooth)
         z = h.T if not self.vertical else h
         cx, cy = (xe[:-1] + xe[1:]) / 2, (ye[:-1] + ye[1:]) / 2
@@ -316,8 +355,7 @@ class Pitch:
         top = z.max() or 1
         self.fig.add_trace(go.Heatmap(
             x=X, y=Y, z=z, zmin=0, zmax=top, showscale=False, zsmooth="best", hoverongaps=False,
-            colorscale=[[0, "rgba(0,0,0,0)"], [0.15, faded(colour, 0.35)], [0.6, faded(colour, 0.8)],
-                        [1, "#ffffff"]],
+            colorscale=HEAT,
             hovertemplate=f"%{{z:.1%}} {hover_unit} in this {cell:g} m cell<extra></extra>"))
 
     def hull(self, x, y, colour, opacity=0.12) -> None:

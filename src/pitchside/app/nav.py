@@ -128,24 +128,37 @@ def add_compare(compare_key: str, ident: int, max_n: int = 3) -> None:
     st.session_state[ver] = st.session_state.get(ver, 0) + 1
 
 
+def _focus(source: str, match_id: int, player_id: int) -> None:
+    """Open the match report's player focus on this player (from a chart on the match report itself)."""
+    go("match", {f"rp_match_{source}": match_id, f"rp_view_{source}": "Player focus",
+                 f"rp_player_{source}_{match_id}": player_id})
+
+
 def action_bar(kind: str, ident: int, label: str, source: str, *, compare_key: str | None = None,
-               match_view: str | None = None, key: str = "") -> None:
-    """Buttons for a clicked player/match/team: open its report; for players also add to the comparison."""
-    cols = st.columns([3, 2, 2, 3]) if compare_key else st.columns([3, 2, 5])
-    cols[0].markdown(f"**{label}**")
-    if kind == "player":
-        cols[1].button("Open report", icon=":material/person:", key=f"nav_open_{key}_{ident}", on_click=go,
-                       args=("player", {f"pl_player_{source}": ident}))
-        if compare_key:
-            cur = list(st.session_state.get(f"{compare_key}__sel", []))
-            cols[2].button("Compare", icon=":material/compare_arrows:", key=f"nav_cmp_{key}_{ident}",
-                           disabled=ident in cur, on_click=add_compare, args=(compare_key, ident))
-    elif kind == "match":
-        state = {f"rp_match_{source}": ident}
-        if match_view:
-            state[f"rp_view_{source}"] = match_view
-        cols[1].button("Open match", icon=":material/scoreboard:", key=f"nav_open_{key}_{ident}", on_click=go,
-                       args=("match", state))
-    elif kind == "team":
-        cols[1].button("Open team", icon=":material/groups:", key=f"nav_open_{key}_{ident}", on_click=go,
-                       args=("team", {f"tm_team_{source}": ident}))
+               match_view: str | None = None, focus_match: int | None = None, key: str = "") -> None:
+    """Buttons for a clicked player/match/team, in one row sized to their labels (Ben, 16 Nov: fixed columns cut
+    them to "Op..."): open its report; for players also the match's player focus (charts on a match report) and
+    add to the comparison."""
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        st.markdown(f"<span class='ps-pick'>{label}</span>", unsafe_allow_html=True, width="content")
+        if kind == "player":
+            st.button("Player report", icon=":material/person:", key=f"nav_open_{key}_{ident}", on_click=go,
+                      args=("player", {f"pl_player_{source}": ident}), width="content")
+            if focus_match is not None:
+                st.button("Player focus, this match", icon=":material/center_focus_strong:",
+                          key=f"nav_focus_{key}_{ident}", on_click=_focus, args=(source, focus_match, ident),
+                          width="content")
+            if compare_key:
+                cur = list(st.session_state.get(f"{compare_key}__sel", []))
+                st.button("Compare" if ident not in cur else "In comparison", icon=":material/compare_arrows:",
+                          key=f"nav_cmp_{key}_{ident}", disabled=ident in cur, on_click=add_compare,
+                          args=(compare_key, ident), width="content")
+        elif kind == "match":
+            state = {f"rp_match_{source}": ident}
+            if match_view:
+                state[f"rp_view_{source}"] = match_view
+            st.button("Open match", icon=":material/scoreboard:", key=f"nav_open_{key}_{ident}", on_click=go,
+                      args=("match", state), width="content")
+        elif kind == "team":
+            st.button("Open team", icon=":material/groups:", key=f"nav_open_{key}_{ident}", on_click=go,
+                      args=("team", {f"tm_team_{source}": ident}), width="content")
