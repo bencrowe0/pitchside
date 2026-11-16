@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-from pitchside.app.pitch import (AWAY, BG, CARRY, GREY, HOME, MUTED, PANEL, TEXT, Pitch, base_layout, faded,
+from pitchside.app.pitch import (AWAY, BG, CARRY, GREY, HOME, MUTED, PANEL, TEXT, Pitch, base_layout, faded, spread,
                                  hover_lines)
 from pitchside.football.frames import OUTCOMES, label
 
@@ -29,7 +29,10 @@ def _fade(pids: pd.Series, highlight: int | None, on: float = 1.0, off: float = 
 def network(nodes: pd.DataFrame, links: pd.DataFrame, meta: dict, colour: str, team: str, length: float,
             width: float, min_passes: int = 3, highlight: int | None = None) -> go.Figure:
     p = Pitch(length, width)
-    pos = nodes.set_index("player_id")
+    size = 22 + 22 * nodes.touches / max(nodes.touches.max(), 1)
+    shown = nodes.copy()   # circles nudged apart where they'd overlap; hover keeps the true average spot
+    shown["x"], shown["y"] = spread(nodes.x, nodes.y, size.values)
+    pos = shown.set_index("player_id")
     nm = dict(zip(nodes.player_id.astype(int), _lab(nodes)))
     lk = links[(links.n >= min_passes) & links.a.isin(pos.index) & links.b.isin(pos.index)]
     if len(lk):
@@ -43,12 +46,11 @@ def network(nodes: pd.DataFrame, links: pd.DataFrame, meta: dict, colour: str, t
                  for a, b, n, ab, ba in zip(lk.a, lk.b, lk.n, lk.n_ab, lk.n_ba)]
         p.links(pos.loc[lk.a, "x"].values, pos.loc[lk.a, "y"].values, pos.loc[lk.b, "x"].values,
                 pos.loc[lk.b, "y"].values, w.values, colour, hover, op)
-    size = 22 + 22 * nodes.touches / max(nodes.touches.max(), 1)
     hover = [f"<b>{nm[int(r.player_id)]}</b> ({r.role})<br>{int(r.touches)} touches<br>"
              f"{int(r.made)} passes made, {int(r.received)} received<br>"
              f"average spot {r.x:+.0f} m from halfway | {100 * r.seen_share:.0f}% seen<br><i>click: open or compare</i>"
              for r in nodes.itertuples()]
-    p.players(nodes, colour, size=size.values, hover=hover, opacity=_fade(nodes.player_id, highlight))
+    p.players(shown, colour, size=size.values, hover=hover, opacity=_fade(nodes.player_id, highlight))
     sub = (f"{meta['from_min']:.0f}'-{meta['to_min']:.0f}' (longest spell with the same XI) | {meta['passes']} "
            f"passes | lines: {min_passes}+ between two players | size: touches")
     return p.finish(f"{team}: pass network", sub)
@@ -87,7 +89,9 @@ def shape(s: pd.DataFrame, state: str, colour: str, team: str, length: float, wi
             bits.append(f"moves {np.hypot(r.x - ox, r.y - oy):.0f} m between phases")
         bits.append("<i>click: open or compare</i>")
         hover.append("<br>".join(bits))
-    p.players(a, colour, size=30, hover=hover, opacity=_fade(a.player_id, highlight))
+    shown = a.copy()   # circles nudged apart where they'd overlap; hover keeps the true average spot
+    shown["x"], shown["y"] = spread(a.x, a.y, 30)
+    p.players(shown, colour, size=30, hover=hover, opacity=_fade(a.player_id, highlight))
     lab = "in possession" if state == "in" else "out of possession"
     return p.finish(f"{team}: average shape {lab}",
                     f"{span} | dotted ellipse: his usual area (±½ SD) | grey rings: "
@@ -123,24 +127,53 @@ def entries(passes: pd.DataFrame, carries: pd.DataFrame, colour: str, team: str,
 
 
 # -- xThreat zones --------------------------------------------------------------------------------------------------
-def xthreat_zones(passes: pd.DataFrame, colour: str, team: str, length: float, width: float,
-                  highlight: int | None = None) -> go.Figure:
+def threat_passes(passes: pd.DataFrame, colour: str, team: str, length: float, width: float,
+                  highlight: int | None = None, top: int = 12) -> go.Figure:
+    """The completed passes that added the most xThreat, as arrows (width: xThreat), passer's number at the start.
+    Replaced a zone grid of summed xThreat that Ben found hard to read (16 Nov)."""
     p = Pitch(length, width)
     q = passes[passes.complete & passes.xthreat.notna()]
     if highlight is not None:
         q = q[q.player_id == highlight]
-    z = p.grid(q.x0, q.y0, q.xthreat, bins=(6, 4), colour=colour, label="xThreat")
-    # add the top contributor per zone to each zone's hover
-    if len(q):
-        xi = np.clip(np.digitize(q.x0, np.linspace(-length / 2, length / 2, 7)) - 1, 0, 5)
-        yi = np.clip(np.digitize(q.y0, np.linspace(-width / 2, width / 2, 5)) - 1, 0, 3)
-        q = q.assign(zone=xi * 4 + yi, lab=_lab(q))
-        best = q.groupby(["zone", "lab"]).xthreat.sum().reset_index().sort_values("xthreat").groupby("zone").tail(1)
-        tops = dict(zip(best.zone, [f"top: {lb} {v:.2f}" for lb, v in zip(best.lab, best.xthreat)]))
-        trace = p.fig.data[-1]
-        trace.hovertext = [f"{h}<br>{tops.get(i, '')}" for i, h in enumerate(trace.hovertext)]
-    return p.finish(f"{team}: where xThreat came from",
-                    f"SkillCorner xThreat of completed passes by where the pass started | total {q.xthreat.sum():.2f}")
+    total = q.xthreat.sum()
+    best = q.sort_values("xthreat", ascending=False).head(top)
+    if len(best):
+        w = best.xthreat.to_numpy()
+        widths = 1.5 + 4 * (w - w.min()) / ((w.max() - w.min()) or 1)
+        for (_, r), wd in zip(best.iterrows(), widths):
+            tgt = r.get("target")
+            hov = [f"<b>{label(r.get('number'), r.player)}</b>"
+                   + (f" → {label(r.get('target_number'), tgt)}" if isinstance(tgt, str) else "")
+                   + f" {int(r.minute)}'<br>xThreat {r.xthreat:.3f}"]
+            p.arrows([r.x0], [r.y0], [r.x1], [r.y1], colour, width=float(wd), opacity=0.9, hover=hov, legend=False,
+                     head=8 + wd, custom=[["player", int(r.player_id)]])
+        X, Y = p.xy(best.x0, best.y0)
+        shown: list[tuple[float, float]] = []   # one numbered circle per spot: a start within 4 m of a bigger one
+        keep = []                               # is drawn as a small dot, its number on hover
+        for x0, y0 in zip(X, Y):
+            ok = all(np.hypot(x0 - a, y0 - b) >= 4 for a, b in shown)
+            keep.append(ok)
+            if ok:
+                shown.append((x0, y0))
+        nums = best.get("number", pd.Series([None] * len(best)))
+        p.fig.add_trace(go.Scatter(x=X[~np.array(keep)], y=Y[~np.array(keep)], mode="markers",
+                                   marker=dict(size=8, color=colour, line=dict(color=TEXT, width=1)),
+                                   hovertext=[lb for lb, k in zip(_lab(best), keep) if not k], hoverinfo="text",
+                                   showlegend=False,
+                                   customdata=[["player", int(i)] for i, k in zip(best.player_id, keep) if not k]))
+        X, Y = X[np.array(keep)], Y[np.array(keep)]
+        lead = best[np.array(keep)]
+        p.fig.add_trace(go.Scatter(x=X, y=Y, mode="markers+text", text=[str(int(n)) if pd.notna(n) else ""
+                                                                        for n in nums[np.array(keep)]],
+                                   textfont=dict(size=11, color=BG), marker=dict(size=19, color=colour,
+                                                                                 line=dict(color=TEXT, width=1)),
+                                   hovertext=_lab(lead), hoverinfo="text", showlegend=False,
+                                   customdata=[["player", int(i)] for i in lead.player_id]))
+    share = 100 * best.xthreat.sum() / total if total else 0
+    return p.finish(f"{team}: most threatening passes",
+                    f"The {len(best)} completed passes that added the most xThreat (SkillCorner's estimate of how much "
+                    f"a pass raised the chance of a goal soon after) | {share:.0f}% of the {total:.2f} total | width: "
+                    "xThreat | circle: passer's number")
 
 
 # -- engagements ----------------------------------------------------------------------------------------------------
@@ -182,6 +215,14 @@ def shots(s: pd.DataFrame, colour: str, team: str, length: float, width: float,
     lo = float(np.nanmin(s.x)) - 4 if len(s) and np.isfinite(s.x).any() else 0.0
     p = Pitch(length, width, half=True, vertical=True, x_from=min(max(lo, 0.0), length / 2 - 30))
     has_xg = s.xg.notna().any()
+    # zones under the shots, cut at the box lines, so the busiest areas show at a glance (Ben, 16 Nov)
+    L = length / 2
+    xe = [p.x_from if p.x_from is not None else 0.0, L - BOX_DEPTH, L - 11.0, L - 5.5, L]
+    xe = sorted(set(e for e in xe if e >= xe[0]))
+    ye = [-width / 2, -BOX_HALF, -9.16, 9.16, BOX_HALF, width / 2]
+    zone_shots = s if highlight is None else s[s.player_id == highlight]
+    p.grid(zone_shots.x, zone_shots.y, None, colour=colour, label="shots", hover_fmt="{:.0f}", edges=(xe, ye),
+           statistic="count", show_text=False, max_alpha=0.38, line_colour=faded(TEXT, 0.12))
     if highlight is not None:
         s = s[s.player_id == highlight]
     for key, (sym, filled, k) in SHOT_STYLE.items():
@@ -250,16 +291,18 @@ def _goal_items(goals: pd.DataFrame, home_id: int, base, up_for_home=True) -> li
     return items
 
 
-def _draw_goals(fig: go.Figure, placed: list[dict], colours: dict) -> None:
-    """⚽ just beyond the data at the goal minute; the label beside it, or lifted clear of the data with a thin
-    leader line when the bars or lines it would cross are taller."""
+def _draw_goals(fig: go.Figure, placed: list[dict], colours: dict, stem_from: float | None = None) -> None:
+    """A small ⚽ just beyond the data at the goal minute; the label beside it, or lifted clear of the data with a
+    thin leader line when the bars or lines it would cross are taller. `stem_from`: also draw the line from this
+    height (game control: the zero line), so every goal has its own line (Ben, 16 Nov)."""
     for it in placed:
         c = colours[it["team_id"]]
-        if abs(it["ly"] - it["y"]) > 1e-9:
-            fig.add_trace(go.Scatter(x=[it["x"], it["x"]], y=[it["y"], it["ly"]], mode="lines", hoverinfo="skip",
-                                     line=dict(color=faded(c, 0.7), width=1), showlegend=False))
+        y0 = it["y"] if stem_from is None else stem_from
+        if abs(it["ly"] - y0) > 1e-9:
+            fig.add_trace(go.Scatter(x=[it["x"], it["x"]], y=[y0, it["ly"]], mode="lines", hoverinfo="skip",
+                                     line=dict(color=faded(c, 0.75), width=1.2), showlegend=False))
         fig.add_trace(go.Scatter(
-            x=[it["x"]], y=[it["y"]], mode="text", text=["⚽"], textfont=dict(size=16), showlegend=False,
+            x=[it["x"]], y=[it["y"]], mode="text", text=["⚽"], textfont=dict(size=11), showlegend=False,
             hovertext=[it["text"]], hoverinfo="text",
             customdata=[["player", int(it["pid"])]] if pd.notna(it["pid"]) else None))
         fig.add_annotation(x=it["x"], y=it["ly"], text=it["text"], showarrow=False, xanchor="left", xshift=12,
@@ -299,7 +342,7 @@ def game_control(t: pd.DataFrame, goals: pd.DataFrame, home_id: int, away_id: in
         win = d.loc[(d.index >= x0 - 1) & (d.index <= x1)]
         return (win.clip(lower=0).max() if direction > 0 else win.clip(upper=0).min()) if len(win) else 0.0
     placed = place_labels(items, x_per_char=1.0, height=0.17 * top, clear=clear)
-    _draw_goals(fig, placed, colours)
+    _draw_goals(fig, placed, colours, stem_from=0.0)
     ys = [it["ly"] for it in placed] + [top, -top]
     span = max(abs(min(ys)), abs(max(ys))) * 1.12
     _minute_axis(fig, float(d.index.max()))
@@ -448,7 +491,7 @@ def slot_shape(slots: pd.DataFrame, who: pd.DataFrame, state: str, colour: str, 
         hover.append(f"<b>{r.label}</b>{' (SkillCorner ' + r.slot + ')' if r.label != r.slot else ''}<br>"
                      f"average spot {r.x:+.0f} m from halfway | spread ±{r.sd_x:.0f} m long, ±{r.sd_y:.0f} m wide"
                      f"<br><b>Who played there</b> (share of its minutes)<br>{names}{more}")
-    X, Y = p.xy(slots.x, slots.y)
+    X, Y = p.xy(*spread(slots.x, slots.y, 36))   # nudged apart where circles would overlap
     top = who.sort_values("share", ascending=False).drop_duplicates("slot").set_index("slot")
     p.fig.add_trace(go.Scatter(
         x=X, y=Y, mode="markers+text", text=list(slots.label), textposition="middle center",
@@ -469,8 +512,14 @@ def entry_zones(passes: pd.DataFrame, carries: pd.DataFrame, colour: str, title:
     x = pd.concat([ps.x1, cs.x1])
     y = pd.concat([ps.y1, cs.y1])
     v = np.full(len(x), 1.0 / max(n_matches, 1))
-    p.grid(x, y, v, bins=(12, 6), colour=colour, label="entries per match", hover_fmt="{:.1f}")
     third = length / 2 - length / 3
+    # zones start at the final-third line (Ben, 16 Nov: boxes before the line made no sense); the box edges split
+    # the last zones, so "into the box" reads off the grid
+    xe = [third, (third + length / 2 - BOX_DEPTH) / 2, length / 2 - BOX_DEPTH, length / 2 - 5.5, length / 2]
+    ye = [-width / 2, -BOX_HALF, -9.16, 9.16, BOX_HALF, width / 2]
+    p.grid(x, y, v, colour=colour, label="entries per match", hover_fmt="{:.1f}", edges=(xe, ye))
     p.line(third, -width / 2, third, width / 2, label="final third")
+    short = int((x < third).sum())
     return p.finish(title, f"Completed passes ({len(ps)}) and carries ({len(cs)}) into the final third or box, "
-                    f"by where they arrived | per match over {n_matches}")
+                    f"by where they arrived | per match over {n_matches} | zones follow the box lines"
+                    + (f" | {short} arrived just short of the line (not shown)" if short else ""))

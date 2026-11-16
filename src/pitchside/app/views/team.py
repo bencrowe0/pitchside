@@ -13,7 +13,7 @@ from pitchside.app import match_charts as MC
 from pitchside.app import nav, saved, sidebar, state, stats_cache
 from pitchside.app import report_charts as RC
 from pitchside.app import report_ui as UI
-from pitchside.app.widgets import init, pick_many
+from pitchside.app.widgets import clear_button, init, pick_many
 from pitchside.football import formations as FM
 from pitchside.football import frames as FR
 from pitchside.football import report as R
@@ -36,11 +36,18 @@ tname = dict(zip(teams.team_id.astype(int), teams.team))
 ids = sorted(tname, key=tname.get)
 top = int(teams.sort_values("matches").team_id.iloc[-1])
 c1, c2 = st.columns([2, 3])
+nav.url_subject("team", f"tm_team_{name}", ids)
 tid = int(c1.selectbox("Team", ids, format_func=tname.get, key=init(f"tm_team_{name}", top, ids)))
+nav.url_write("team", tid)
 CMP = f"tm_compare_{name}"
 with c2:
     st.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
-    compare = pick_many("Compare with teams", [t for t in ids if t != tid], key=CMP, format_func=tname.get, max_n=3)
+    pk, cl = st.columns([8, 1], vertical_alignment="center")
+    with pk:
+        compare = pick_many("Compare with teams", [t for t in ids if t != tid], key=CMP, format_func=tname.get,
+                            max_n=3)
+    with cl:
+        clear_button(CMP)
 row = teams[teams.team_id == tid].iloc[0]
 mine = tm[tm.team_id == tid].sort_values("date")
 P = T["players"]
@@ -52,18 +59,18 @@ forms = FM.team_formations(db, tid)
 length = float(db.df("SELECT avg(pitch_length) l FROM matches").l.iloc[0])
 width = float(db.df("SELECT avg(pitch_width) w FROM matches").w.iloc[0])
 
-st.markdown(f"## {row.team}")
 fcount = forms.formation.value_counts()
-st.caption(f"{row.matches} matches | {row.record} | goals {int(mine.goals_for.sum())}-{int(mine.goals_against.sum())} | "
-           f"formations: {', '.join(f'{f} ×{n}' for f, n in fcount.items())} | "
-           f"{100 * mine.seen_share.mean():.0f}% of tracking seen | {len(teams)} teams in the data")
+UI.hero(row.team, [f"{row.matches} matches", str(row.record),
+                   f"goals {int(mine.goals_for.sum())}-{int(mine.goals_against.sum())}",
+                   "formations: " + ", ".join(f"{f} ×{n}" for f, n in fcount.items()),
+                   f"{100 * mine.seen_share.mean():.0f}% of tracking seen", f"{len(teams)} teams in the data"])
 if row.matches < 3:
     st.warning(f"{row.matches} match{'es' if row.matches > 1 else ''} only: per-match means describe these games, "
                "not the team's level. Intervals need 2+ matches.")
 
 
-def chart(fig, key: str) -> None:
-    UI.chart(fig, f"ch_tm_{key}_{tid}", name, labels=plabels)
+def chart(fig, key: str, **kw) -> None:
+    UI.chart(fig, f"ch_tm_{key}_{tid}", name, labels=plabels, **kw)
 
 
 @st.cache_data(max_entries=16, show_spinner=False)
@@ -89,7 +96,7 @@ GROUP_KEYS = {g: [k for k in keys if S.TEAM_METRIC_GROUP.get(k) == g] for g in s
 def shape_block(state_: str) -> None:
     opts = list(fcount.index)
     fkey = f"tm_form_{name}_{tid}"
-    f = st.segmented_control("Formation", opts, key=init(fkey, opts[0], opts),
+    f = st.segmented_control("Formation", opts, key=init(fkey, opts[0], opts), label_visibility="collapsed",
                              format_func=lambda x: f"{x} ({fcount[x]} match{'es' if fcount[x] > 1 else ''})") \
         or opts[0]
     mids = list(forms[forms.formation == f].match_id.astype(int))
@@ -97,36 +104,37 @@ def shape_block(state_: str) -> None:
     word = "in possession" if state_ == "in" else "out of possession"
     chart(MC.slot_shape(slots, who, state_, RC.MAIN, f"{row.team}: average shape {word}, {f}",
                         f"{len(mids)} matches started in {f} | by slot, whoever played it | dotted: usual area "
-                        "(±½ SD) | hover a slot for who played there", length, width), f"shape_{state_}_{f}")
+                        "(±½ SD) | hover a slot for who played there", length, width), f"shape_{state_}_{f}",
+          boxed=False)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 if sec == "Overview":
     chart(RC.team_rows(teams, ranks, [tid] + compare), "rows")
-    c1, c2 = st.columns(2)
-    with c1:
+    c1, c2 = st.columns(2, gap="medium")
+    with c1, UI.card():
         kf = st.selectbox("Match-by-match metric", keys, format_func=lab.get,
                           key=init(f"tm_formm_{name}", "xthreat_for", keys))
-        chart(RC.team_form(tm, kf, lab[kf], [tid] + compare, tname), "form")
-    with c2:
+        chart(RC.team_form(tm, kf, lab[kf], [tid] + compare, tname), "form", boxed=False)
+    with c2, UI.card():
         a, b = st.columns(2)
         kx = a.selectbox("Scatter x", keys, format_func=lab.get, key=init(f"tm_qx_{name}", "possession", keys))
         ky = b.selectbox("Scatter y", keys, format_func=lab.get, key=init(f"tm_qy_{name}", "ppda", keys))
-        chart(RC.team_quadrant(teams, kx, ky, lab[kx], lab[ky], [tid] + compare), "quad")
+        chart(RC.team_quadrant(teams, kx, ky, lab[kx], lab[ky], [tid] + compare), "quad", boxed=False)
 
 elif sec == "In possession":
     chart(RC.team_rows(teams, ranks, [tid] + compare, GROUP_KEYS["In possession"] + GROUP_KEYS["Chance creation"],
                        "In possession: vs the league"), "rows_in")
-    c1, c2 = st.columns(2)
-    with c1:
+    c1, c2 = st.columns(2, gap="medium")
+    with c1, UI.card():
         shape_block("in")
     with c2:
         p, _, _ = frames()
-        chart(MC.xthreat_zones(p, RC.MAIN, row.team, length, width), "xt")
-        UI.bullets(TK.xthreat(p, None, length, width))
+        chart(MC.threat_passes(p, RC.MAIN, row.team, length, width, top=15), "xt",
+              notes=TK.xthreat(p, None, length, width))
     from pitchside.football import player_fig as PF  # noqa: E402  (Ben's flow field stays a matplotlib figure)
-    c1, c2 = st.columns(2)
-    with c1:
+    c1, c2 = st.columns(2, gap="medium")
+    with c1, UI.card():
         st.image(state.figure(name, f"team/v{R.VERSION}/{tid}_flow_0.png",
                               lambda: PF.team_png("flow", db, tid, RC.MAIN, row.team)), width="stretch")
     with c2:
@@ -134,34 +142,33 @@ elif sec == "In possession":
         carries = pd.concat([FR.carries(db, int(m)) for m in mine.match_id])
         carries = carries[carries.team_id == tid]
         chart(MC.entry_zones(p, carries, RC.MAIN, f"{row.team}: where entries arrived", length, width,
-                             len(mine)), "entries")
-        UI.bullets(TK.entries(p, carries, width))
+                             len(mine)), "entries", notes=TK.entries(p, carries, width))
 
 elif sec == "Out of possession":
     chart(RC.team_rows(teams, ranks, [tid] + compare, GROUP_KEYS["Out of possession"],
                        "Out of possession: vs the league"), "rows_out")
-    c1, c2 = st.columns(2)
-    with c1:
+    c1, c2 = st.columns(2, gap="medium")
+    with c1, UI.card():
         shape_block("out")
     with c2:
         _, e, _ = frames()
         reg = e[e.outcome == "regain"]
         chart(MC.heatmap(e.x, e.y, "#EE8866", f"{row.team}: where they engaged",
                          f"{len(e)} on-ball engagements in {len(mine)} matches ({len(e) / len(mine):.0f} per match), "
-                         f"{len(reg)} won the ball | their attacking direction: left to right", length, width), "eng")
-        UI.bullets(TK.engagements(e, length))
+                         f"{len(reg)} won the ball | their attacking direction: left to right", length, width), "eng",
+              notes=TK.engagements(e, length))
 
 elif sec == "Shots":
     _, _, s = frames()
-    c1, c2 = st.columns(2)
+    c1, c2 = st.columns(2, gap="medium")
     with c1:
         f = s[s.team_id == tid]
-        chart(MC.shots(f, RC.MAIN, row.team, length, width, title=f"{row.team}: shots for"), "shots_for")
-        UI.bullets(TK.shots(f, length=length))
+        chart(MC.shots(f, RC.MAIN, row.team, length, width, title=f"{row.team}: shots for"), "shots_for",
+              notes=TK.shots(f, length=length))
     with c2:
         a = s[s.team_id != tid]
-        chart(MC.shots(a, "#EE7733", row.team, length, width, title=f"{row.team}: shots against"), "shots_against")
-        UI.bullets(TK.shots(a, length=length))
+        chart(MC.shots(a, "#EE7733", row.team, length, width, title=f"{row.team}: shots against"), "shots_against",
+              notes=TK.shots(a, length=length))
     st.caption("All matches. Outcome from the restart after each shot; no xG or end location in this data.")
 
 elif sec == "Squad":
@@ -169,7 +176,7 @@ elif sec == "Squad":
     sq = pm[(pm.team_id == tid) & (pm.minutes > 0)]
     order = sq.groupby("player_id").minutes.sum().sort_values(ascending=False)
     nm = {int(p): FR.label(g.number.iloc[0], g.short_name.iloc[0]) for p, g in sq.groupby("player_id")}
-    st.markdown("#### Minutes by match")
+    UI.heading("Minutes by match")
     mat = sq.pivot_table(index="player_id", columns="match_id", values="minutes", aggfunc="sum").reindex(order.index)
     mlab = dict(zip(mine.match_id, mine.date.astype(str).str[5:10] + " " + mine.opponent))
     mat = mat[[m for m in mine.match_id if m in mat.columns]]
@@ -184,7 +191,7 @@ elif sec == "Squad":
     from pitchside.app.pitch import base_layout  # noqa: E402
     chart(base_layout(hm, "Who played when", f"{len(mat)} players, {len(mat.columns)} matches | sorted by minutes",
                       height=60 + 24 * len(mat) + 80), "minutes")
-    st.markdown("#### Squad")
+    UI.heading("Squad", "click a row to open the player")
     tab = P[P.team_id == tid].sort_values("minutes", ascending=False)
     tab = tab.assign(Player=[FR.label(n, s) for n, s in zip(tab.number, tab.short_name)])
     ev = st.dataframe(tab[["Player", "roles", "matches", "minutes", "passes", "line_breaks", "xthreat", "runs_behind",
@@ -243,7 +250,7 @@ else:  # Your charts
     for i, it in enumerate(saved.load("team")):
         c1, c2 = st.columns([6, 1])
         c1.markdown(f"{it['section']}: {it['kind']} of " + ", ".join(lab.get(k, k) for k in it["metrics"]))
-        if c2.button("Remove", key=f"tm_rm_{i}"):
+        if c2.button("Remove", key=f"btn_tm_rm_{i}"):
             saved.remove(it)
             st.rerun()
 
@@ -265,6 +272,6 @@ if sec == "Your charts":
 else:
     extra = [it for it in saved.load("team") if it["section"] == sec]
     if extra:
-        st.markdown("#### Your charts")
+        UI.heading("Your charts", "saved to this section")
         for i, it in enumerate(extra):
             draw_saved(it, f"saved_{i}")

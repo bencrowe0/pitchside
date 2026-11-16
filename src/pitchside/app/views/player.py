@@ -16,7 +16,7 @@ from pitchside.app import match_charts as MC
 from pitchside.app import nav, saved, sidebar, state, stats_cache
 from pitchside.app import report_charts as RC
 from pitchside.app import report_ui as UI
-from pitchside.app.widgets import init, pick_many
+from pitchside.app.widgets import clear_button, init, pick_many
 from pitchside.football import frames as FR
 from pitchside.football import report as R
 from pitchside.football import stats as S
@@ -39,8 +39,10 @@ by_name = sorted(labels, key=lambda p: P.loc[P.player_id == p, "short_name"].ilo
 top = int(P.sort_values("minutes").player_id.iloc[-1])
 
 c1, c2, c3, c4 = st.columns([3, 2.2, 1, 2.6])
+nav.url_subject("player", f"pl_player_{name}", by_name)
 pid = int(c1.selectbox("Player", by_name, format_func=labels.get, key=init(f"pl_player_{name}", top, by_name),
                        help="Outfield players; goalkeepers aren't covered by these metrics."))
+nav.url_write("player", pid)
 me = P[P.player_id == pid].iloc[0]
 groups = S.group_options(me.main_role)
 gkey = f"pl_group_{name}"
@@ -55,8 +57,12 @@ min_minutes = c3.number_input("Min. minutes", 0, 900, step=45, key=init(f"pl_min
 CMP = f"pl_compare_{name}"
 with c4:
     st.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
-    compare = pick_many("Compare with players", [p for p in by_name if p != pid], key=CMP,
-                        format_func=labels.get, max_n=3)
+    pk, cl = st.columns([6, 1], vertical_alignment="center")
+    with pk:
+        compare = pick_many("Compare with players", [p for p in by_name if p != pid], key=CMP,
+                            format_func=labels.get, max_n=3)
+    with cl:
+        clear_button(CMP)
 group = S.members(P, grp, min_minutes).reset_index(drop=True)
 group_label = f"{grp.lower()} ({min_minutes:.0f}+ min)"
 if len(group) < 5:
@@ -67,9 +73,9 @@ pm_all = T["player_match"]
 mine = pm_all[(pm_all.player_id == pid) & (pm_all.minutes > 0)]
 played = ", ".join(f"{r} {m:.0f}'" for r, m in mine.groupby("role_acronym").minutes.sum()
                    .sort_values(ascending=False).items())
-st.markdown(f"## {FR.label(me.number, me['name'])}")
-st.caption(f"{me.team} | played {played} | {me.matches} matches, {me.minutes:.0f} min | {me.goals} goals | "
-           f"{100 * me.seen_share:.0f}% of his tracking seen | compared with {len(group)} {group_label}")
+UI.hero(FR.label(me.number, me["name"]), [me.team, f"played {played}", f"{me.matches} matches, {me.minutes:.0f} min",
+                                          f"{me.goals} goals", f"{100 * me.seen_share:.0f}% of his tracking seen",
+                                          f"vs {len(group)} {group_label}"])
 if me.minutes < min_minutes:
     st.warning(f"{me.minutes:.0f} minutes is under the {min_minutes:.0f}-minute threshold: every percentile here is "
                "marked noisy. Treat the page as a description of what happened, not of how good he is.")
@@ -89,8 +95,8 @@ length = float(db.df("SELECT avg(pitch_length) l FROM matches").l.iloc[0])
 width = float(db.df("SELECT avg(pitch_width) w FROM matches").w.iloc[0])
 
 
-def chart(fig, key: str) -> None:
-    UI.chart(fig, f"ch_pl_{key}_{pid}", name, compare_key=CMP, labels=plabels)
+def chart(fig, key: str, **kw) -> None:
+    UI.chart(fig, f"ch_pl_{key}_{pid}", name, compare_key=CMP, labels=plabels, **kw)
 
 
 SECTIONS = ["Overview", "Passing and progression", "Chance creation and shots", "Movement", "Defending",
@@ -128,19 +134,21 @@ def pct_section(groups_: list[str], title: str) -> None:
 def topic(sec_: str) -> None:
     pct_section(GROUPS_OF[sec_], f"{sec_}: percentiles")
     swarm, (kx, ky), why = PICKS[sec_]
-    c1, c2 = st.columns(2)
+    c1, c2 = st.columns(2, gap="medium")
     with c1:
-        chart(RC.beeswarm(group, S.METRIC[swarm], hl, group_label), f"swarm_{swarm}")
+        chart(RC.beeswarm(group, S.METRIC[swarm], hl, group_label, height=430), f"swarm_{swarm}",
+              caption=f"One dot per player in the group ({len(group)}); the chosen players' 90% intervals run "
+                      "under the strip. Click a dot to open or compare.")
     with c2:
-        chart(RC.quadrant(group, S.METRIC[kx], S.METRIC[ky], hl, group_label, height=430), f"quad_{kx}_{ky}")
-        st.caption(why)
+        chart(RC.quadrant(group, S.METRIC[kx], S.METRIC[ky], hl, group_label, height=430), f"quad_{kx}_{ky}",
+              caption=why)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 if sec == "Overview":
     from pitchside.football import player_fig as PF  # noqa: E402
-    left, right = st.columns([5, 5])
-    with left:
+    left, right = st.columns([5, 5], gap="medium")
+    with left, UI.card():
         pz_metrics = [S.METRIC[k] for k in PF.PIZZA_KEYS]
         cmp = (P[P.player_id == compare[0]].iloc[0], pct_rows.loc[compare[0]]) if compare else None
         rel = (f"player/v{R.VERSION}-{S.STATS_VERSION}-pz4/{pid}_{min_minutes:.0f}_{grp}_"
@@ -155,11 +163,12 @@ if sec == "Overview":
         rs_me = S.role_scores_all(pct_rows.reset_index()).set_index("player_id").loc[pid]
         for role in S.ALL_ROLES:
             rs_me[role + "_rank"] = 1 + int((rs_group[role] > rs_me[role]).sum())
-        chart(RC.role_rows(rs_me, list(S.ALL_ROLES), len(group), played), "roles")
-    chart(RC.group_rows(S.group_summary(pr)), "groups")
-    c1, c2 = st.columns([5, 5])
-    with c1:
-        st.markdown("#### Most similar players")
+        positions = S.positions_played(mine.groupby("role_acronym").minutes.sum().to_dict())
+        chart(RC.role_rows(rs_me, S.roles_for(positions), len(group), ", ".join(positions)), "roles")
+        chart(RC.group_rows(S.group_summary(pr)), "groups")
+    c1, c2 = st.columns([5, 5], gap="medium")
+    with c1, UI.card():
+        UI.heading("Most similar players", "click a row to open or compare")
         pool = pd.concat([group, P[P.player_id == pid]]).drop_duplicates("player_id").reset_index(drop=True)
         sim = S.similar(pool, pid).merge(P[["player_id", "team", "label"]], on="player_id", how="left")
         ev = st.dataframe(sim[["label", "team", "roles", "minutes", "similarity"]].rename(
@@ -175,41 +184,46 @@ if sec == "Overview":
             nav.action_bar("player", other, plabels[("player", other)], name, compare_key=CMP, key="sim")
         st.caption(f"Cosine similarity of z-scored per-90 values within the comparison group. Click a row to open "
                    "or compare. With a few hundred minutes each, treat it as a lead, not a finding.")
-    with c2:
+    with c2, UI.card():
         pos = R.player_positions(db, pid)
         hs = st.segmented_control("Heatmap", ["All", "In possession", "Out of possession"],
-                                  key=init(f"pl_heat_{name}", "All")) or "All"
+                                  key=init(f"pl_heat_{name}", "All"), label_visibility="collapsed") or "All"
         q = pos if hs == "All" else pos[pos.in_possession.fillna(False)] if hs == "In possession" else \
             pos[~pos.in_possession.fillna(True) & ~pos.no_possession]
         chart(MC.heatmap(q.x, q.y, RC.MAIN, f"{me.short_name}: heatmap, {hs.lower()}",
-                         f"all {me.matches} matches | ring: average position", length, width), "heat")
+                         f"all {me.matches} matches | ring: average position", length, width), "heat", boxed=False)
 
 elif sec in GROUPS_OF:
     topic(sec)
     A = actions()
-    c1, c2 = st.columns(2)
+    UI.heading("On the pitch", "all his matches")
+    c1, c2 = st.columns(2, gap="medium")
     if sec == "Passing and progression":
-        with c1:
+        with c1, UI.card():
             only = st.segmented_control("Passes shown", ["all", "progressive", "line-breaking", "entries"],
-                                        key=init(f"pl_passes_{name}", "progressive")) or "progressive"
-            chart(MC.pass_map(A["passes"], RC.MAIN, f"{me.short_name}: passes", length, width, only), "passmap")
+                                        key=init(f"pl_passes_{name}", "progressive"),
+                                        label_visibility="collapsed") or "progressive"
+            chart(MC.pass_map(A["passes"], RC.MAIN, f"{me.short_name}: passes", length, width, only), "passmap",
+                  boxed=False)
         with c2:
             chart(MC.entries(A["passes"], A["carries"], RC.MAIN, me.short_name, length, width), "entries")
     elif sec == "Chance creation and shots":
         with c1:
-            chart(MC.xthreat_zones(A["passes"], RC.MAIN, me.short_name, length, width), "xtzones")
+            chart(MC.threat_passes(A["passes"], RC.MAIN, me.short_name, length, width), "xtzones")
         with c2:
             if len(A["shots"]):
                 chart(MC.shots(A["shots"], RC.MAIN, me.short_name, length, width), "shots")
             else:
-                st.markdown(f"#### Shots\nNo shots by {me.short_name} in this data.")
+                with UI.card():
+                    UI.heading("Shots")
+                    st.caption(f"No shots by {me.short_name} in this data.")
     elif sec == "Movement":
         with c1:
             chart(MC.runs_map(A["runs"], f"{me.short_name}: off-ball runs", length, width), "runs")
-        with c2:
+        with c2, UI.card():
             rt = A["runs"].subtype.value_counts()
             per90 = (rt * 90 / max(me.minutes, 1)).round(2)
-            st.markdown("#### Run types per 90")
+            UI.heading("Run types per 90")
             st.dataframe(pd.DataFrame({"Run type": [str(s).replace("_", " ") for s in per90.index],
                                        "Per 90": per90.values, "Count": rt.values}), hide_index=True,
                          width="stretch")
@@ -234,9 +248,10 @@ elif sec == "Match by match":
     mlab = {m.key: f"{m.group}: {m.label}" for m in S.PLAYER_METRICS}
     pm = pm_all[pm_all.player_id.isin(ids)]
     pm = pd.concat([pm[pm.player_id == p] for p in ids])
-    kh = st.selectbox("Metric", keys, format_func=mlab.get, key=init(f"pl_hist_{name}", "passes", keys))
-    chart(RC.history(pm, S.METRIC[kh], float(group[kh].median()), names), f"hist_{kh}")
-    st.markdown("#### His matches")
+    with UI.card():
+        kh = st.selectbox("Metric", keys, format_func=mlab.get, key=init(f"pl_hist_{name}", "passes", keys))
+        chart(RC.history(pm, S.METRIC[kh], float(group[kh].median()), names), f"hist_{kh}", boxed=False)
+    UI.heading("His matches", "click a row to open the match on him")
     mm = mine.sort_values("date")[["match_id", "date", "label", "role_acronym", "minutes", "passes_completed",
                                    "line_breaks", "xthreat_passes", "runs", "engagements", "distance_km"]]
     ev = st.dataframe(mm.drop(columns=["match_id"]).rename(columns={
@@ -294,12 +309,12 @@ else:  # Your charts
         st.toast(f"Saved to {target}")
     mine_saved = saved.load("player")
     if mine_saved:
-        st.markdown("#### Saved charts")
+        UI.heading("Saved charts")
         for i, it in enumerate(mine_saved):
             c1, c2 = st.columns([6, 1])
             c1.markdown(f"{it['section']}: {it['kind']} of " + ", ".join(S.METRIC[k].label for k in it["metrics"]
                                                                             if k in S.METRIC))
-            if c2.button("Remove", key=f"pl_rm_{i}"):
+            if c2.button("Remove", key=f"btn_pl_rm_{i}"):
                 saved.remove(it)
                 st.rerun()
 
@@ -307,7 +322,7 @@ else:  # Your charts
 if sec != "Your charts":
     extra = [it for it in saved.load("player") if it["section"] == sec]
     if extra:
-        st.markdown("#### Your charts")
+        UI.heading("Your charts", "saved to this section")
         for i, it in enumerate(extra):
             ms = [S.METRIC[k] for k in it["metrics"] if k in S.METRIC]
             if it["kind"] == "Beeswarm" and ms:

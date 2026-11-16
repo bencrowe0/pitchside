@@ -23,13 +23,13 @@ def test_go_and_back_restore_the_page_state():
     st.session_state["rp_match_cup"] = 7
     st.session_state["rp_view_cup"] = "Player focus"
     nav.go("player", {"pl_player_cup": 99})
-    assert st.session_state[nav.PENDING] == "views/player.py"
+    assert st.session_state[nav.PENDING] == ("views/player.py", {"player": "99"})
     assert st.session_state["pl_player_cup"] == 99
     st.session_state.pop(nav.PENDING)
     nav.here("views/player.py", "Player report")
     st.session_state["rp_match_cup"] = 8     # something changed it meanwhile
     nav.back()
-    assert st.session_state[nav.PENDING] == "views/report.py"
+    assert st.session_state[nav.PENDING] == ("views/report.py", {"match": "7"})
     assert st.session_state["rp_match_cup"] == 7 and st.session_state["rp_view_cup"] == "Player focus"
     assert st.session_state[nav.STACK] == []
 

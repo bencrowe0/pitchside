@@ -16,7 +16,8 @@ TICK = "Show"
 # Widget keys made by the app start with one of these. Streamlit forgets a widget's value when its page isn't shown;
 # `keep_state` copies them into plain session state on every run, so switching pages and back restores everything.
 PERSIST_PREFIXES = ("source", "f_", "table_view_", "tf", "tr_", "tg_", "ex", "ef", "sql_", "rp_", "pl_", "tm_")
-NOT_SETTABLE = ("__all", "__none")   # buttons can't be written to session state
+NOT_SETTABLE = ("__all", "__none", "__clear")   # buttons can't be written to session state (keys of persisted widgets
+# must not start with a persisted prefix if they are buttons; the Remove buttons use "btn_")
 
 
 def keep_state() -> None:
@@ -110,3 +111,10 @@ def pick_many(label: str, options: Sequence, key: str, default: Sequence | None 
                        column_config={TICK: st.column_config.CheckboxColumn(TICK, width="small")},
                        on_change=_apply, args=(editor_key, sel_key, ver_key, shown, options, max_n))
     return chosen
+
+
+def clear_button(key: str, what: str = "comparison") -> None:
+    """A small button that empties a pick_many choice (Ben, 16 Nov: turn a comparison off without searching)."""
+    sel_key, ver_key = f"{key}__sel", f"{key}__v"
+    st.button("", icon=":material/close:", key=f"{key}__clear", help=f"Clear the {what}", type="tertiary",
+              disabled=not st.session_state.get(sel_key), on_click=_set, args=(sel_key, ver_key, []))

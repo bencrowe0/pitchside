@@ -13,6 +13,14 @@ PHASES = [
         "SQL: read-only DuckDB queries over every table.",
         "Sidebar filters (matches, team, half, phases) applied wherever a table has the column.",
     ]),
+    ("Reports, round 3 (Ben's feedback)", "Built (16 Nov)", [
+        "The browser's back button steps back through the players, matches and teams you opened; a bookmark of a "
+        "report's URL opens that report; your last choices come back next visit.",
+        "Role scores only for the positions he played; percentile dots in the player's colour; scatters fit the "
+        "points and never overlap names; player circles never cover each other.",
+        "Charts in cards with their takeaways; most threatening passes; entry zones from the final-third line; shot "
+        "zones under the shot map; goal lines on game control; a clear button for comparisons.",
+    ]),
     ("Reports, round 2 (Ben's feedback)", "Built (16 Nov)", [
         "Interactive pitch charts: hover for detail; click a player, match or team to open it or compare; Back "
         "returns to where you were.",

@@ -465,6 +465,31 @@ ROLE_POS = {"Central Defender": "CB", "Full Back": "FB", "Midfield": "MF", "Wide
             "Center Forward": "CF"}
 ALL_ROLES: dict[str, dict[str, float]] = {f"{role} ({ROLE_POS[g]})": w for g, roles in ROLES.items()
                                           for role, w in roles.items()}
+ROLE_GROUP_OF = {f"{role} ({ROLE_POS[g]})": g for g, roles in ROLES.items() for role in roles}
+# Role groups that make sense for a position (Ben, 16 Nov: a striker is scored on forward roles only)
+ROLE_GROUPS_FOR = {"Centre-back": ["Central Defender"], "Full-back": ["Full Back"],
+                   "Wing-back": ["Full Back", "Wide Attacker"], "Defensive midfield": ["Midfield"],
+                   "Central midfield": ["Midfield"], "Attacking midfield": ["Midfield", "Wide Attacker"],
+                   "Winger": ["Wide Attacker"], "Striker": ["Center Forward"]}
+POSITION_SHARE = 0.15   # a position counts once he played at least this share of his minutes there
+
+
+def positions_played(minutes_by_role: dict[str, float], share: float = POSITION_SHARE) -> list[str]:
+    """Positions (POSITION_OF names) with at least `share` of his minutes, most minutes first. Takes minutes by
+    SkillCorner role acronym."""
+    by: dict[str, float] = {}
+    for acr, m in minutes_by_role.items():
+        pos = POSITION_OF.get(acr)
+        if pos:
+            by[pos] = by.get(pos, 0.0) + float(m)
+    total = sum(by.values())
+    return [p for p, m in sorted(by.items(), key=lambda kv: -kv[1]) if total and m / total >= share]
+
+
+def roles_for(positions: list[str]) -> list[str]:
+    """The ALL_ROLES labels whose position group suits any of `positions` (every role when none is known)."""
+    groups = {g for p in positions for g in ROLE_GROUPS_FOR.get(p, [])}
+    return [r for r in ALL_ROLES if ROLE_GROUP_OF[r] in groups] or list(ALL_ROLES)
 
 
 def role_scores_all(pct: pd.DataFrame) -> pd.DataFrame:

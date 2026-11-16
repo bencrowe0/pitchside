@@ -8,5 +8,7 @@ __pycache__/
 pitchside.toml
 # charts saved from the player and team pages (per machine)
 pitchside_saved.json
+# last choices, restored when the browser comes back (per machine)
+pitchside_state.json
 # rendered clips
 output/

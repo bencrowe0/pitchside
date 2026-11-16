@@ -40,7 +40,27 @@ def wrap(text: str, width: int = 70) -> list[str]:
     """Split a subtitle at " | " separators (or spaces) into lines of at most ~`width` visible characters, since
     plotly titles don't wrap. Inline HTML tags don't count towards the width."""
     import re
-    parts = [p for p in re.split(r"\s\|\s", text) if p]
+    def visible(t):
+        return len(re.sub(r"<[^>]+>", "", t))
+    parts = []
+    for p in (p for p in re.split(r"\s\|\s", text) if p):
+        while visible(p) > width:   # a long segment is word-wrapped (plotly clips, never wraps)
+            # spaces outside HTML tags and outside any open <span>, with the visible length before each
+            spaces, depth, seen = [], 0, 0
+            for i, ch in enumerate(p):
+                depth += ch == "<"
+                if depth == 0:
+                    if ch == " " and p[:i].count("<span") == p[:i].count("</span"):
+                        spaces.append((i, seen))
+                    seen += 1
+                depth -= ch == ">"
+            fits = [i for i, n in spaces if n <= width]
+            cut = fits[-1] if fits else (spaces[0][0] if spaces else None)
+            if not cut:
+                break
+            parts.append(p[:cut])
+            p = p[cut + 1:]
+        parts.append(p)
     lines, cur = [], ""
     for p in parts:
         cand = f"{cur} | {p}" if cur else p
@@ -57,17 +77,49 @@ def base_layout(fig: go.Figure, title: str = "", sub: str = "", height: int = 52
     """Dark theme, large type, title with subtitle lines (what is drawn, the sample)."""
     lines = wrap(sub, wrap_at) if sub else []
     subtitle = "".join(f"<br><span style='font-size:14px;color:{MUTED}'>{ln}</span>" for ln in lines)
-    top = 52 + 20 * len(lines)
+    top = 66 + 20 * len(lines)  # room for the title block: it was clipped by ~7 px (Ben, 16 Nov)
     fig.update_layout(
         title=dict(text=f"<b>{title.upper()}</b>" + subtitle,
-                   x=0.01, xanchor="left", y=1, yanchor="top", pad=dict(t=12),
+                   x=0.01, xanchor="left", y=1, yanchor="top", pad=dict(t=22),
                    font=dict(size=19, family=FONT, color=TEXT)),
-        paper_bgcolor=BG, plot_bgcolor=PANEL, font=dict(family=FONT, size=FS, color=TEXT),
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=PANEL, font=dict(family=FONT, size=FS, color=TEXT),
         margin=dict(l=10, r=10, t=top, b=10), height=height + 20 * max(len(lines) - 1, 0), hoverlabel=HOVER,
         showlegend=legend, clickmode="event+select",
         legend=dict(orientation="h", yanchor="top", y=-0.02, x=0.5, xanchor="center", font=dict(size=14),
                     bgcolor="rgba(0,0,0,0)", itemclick="toggle", itemdoubleclick="toggleothers"))
     return fig
+
+
+PX_PER_M = 4.2   # a half-width card draws the 105 m pitch about 440 px wide
+
+
+def spread(x, y, size_px, iters: int = 60):
+    """Nudge circles (marker diameter `size_px`, one or per point) apart until none overlap, moving each as little
+    as possible: average spots of central players often sit within a few metres, and their circles and numbers
+    covered each other (Ben, 16 Nov). Positions in metres; hover text keeps the true average."""
+    P = np.column_stack([np.asarray(x, dtype=float), np.asarray(y, dtype=float)])
+    if len(P) < 2:
+        return P[:, 0], P[:, 1]
+    r = np.broadcast_to(np.asarray(size_px, dtype=float) / 2 / PX_PER_M, (len(P),))
+    ok = np.isfinite(P).all(axis=1)
+    for _ in range(iters):
+        moved = False
+        for i in range(len(P)):
+            for j in range(i + 1, len(P)):
+                if not (ok[i] and ok[j]):
+                    continue
+                d = P[j] - P[i]
+                dist = float(np.hypot(*d))
+                need = r[i] + r[j] + 0.3
+                if dist < need:
+                    u = d / dist if dist > 1e-6 else np.array([0.0, 1.0])
+                    push = (need - dist) / 2
+                    P[i] -= u * push
+                    P[j] += u * push
+                    moved = True
+        if not moved:
+            break
+    return P[:, 0], P[:, 1]
 
 
 class Pitch:
@@ -198,15 +250,23 @@ class Pitch:
             customdata=custom, legendgroup=group, showlegend=False, name=name))
 
     def grid(self, x, y, values=None, bins=(6, 4), colour=HOME, hover_fmt="{:.2f}", label: str = "value",
-             show_text=True, statistic="sum") -> pd.DataFrame:
+             show_text=True, statistic="sum", edges=None, text_size: int = 15, max_alpha: float = 0.8,
+             line_colour: str | None = None) -> pd.DataFrame:
         """A zone grid (sum or count of `values` per zone) as filled rectangles with the value written in each.
-        Returns the zone table (x0, x1, y0, y1, value, n)."""
+        `edges` = (x edges, y edges) in attacking-frame metres replaces the even `bins` (points outside are left out,
+        e.g. zones that start exactly at the final-third line). Returns the zone table (x0, x1, y0, y1, value, n)."""
         L, W = self.length / 2, self.width / 2
         x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
         v = np.ones_like(x) if values is None else np.asarray(values, dtype=float)
         ok = np.isfinite(x) & np.isfinite(y) & np.isfinite(v)
         x, y, v = x[ok], y[ok], v[ok]
-        xe, ye = np.linspace(-L, L, bins[0] + 1), np.linspace(-W, W, bins[1] + 1)
+        if edges is not None:
+            xe, ye = np.asarray(edges[0], dtype=float), np.asarray(edges[1], dtype=float)
+            inside = (x >= xe[0]) & (x <= xe[-1]) & (y >= ye[0]) & (y <= ye[-1])
+            x, y, v = x[inside], y[inside], v[inside]
+            bins = (len(xe) - 1, len(ye) - 1)
+        else:
+            xe, ye = np.linspace(-L, L, bins[0] + 1), np.linspace(-W, W, bins[1] + 1)
         xi = np.clip(np.digitize(x, xe) - 1, 0, bins[0] - 1)
         yi = np.clip(np.digitize(y, ye) - 1, 0, bins[1] - 1)
         rows = []
@@ -222,16 +282,17 @@ class Pitch:
         for r in z.itertuples():
             if not r.value or not np.isfinite(r.value):
                 continue
-            s = self._shape("rect", r.x0, r.y0, r.x1, r.y1, fillcolor=faded(colour, 0.08 + 0.72 * r.value / top))
-            s["line"] = dict(color=BG, width=1)
+            s = self._shape("rect", r.x0, r.y0, r.x1, r.y1,
+                            fillcolor=faded(colour, 0.08 + (max_alpha - 0.08) * r.value / top))
+            s["line"] = dict(color=line_colour or BG, width=1)
             s["layer"] = "below"
             shapes.insert(1, s)  # above the grass, below the markings
-        self.fig.update_layout(shapes=shapes)
+        self.fig.layout.shapes = shapes   # assign: update_layout(shapes=...) merges by position and lost the zones
         cx, cy = self.xy((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)
         text = [hover_fmt.format(v) if v and np.isfinite(v) else "" for v in z.value]
         self.fig.add_trace(go.Scatter(
             x=cx, y=cy, mode="text" if show_text else "markers", text=text if show_text else None,
-            textfont=dict(size=15, color=TEXT), marker=dict(size=40, color="rgba(0,0,0,0)", symbol="square"),
+            textfont=dict(size=text_size, color=TEXT), marker=dict(size=40, color="rgba(0,0,0,0)", symbol="square"),
             hovertext=[f"{label}: {t or 0}<br>{n} actions in this zone" for t, n in zip(text, z.n)],
             hoverinfo="text", showlegend=False))
         return z

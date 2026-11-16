@@ -13,6 +13,7 @@ import streamlit as st
 BG = "#141821"          # page
 PANEL = "#1c2230"       # sidebar, cards, inputs
 PANEL_2 = "#252c3d"     # headers, hover
+CARD = "#181d29"        # chart cards on the report pages (charts draw on a transparent paper)
 LINE = "#2f3749"        # borders, grid
 TEXT = "#e7eaf1"
 MUTED = "#8d96ab"
@@ -33,8 +34,11 @@ html, body, [class*="css"], .stMarkdown, .stText, label, button, input, textarea
 .stApp {{ background: {BG}; }}
 section[data-testid="stSidebar"] {{ background: {PANEL}; border-right: 1px solid {LINE}; }}
 .block-container {{ padding-top: 1.6rem; max-width: 1500px; }}
-h1 {{ font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; font-size: 1.7rem !important;
-      border-left: 5px solid {ACCENT}; padding-left: 0.6rem; }}
+/* page title: a short accent rule under it (a full-height green bar beside it looked heavy: Ben, 16 Nov) */
+h1 {{ font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.45rem !important;
+      padding: 1.25rem 0 0.45rem !important; position: relative; }}
+h1::after {{ content: ""; position: absolute; left: 0; bottom: 0; width: 2.2rem; height: 3px; border-radius: 2px;
+             background: {ACCENT}; }}
 h2, h3 {{ text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }}
 .ps-brand {{ font-weight: 700; letter-spacing: 0.25em; color: {ACCENT}; font-size: 1.15rem; margin-bottom: 0.4rem; }}
 .ps-section {{ text-transform: uppercase; letter-spacing: 0.12em; font-size: 0.72rem; color: {MUTED};
@@ -54,6 +58,27 @@ label, [data-testid="stWidgetLabel"] p {{ text-transform: uppercase; letter-spac
 div[data-testid="stPopover"] button {{ background: {PANEL}; border: 1px solid {LINE}; justify-content: space-between; }}
 .stButton button[kind="primary"] {{ text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; }}
 [data-testid="stCaptionContainer"] {{ color: {MUTED}; }}
+/* Report pages (Ben, 16 Nov: "looks a bit cheap", cluttered when plots sit side by side): every chart sits in a
+   card with its takeaways; headings get a rule; the subject gets a header strip with chips. */
+
+div[data-testid="stVerticalBlock"][class*="border"], [data-testid="stVerticalBlockBorderWrapper"] {{
+  background: {CARD}; border: 1px solid {LINE} !important; border-radius: 10px !important;
+  box-shadow: 0 1px 0 rgba(255,255,255,0.03) inset, 0 6px 18px rgba(0,0,0,0.25); }}
+ul.ps-notes {{ margin: 0.1rem 0.4rem 0.3rem; padding-left: 1rem; font-size: 0.92rem; color: #c3c9d6; }}
+ul.ps-notes li {{ margin: 0.1rem 0; }}
+ul.ps-notes li::marker {{ color: {ACCENT}; }}
+.ps-h {{ text-transform: uppercase; letter-spacing: 0.1em; font-weight: 600; font-size: 0.95rem; color: {TEXT};
+        border-bottom: 1px solid {LINE}; padding: 0.2rem 0 0.35rem; margin: 0.8rem 0 0.2rem; }}
+.ps-h span {{ text-transform: none; letter-spacing: 0; font-weight: 400; color: {MUTED}; margin-left: 0.7rem;
+             font-size: 0.85rem; }}
+h4 {{ text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.95rem !important; font-weight: 600 !important;
+      border-bottom: 1px solid {LINE}; padding-bottom: 0.35rem !important; }}
+.ps-hero {{ background: linear-gradient(90deg, {PANEL_2} 0%, {CARD} 70%); border: 1px solid {LINE};
+           border-radius: 10px; padding: 0.8rem 1.1rem 0.7rem; margin: 0.3rem 0 0.4rem; }}
+.ps-hero-t {{ font-size: 1.9rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
+             line-height: 1.1; margin-bottom: 0.45rem; }}
+.ps-chip {{ display: inline-block; background: {BG}; border: 1px solid {LINE}; border-radius: 999px;
+           padding: 0.12rem 0.65rem; margin: 0 0.35rem 0.3rem 0; font-size: 0.85rem; color: #c3c9d6; }}
 /* Click an image to open it fullscreen (Ben, 13 Nov): Streamlit's own fullscreen button, stretched invisibly over
    the whole image; clicking again closes it. */
 [data-testid="stFullScreenFrame"]:has([data-testid="stImage"]) > div {{ position: relative; }}

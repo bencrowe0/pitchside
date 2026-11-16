@@ -16,22 +16,48 @@ from pitchside.app.widgets import init
 PLOT_CONFIG = {"displayModeBar": False, "scrollZoom": False}
 
 
+def card():
+    """A bordered panel (styled in theme.py): one chart with its controls, takeaways and caption, so charts side by
+    side read as separate pieces (Ben, 16 Nov)."""
+    return st.container(border=True)
+
+
 def chart(fig, key: str, source: str, *, compare_key: str | None = None, labels: dict | None = None,
-          match_view: str | None = None) -> None:
-    """A plotly chart; clicking a player/match point shows an action bar under it (open report, compare)."""
-    ev = st.plotly_chart(fig, width="stretch", key=key, on_select="rerun", selection_mode="points",
-                         config=PLOT_CONFIG)
-    hit = nav.clicked(ev)
-    if hit:
-        kind, ident = hit
-        nav.action_bar(kind, ident, (labels or {}).get((kind, ident), f"{kind} {ident}"), source,
-                       compare_key=compare_key, match_view=match_view, key=key)
+          match_view: str | None = None, notes: list[str] | None = None, caption: str | None = None,
+          boxed: bool = True) -> None:
+    """A plotly chart in a card, with its takeaways and caption under it; clicking a player/match point shows an
+    action bar (open report, compare). `boxed=False` when the caller already opened a card (controls above)."""
+    with (card() if boxed else st.container()):
+        ev = st.plotly_chart(fig, width="stretch", key=key, on_select="rerun", selection_mode="points",
+                             config=PLOT_CONFIG)
+        hit = nav.clicked(ev)
+        if hit:
+            kind, ident = hit
+            nav.action_bar(kind, ident, (labels or {}).get((kind, ident), f"{kind} {ident}"), source,
+                           compare_key=compare_key, match_view=match_view, key=key)
+        bullets(notes or [])
+        if caption:
+            st.caption(caption)
 
 
 def bullets(items: list[str]) -> None:
-    if items:  # names can hold markdown characters; escape the few that matter
-        esc = lambda t: re.sub(r"([*_`\[\]#])", r"\\\1", t)  # noqa: E731
-        st.markdown("\n".join(f"- {esc(i)}" for i in items))
+    """Takeaways as a compact list (styled by .ps-notes in theme.py)."""
+    if items:
+        lis = "".join(f"<li>{html.escape(i)}</li>" for i in items)
+        st.markdown(f"<ul class='ps-notes'>{lis}</ul>", unsafe_allow_html=True)
+
+
+def heading(text: str, sub: str | None = None) -> None:
+    """A heading inside a page section: uppercase with a rule under it."""
+    st.markdown(f"<div class='ps-h'>{html.escape(text)}"
+                + (f"<span>{html.escape(sub)}</span>" if sub else "") + "</div>", unsafe_allow_html=True)
+
+
+def hero(title: str, chips: list[str]) -> None:
+    """The page's subject: the name large, then its facts as chips."""
+    st.markdown(f"<div class='ps-hero'><div class='ps-hero-t'>{html.escape(title)}</div><div>"
+                + "".join(f"<span class='ps-chip'>{html.escape(c)}</span>" for c in chips) + "</div></div>",
+                unsafe_allow_html=True)
 
 
 def section(label: str, options: list[str], key: str, default: str | None = None) -> str:
@@ -84,8 +110,12 @@ def facts_html(s: pd.DataFrame, home: str, away: str, score: str, ch: str, ca: s
               <span style='width:{100 - hw:.1f}%;background:{ac}'></span></div></div>
           <div class='pf-v' style='color:{tc_a};text-align:left'>{_fmt(r.away)}</div></div>""")
     return f"""<style>
-      .pf-score {{ display:flex; justify-content:center; gap:.9rem; font-size:1.55rem; font-weight:700;
-                   flex-wrap:wrap; margin:.2rem 0 .6rem; }}
+      .pf-score {{ display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; gap:.8rem;
+                   font-weight:700; margin:.2rem 0 .7rem; padding-bottom:.6rem; border-bottom:1px solid #2f3749; }}
+      .pf-score span {{ font-size:1.05rem; letter-spacing:.04em; line-height:1.15; }}
+      .pf-score span:first-child {{ text-align:right; }}
+      .pf-score span:nth-child(2) {{ font-size:2rem; color:#e7eaf1; background:#141821; border:1px solid #2f3749;
+                                     border-radius:8px; padding:.05rem .7rem; }}
       .pf-row {{ display:grid; grid-template-columns: 22% 56% 22%; align-items:center; padding:3px 0;
                  border-bottom:1px solid #262d3c; }}
       .pf-v {{ font-size:1.15rem; font-weight:700; text-align:right; padding:0 8px; white-space:nowrap; }}

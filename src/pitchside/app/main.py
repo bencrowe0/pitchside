@@ -4,6 +4,7 @@ from pathlib import Path
 import streamlit as st
 
 from pitchside.app import nav as clicks
+from pitchside.app import prefs
 from pitchside.app import sidebar
 from pitchside.app.widgets import keep_state
 
@@ -21,7 +22,10 @@ nav = st.navigation([
     st.Page(str(PAGES / "sql.py"), title="SQL", icon=":material/terminal:"),
     st.Page(str(PAGES / "roadmap.py"), title="Roadmap", icon=":material/map:"),
 ])
+prefs.restore()  # a new browser session starts from the last saved choices
 keep_state()
+prefs.save()
 clicks.run_pending()  # a click-through or Back asked for another page: switch before drawing anything
 sidebar.render()
 nav.run()
+prefs.save()  # again after the page, so choices it made this run (back/forward, a click-through) are kept

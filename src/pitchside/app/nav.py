@@ -7,6 +7,12 @@ back stack; "Back" restores them exactly.
 Page switches happen in `run_pending()`, called by main.py before anything is drawn: a button callback only records
 where to go. Calling st.switch_page in the middle of a page that has already drawn widgets made an error flash
 briefly on the next page (Ben, 16 Nov).
+
+Each report's subject (match, player, team) is also kept in the URL (`?player=123`). Streamlit pushes a browser
+history entry when query params change, so the mouse's or browser's back button steps back through the players and
+matches visited, and a bookmark opens that exact report (Ben, 16 Nov). `url_subject` runs before the subject's
+selectbox: a URL value that changed since the page last wrote it (back/forward, a bookmark) wins; otherwise the page's
+choice is written to the URL.
 """
 from __future__ import annotations
 
@@ -15,6 +21,8 @@ import streamlit as st
 PAGES = {"match": "views/report.py", "player": "views/player.py", "team": "views/team.py"}
 PREFIX = {"views/report.py": "rp_", "views/player.py": "pl_", "views/team.py": "tm_"}
 STACK, PENDING, CURRENT = "nav__stack", "nav__goto", "nav__here"
+SUBJECT = {"views/report.py": ("match", "rp_match_"), "views/player.py": ("player", "pl_player_"),
+           "views/team.py": ("team", "tm_team_")}
 MAX_DEPTH = 20
 
 
@@ -38,7 +46,16 @@ def go(page_key: str, set_state: dict) -> None:
         del stack[:-MAX_DEPTH]
     for k, v in set_state.items():
         st.session_state[k] = v
-    st.session_state[PENDING] = PAGES[page_key]
+    st.session_state[PENDING] = (PAGES[page_key], _params(PAGES[page_key], set_state))
+
+
+def _params(page: str, state: dict) -> dict:
+    """The URL query params for a page given its state: its subject id, if the state has one."""
+    param, prefix = SUBJECT.get(page, (None, None))
+    for k, v in state.items():
+        if param and k.startswith(prefix):
+            return {param: str(v)}
+    return {}
 
 
 def back() -> None:
@@ -48,13 +65,36 @@ def back() -> None:
     last = stack.pop()
     for k, v in last["state"].items():
         st.session_state[k] = v
-    st.session_state[PENDING] = last["page"]
+    st.session_state[PENDING] = (last["page"], _params(last["page"], last["state"]))
 
 
 def run_pending() -> None:
     target = st.session_state.pop(PENDING, None)
     if target:
-        st.switch_page(target)
+        page, params = target
+        if params:
+            st.session_state[f"nav__url_{next(iter(params))}"] = int(next(iter(params.values())))
+        st.switch_page(page, query_params=params or None)
+
+
+def url_subject(param: str, key: str, options) -> None:
+    """Call before the subject's selectbox. A URL value the page didn't write (browser back/forward, a bookmark)
+    becomes the choice, if it's one of the options."""
+    raw = st.query_params.get(param)
+    try:
+        val = int(raw) if raw is not None else None
+    except ValueError:
+        val = None
+    if val is not None and val in list(options) and val != st.session_state.get(f"nav__url_{param}"):
+        st.session_state[key] = val
+        st.session_state[f"nav__url_{param}"] = val
+
+
+def url_write(param: str, value: int) -> None:
+    """Call after the subject's selectbox: the choice goes in the URL (a new history entry when it changed)."""
+    st.session_state[f"nav__url_{param}"] = int(value)
+    if st.query_params.get(param) != str(value):
+        st.query_params[param] = str(value)
 
 
 def back_button() -> None:
