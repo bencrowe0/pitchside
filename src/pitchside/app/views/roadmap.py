@@ -13,6 +13,16 @@ PHASES = [
         "SQL: read-only DuckDB queries over every table.",
         "Sidebar filters (matches, team, half, phases) applied wherever a table has the column.",
     ]),
+    ("Reports, round 2 (Ben's feedback)", "Built (16 Nov)", [
+        "Interactive pitch charts: hover for detail; click a player, match or team to open it or compare; Back "
+        "returns to where you were.",
+        "Match report in sections; match facts with comparison bars (the side that did worse muted); goals as ⚽ "
+        "with number, name and minute on game control and xThreat flow; takeaways under each chart; shot map ready "
+        "for xG; player focus with ranks, coloured cells, a choice of comparison group and his actions highlighted.",
+        "Player report in sections (overview, passing and progression, chance creation and shots, movement, "
+        "defending, physical, match by match, your charts); every role scored, best fit first; saved charts.",
+        "Team report in sections; shape per formation by slot with who played there; squad minutes; saved charts.",
+    ]),
     ("Match, player and team reports", "Built (13 Nov)", [
         "Match report: summary in large type, game control, xThreat flow, threat leaders, and per team: pass "
         "network, average shape in and out of possession, passes into the final third and box, xThreat zones, "
@@ -46,7 +56,7 @@ PHASES = [
 ]
 
 for title, status, items in PHASES:
-    colour = {"Built (13 Nov)": "green", "Next": "orange"}.get(status, "gray")
+    colour = {"Built (13 Nov)": "green", "Built (16 Nov)": "green", "Next": "orange"}.get(status, "gray")
     st.markdown(f"#### {title}  :{colour}-badge[{status}]")
     for it in items:
         st.markdown(f"- {it}")
@@ -57,7 +67,8 @@ st.markdown("""
 - **Explore:** try a few column pairs and switch between the charts offered; is anything you'd want missing?
 - **SQL:** try a query of your own (examples on the page).
 - **Match report:** open a few matches you know; do the numbers and panels make sense; what's missing or unclear?
-- **Player and team reports:** pick players and teams you know; compare a few; do the noisy marks help or clutter?
-  Are the role weights (football/stats.py ROLES) roughly right?
+- **Player and team reports:** pick players and teams you know; compare a few; click players and matches in the
+  charts and come back. Are the pre-chosen plots per section the right ones? Are the role weights
+  (football/stats.py ROLES) roughly right? Does the formation view of the team shape read well?
 - Anything slow, confusing or missing: say so before phase 2.
 """)

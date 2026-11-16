@@ -15,9 +15,14 @@ projects (13 Nov), and the toolkit's "Don't rebuild these" table.
   - the interval is mapped onto the comparison group to give a percentile range;
   - **noisy** = the range is wider than 50 points, or the player is under the minutes threshold.
   
-  The pizza hatches noisy slices and adds "!". The bars show the range as a line, with a hollow dot and ⚠. Team
-  ranks get ⚠ when the 90% interval includes the league median. At this sample size most values are noisy, and that
-  is the honest picture.
+  The pizza hatches noisy slices and adds "!". Percentile rows draw a noisy value grey (light, outlined, so it stays
+  visible against the grey crowd) with ⚠. Team rows get ⚠ when the 90% interval includes the league median. At this
+  sample size most values are noisy, and that is the honest picture.
+- **Round 2 (Ben's feedback, 16 Nov)**: interactive plotly pitch charts (hover, click a player/match/team to open it
+  or compare, Back returns), takeaway bullets under each chart, goal markers (⚽, number, name, minute) beyond the
+  bars and lines with labels that never overlap, a shot map ready for an `xg` column, comparison groups the user
+  picks among those that suit the position, every role scored, sections with pre-chosen plots plus saved charts, and
+  team shapes per formation by slot. Plan and findings: `docs/plans/2026-11-16-reports-round-2.md`.
 - **Role scores**: a weighted mean of percentiles. The weights are a first draft (`stats.ROLES`), not fitted or
   agreed.
 - **Similar players**: cosine similarity on z-scored per-90 values within the comparison group.
@@ -36,6 +41,9 @@ projects (13 Nov), and the toolkit's "Don't rebuild these" table.
 | Metric-group balance with a large group (Griffis) | Avg and range per group | 40+ players per role with 900+ minutes | Built, but "Uneven" means little with intervals this wide |
 | Role ranks within a league (Griffis "#1/28") | Rank among role peers | A big enough group | Built; ranks among 10-27 players are fragile |
 | Next matches (Griffis header) | Fixtures | A fixtures feed | Not relevant to a closed dataset |
+| Shot end location / goal-mouth view | Where shots ended (placement, height) | Shot end coordinates (StatsBomb, Opta) | Ball tracking gave a goal-line crossing for 60% of shots and put 80% of goals in the mouth (bars 70%/90%): parked P-reports-round-2-1. The shots contract has optional `end_y`, `end_z` |
+| xG on the shot map and flow chart | Marker size by xG, an xG line beside xThreat | An `xg` column in the shots frame | Wired: `frames.py` contract; `match_charts.shots` and `xthreat_flow` switch on when it's filled |
+| Goalkeeper profile (Ben asked, 16 Nov) | Distribution (passes, completion, vs expected, line breaks, long/short split) and sweeping (depth out of possession, actions outside the box) | Shot-stopping needs saves and xG on target (not in this data) | 13 keepers with 40 starts here: a GK page is possible for distribution and sweeping only; comparisons would be thin |
 
 ## From Ben's own projects (survey, 13 Nov)
 
@@ -47,9 +55,10 @@ Built into the reports:
 - the beeswarm (`2024-09_beeswarm-prog-passes`) and the quadrant scatter and percentile bars (Villa 22-23 visuals),
   on the player page.
 
-Not built yet:
-- **Pass flow between zones and k-means pass clusters** (Villa-City): "how they built up", split by phase of play.
-  Fits the match and team pages.
+Not built yet (still the best candidates, 16 Nov):
+- **k-means pass clusters** (Villa-City): "how they built up", split by phase of play. Fits the team page's In
+  possession section; 7 matches give a team about 2,500 passes, enough for clusters.
+- **Pass flow between zones** (Villa-City): zone-to-zone arrows; the team page shows the flow field instead.
 - **Waffle of pass end zones** (Villa-City): a small match-page extra.
 - **Voronoi on a frame** (Villa-City): waits for phase 2/3, the pitch view.
 - **Grouped bars of pass length and completion per player** (Villa 22-23): team squad view.

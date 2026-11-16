@@ -96,4 +96,22 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   both import it, so the app wouldn't start. Pinned `pyarrow==24.0.0`, which passes (25.0.0 passes too but streamlit
   excludes it). Reinstalling 26.0.1 didn't help. Blocks show in Event Viewer, CodeIntegrity/Operational, event 3077.
 
+- 2026-11-16, Ben's second round on the reports (all built; plan `docs/plans/2026-11-16-reports-round-2.md`):
+  - on-page pitch charts are **plotly** (hover, click); matplotlib stays for the one-figure PNG, the pizza and the
+    team flow field. Charts take frames that meet the contracts in `football/frames.py`, never a database
+    (test_frames checks), so another source plugs in by building the frames; optional columns (`xg`, `end_y`,
+    `end_z`) switch features on;
+  - click-through: `app/nav.py` (action bar, back stack); page switches only in `nav.run_pending()` from main.py;
+  - takeaways (2-4 bullets, a number in each) in `football/takeaways.py`; pages in sections (only the chosen one
+    is computed); saved charts in `pitchside_saved.json` beside `pitchside.toml` (gitignored);
+  - comparison groups by main position (`stats.POSITION_OF`, `GROUPS`, `COMPATIBLE`); all roles scored with the
+    position in brackets; metric categories keep one colour everywhere (`report_charts.CATEGORY`); noisy = grey ⚠
+    on rows, hatched on the pizza; pizza values on one ring at the outer edge (Ben, 16 Nov);
+  - team shape per formation from starting roles (`football/formations.py`), by slot; SkillCorner's LM/RM shown as
+    LCM/RCM; duplicated slots (two CFs) split by side.
+- Gotcha (16 Nov): a widget or chart key starting with a persisted prefix (`rp_`, `pl_`, `tm_`, ...) is copied back
+  every run by `widgets.keep_state`; for a plotly chart or dataframe with `on_select` that swallows the selection.
+  Selectable charts and tables use keys starting `ch_`.
+- Gotcha (16 Nov): SkillCorner's role acronyms LM/RM are central midfielders (|y| 2-6 m), not wide players.
+
 _Tasks for this project go in the football tracker (`../../../TASKS.md`), not here._
