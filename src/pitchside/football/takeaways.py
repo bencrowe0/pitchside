@@ -1,0 +1,199 @@
+"""Short takeaways for each report chart: at most four bullets, each a fact with its number, no adjectives without
+one. Pure functions of the same frames the charts draw (football/frames.py contracts).
+
+Lanes: the attacking frame has +y on the attacking team's left, so y > width/6 is the left lane, y < -width/6 the
+right, and between them the centre.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from .frames import label
+
+MAX = 4
+
+
+def _lane(y: pd.Series, width: float) -> pd.Series:
+    return pd.Series(np.select([y > width / 6, y < -width / 6], ["left", "right"], "centre"), index=y.index)
+
+
+def _lanes_text(y: pd.Series, width: float) -> str:
+    if y.empty:
+        return ""
+    s = _lane(y, width).value_counts(normalize=True)
+    return ", ".join(f"{k} {100 * s.get(k, 0):.0f}%" for k in ("left", "centre", "right"))
+
+
+def _names(df: pd.DataFrame, pid_col="player_id") -> dict:
+    return {int(r[pid_col]): label(r.get("number"), r.get("player")) for _, r in df.iterrows()
+            if pd.notna(r[pid_col])}
+
+
+def network(nodes: pd.DataFrame, links: pd.DataFrame, width: float) -> list[str]:
+    if nodes.empty:
+        return []
+    nm = _names(nodes)
+    out = []
+    top = links.sort_values("n", ascending=False).head(3)
+    if len(top):
+        out.append("Top links: " + "; ".join(f"{nm.get(int(r.a), '?')} ↔ {nm.get(int(r.b), '?')} {int(r.n)}"
+                                             for r in top.itertuples()))
+    inv = nodes.assign(inv=nodes.made + nodes.received).sort_values("inv", ascending=False).head(3)
+    out.append("Most involved: " + "; ".join(f"{nm[int(r.player_id)]} {int(r.inv)} passes" for r in inv.itertuples()))
+    w = nodes.assign(w=nodes.touches)
+    lane = _lane(w.y, width)
+    share = w.groupby(lane).w.sum() / max(w.w.sum(), 1)
+    out.append("Touches by lane: " + ", ".join(f"{k} {100 * share.get(k, 0):.0f}%" for k in ("left", "centre",
+                                                                                             "right")))
+    hi = nodes.loc[nodes.x.idxmax()]
+    out.append(f"Highest on average: {nm[int(hi.player_id)]} ({hi.x:+.0f} m from halfway)")
+    return out[:MAX]
+
+
+def shape(s: pd.DataFrame, state: str, width: float) -> list[str]:
+    a = s[s.state == state]
+    o = s[s.state != state]
+    if a.empty:
+        return []
+    nm = _names(a)
+    out_f = a[a.role.ne("GK")]
+    out = []
+    if len(out_f):
+        out.append(f"Outfield block {out_f.x.max() - out_f.x.min():.0f} m deep and {out_f.y.max() - out_f.y.min():.0f} "
+                   f"m wide, centred {out_f.x.mean():+.0f} m from halfway")
+    if len(o):
+        j = a.set_index("player_id")[["x", "y"]].join(o.set_index("player_id")[["x", "y"]], rsuffix="_o", how="inner")
+        j["move"] = np.hypot(j.x - j.x_o, j.y - j.y_o)
+        j["dx"] = j.x - j.x_o
+        if len(j):
+            mv = j.move.idxmax()
+            out.append(f"Moves most between phases: {nm.get(int(mv), '?')} ({j.move.max():.0f} m)")
+            out.append(f"Whole team {abs(j.dx.mean()):.0f} m {'higher' if j.dx.mean() > 0 else 'deeper'} "
+                       f"{'with' if state == 'in' else 'without'} the ball")
+    if "sd_x" in a and a.sd_x.notna().any():
+        roam = a.assign(r=np.hypot(a.sd_x, a.sd_y)).sort_values("r", ascending=False).iloc[0]
+        out.append(f"Roams most: {nm.get(int(roam.player_id), '?')} (spread ±{roam.r:.0f} m)")
+    return out[:MAX]
+
+
+def positioning(s: pd.DataFrame, pid: int) -> list[str]:
+    """One player's spot relative to his team's outfield centre, in and out of possession."""
+    out = []
+    for state, word in (("in", "With the ball"), ("out", "Without it")):
+        a = s[s.state == state]
+        me = a[a.player_id == pid]
+        if me.empty:
+            continue
+        r = me.iloc[0]
+        team = a[a.role.ne("GK")]
+        dx, dy = r.x - team.x.mean(), r.y - team.y.mean()
+        rank_h = int((team.x > r.x).sum()) + 1
+        out.append(f"{word}: {abs(dx):.0f} m {'ahead of' if dx >= 0 else 'behind'} the team's centre, "
+                   f"{abs(dy):.0f} m to its {'left' if dy > 0 else 'right'}; {rank_h}. highest of {len(team)}")
+    both = s[s.player_id == pid].set_index("state")
+    if {"in", "out"} <= set(both.index):
+        d = np.hypot(both.loc["in", "x"] - both.loc["out", "x"], both.loc["in", "y"] - both.loc["out", "y"])
+        out.append(f"Moves {d:.0f} m between his spots in and out of possession")
+    return out[:MAX]
+
+
+def entries(passes: pd.DataFrame, carries: pd.DataFrame, width: float) -> list[str]:
+    p = passes[passes.into_final_third.fillna(False) | passes.into_box.fillna(False)]
+    c = carries[carries.into_final_third.fillna(False) | carries.into_box.fillna(False)]
+    if p.empty and c.empty:
+        return ["No passes or carries into the final third or box"]
+    out = [f"Entries: {int(p.complete.sum())} completed passes of {len(p)}, {len(c)} carries"]
+    both = pd.concat([p[p.complete][["player_id", "number", "player", "y1"]],
+                      c[["player_id", "number", "player", "y1"]]])
+    if len(both):
+        nm = _names(both)
+        top = both.player_id.value_counts().head(3)
+        out.append("Most entries: " + "; ".join(f"{nm[int(k)]} {v}" for k, v in top.items()))
+        out.append("Where they arrived: " + _lanes_text(both.y1, width))
+    box = p[p.into_box.fillna(False)]
+    if len(box):
+        out.append(f"Into the box: {int(box.complete.sum())}/{len(box)} passes completed")
+    return out[:MAX]
+
+
+def xthreat(passes: pd.DataFrame, zones: pd.DataFrame | None, length: float, width: float) -> list[str]:
+    p = passes[passes.complete & passes.xthreat.notna()]
+    if p.empty:
+        return []
+    total = p.xthreat.sum()
+    nm = _names(p)
+    g = p.groupby("player_id").xthreat.sum().sort_values(ascending=False).head(3)
+    out = [f"Total {total:.2f}; top: " + "; ".join(f"{nm[int(k)]} {v:.2f}" for k, v in g.items())]
+    third = length / 2 - length / 3
+    out.append(f"{100 * p[p.x0 >= third].xthreat.sum() / total:.0f}% from passes starting in the final third")
+    lane = p.groupby(_lane(p.y0, width)).xthreat.sum() / total
+    out.append("By lane: " + ", ".join(f"{k} {100 * lane.get(k, 0):.0f}%" for k in ("left", "centre", "right")))
+    return out[:MAX]
+
+
+def engagements(e: pd.DataFrame, length: float) -> list[str]:
+    if e.empty:
+        return []
+    third = length / 3
+    zone = np.select([e.x < -length / 2 + third, e.x > length / 2 - third], ["own third", "final third"],
+                     "middle third")
+    z = pd.Series(zone).value_counts(normalize=True)
+    nm = _names(e)
+    top = e.player_id.value_counts().head(3)
+    reg = e[e.outcome == "regain"]
+    out = [f"{len(e)} engagements, {len(reg)} won the ball back ({100 * len(reg) / len(e):.0f}%)",
+           "Where: " + ", ".join(f"{k} {100 * z.get(k, 0):.0f}%" for k in ("own third", "middle third",
+                                                                           "final third")),
+           "Most engaged: " + "; ".join(f"{nm[int(k)]} {v}" for k, v in top.items())]
+    if len(reg):
+        r = reg.player_id.value_counts().head(1)
+        out.append(f"Most regains: {nm[int(r.index[0])]} {int(r.iloc[0])}")
+    return out[:MAX]
+
+
+def shots(s: pd.DataFrame, box_depth: float = 16.5, box_half: float = 20.16, length: float = 105.0) -> list[str]:
+    if s.empty:
+        return ["No shots"]
+    inside = ((s.x >= length / 2 - box_depth) & (s.y.abs() <= box_half)).mean()
+    out = [f"{len(s)} shots, {int((s.outcome == 'goal').sum())} goals; {100 * inside:.0f}% from inside the box, "
+           f"median {s.distance.median():.0f} m out"]
+    if s.xg.notna().any():
+        out.append(f"xG {s.xg.sum():.2f} ({s.xg.sum() / len(s):.2f} per shot)")
+    nm = _names(s)
+    top = s.player_id.value_counts().head(3)
+    out.append("Most shots: " + "; ".join(f"{nm[int(k)]} {v}" for k, v in top.items()))
+    off = (s.outcome == "off_target").mean()
+    out.append(f"{100 * off:.0f}% went off target (goal kick next)")
+    return out[:MAX]
+
+
+def control(t: pd.DataFrame, home_id: int, away_id: int, home: str, away: str) -> list[str]:
+    """From the rolling xThreat difference: who had the upper hand for longer, and the longest spell."""
+    h = t[t.team_id == home_id].set_index("minute")["rolling"]
+    a = t[t.team_id == away_id].set_index("minute")["rolling"]
+    d = (h - a).fillna(0)
+    if d.abs().sum() == 0:
+        return []
+    up_h, up_a = int((d > 0.01).sum()), int((d < -0.01).sum())
+    out = [f"{home} on top {up_h} min, {away} {up_a} min (rolling 5-min xThreat)"]
+    sign = np.sign(d.where(d.abs() > 0.01, 0))
+    best, cur, start, who = 0, 0, 0, 0
+    for i, (minute, s) in enumerate(sign.items()):
+        cur = cur + 1 if i and s == sign.iloc[i - 1] and s != 0 else (1 if s != 0 else 0)
+        if cur > best:
+            best, who, start = cur, s, minute - cur + 1
+    if best:
+        out.append(f"Longest spell: {home if who > 0 else away}, {start}'-{start + best - 1}'")
+    return out
+
+
+def flow(t: pd.DataFrame, home_id: int, away_id: int, home: str, away: str, goals: pd.DataFrame) -> list[str]:
+    tot = t.groupby("team_id").xthreat.sum()
+    out = [f"xThreat: {home} {tot.get(home_id, 0):.2f}, {away} {tot.get(away_id, 0):.2f}"]
+    for tid, nm in ((home_id, home), (away_id, away)):
+        g = t[t.team_id == tid].set_index("minute").xthreat
+        if g.sum() > 0:
+            r = g.rolling(15, min_periods=1).sum()
+            out.append(f"{nm}'s best 15 min: {max(int(r.idxmax()) - 14, 0)}'-{int(r.idxmax())}' ({r.max():.2f})")
+    return out[:MAX]

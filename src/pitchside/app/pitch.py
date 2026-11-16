@@ -36,15 +36,35 @@ def faded(hex_colour: str, alpha: float) -> str:
     return f"rgba({r},{g},{b},{alpha})"
 
 
-def base_layout(fig: go.Figure, title: str = "", sub: str = "", height: int = 520, legend: bool = False) -> go.Figure:
-    """Dark theme, large type, title with a subtitle line (what is drawn, the sample)."""
+def wrap(text: str, width: int = 70) -> list[str]:
+    """Split a subtitle at " | " separators (or spaces) into lines of at most ~`width` visible characters, since
+    plotly titles don't wrap. Inline HTML tags don't count towards the width."""
+    import re
+    parts = [p for p in re.split(r"\s\|\s", text) if p]
+    lines, cur = [], ""
+    for p in parts:
+        cand = f"{cur} | {p}" if cur else p
+        if len(re.sub(r"<[^>]+>", "", cand)) <= width or not cur:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = p
+    return lines + ([cur] if cur else [])
+
+
+def base_layout(fig: go.Figure, title: str = "", sub: str = "", height: int = 520, legend: bool = False,
+                wrap_at: int = 70) -> go.Figure:
+    """Dark theme, large type, title with subtitle lines (what is drawn, the sample)."""
+    lines = wrap(sub, wrap_at) if sub else []
+    subtitle = "".join(f"<br><span style='font-size:14px;color:{MUTED}'>{ln}</span>" for ln in lines)
+    top = 52 + 20 * len(lines)
     fig.update_layout(
-        title=dict(text=f"<b>{title.upper()}</b>" + (f"<br><span style='font-size:14px;color:{MUTED}'>{sub}</span>"
-                                                    if sub else ""),
-                   x=0.01, xanchor="left", y=0.98, yanchor="top", font=dict(size=19, family=FONT, color=TEXT)),
+        title=dict(text=f"<b>{title.upper()}</b>" + subtitle,
+                   x=0.01, xanchor="left", y=1, yanchor="top", pad=dict(t=12),
+                   font=dict(size=19, family=FONT, color=TEXT)),
         paper_bgcolor=BG, plot_bgcolor=PANEL, font=dict(family=FONT, size=FS, color=TEXT),
-        margin=dict(l=10, r=10, t=78 if sub else 50, b=10), height=height, hoverlabel=HOVER,
-        showlegend=legend, dragmode=False,
+        margin=dict(l=10, r=10, t=top, b=10), height=height + 20 * max(len(lines) - 1, 0), hoverlabel=HOVER,
+        showlegend=legend, clickmode="event+select",
         legend=dict(orientation="h", yanchor="top", y=-0.02, x=0.5, xanchor="center", font=dict(size=14),
                     bgcolor="rgba(0,0,0,0)", itemclick="toggle", itemdoubleclick="toggleothers"))
     return fig
@@ -54,8 +74,11 @@ class Pitch:
     """A pitch figure. `half=True` shows the attacking half only; `vertical=True` turns the pitch so the team attacks
     upwards (shot maps). All drawing methods take attacking-frame coordinates."""
 
-    def __init__(self, length: float = 105.0, width: float = 68.0, half: bool = False, vertical: bool = False):
+    def __init__(self, length: float = 105.0, width: float = 68.0, half: bool = False, vertical: bool = False,
+                 x_from: float | None = None):
+        """`x_from`: with `half`, start the view this far up the pitch (attacking frame x) instead of halfway."""
         self.length, self.width, self.half, self.vertical = float(length), float(width), half, vertical
+        self.x_from = x_from
         self.fig = go.Figure()
         self._draw()
 
@@ -95,13 +118,13 @@ class Pitch:
         pad = 2.5
         xr, yr = (-L - pad, L + pad), (-W - pad, W + pad)
         if self.half:
-            xr = (-2, L + pad)
+            xr = (-2 if self.x_from is None else max(-2.0, self.x_from), L + pad)
         if self.vertical:
             xr, yr = (-W - pad, W + pad), xr
         self.fig.update_xaxes(range=list(xr), visible=False, fixedrange=True)
         self.fig.update_yaxes(range=list(yr), visible=False, scaleanchor="x", scaleratio=1, fixedrange=True)
 
-    def height_for(self, width_px: int = 760) -> int:
+    def height_for(self, width_px: int = 620) -> int:
         """A figure height that keeps the pitch aspect for a given width (plus title room)."""
         (x0, x1), (y0, y1) = self.fig.layout.xaxis.range, self.fig.layout.yaxis.range
         return int(width_px * (y1 - y0) / (x1 - x0)) + 90
@@ -137,7 +160,7 @@ class Pitch:
             return
         self.fig.add_trace(go.Scatter(
             x=X, y=Y, mode="markers", name=name, showlegend=legend,
-            marker=dict(size=size, color=colour if fill else "rgba(0,0,0,0)", symbol=symbol, opacity=opacity,
+            marker=dict(size=size, color=colour if (fill or symbol.endswith("-open")) else "rgba(0,0,0,0)", symbol=symbol, opacity=opacity,
                         line=dict(color=line_colour or colour, width=line_width or (0 if fill else 2))),
             customdata=custom, hovertext=list(hover) if hover is not None else None,
             hoverinfo="text" if hover is not None else "skip"))
@@ -213,6 +236,29 @@ class Pitch:
             hoverinfo="text", showlegend=False))
         return z
 
+    def density(self, x, y, colour, cell: float = 2.5, smooth: float = 1.2, hover_unit: str = "of his time") -> None:
+        """A smoothed occupancy heatmap: share of rows per cell, transparent where he never was."""
+        from scipy.ndimage import gaussian_filter
+        L, W = self.length / 2, self.width / 2
+        x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+        ok = np.isfinite(x) & np.isfinite(y)
+        if not ok.any():
+            return
+        xe, ye = np.arange(-L, L + cell, cell), np.arange(-W, W + cell, cell)
+        h, _, _ = np.histogram2d(x[ok], y[ok], bins=[xe, ye])
+        h = gaussian_filter(h / h.sum(), smooth)
+        z = h.T if not self.vertical else h
+        cx, cy = (xe[:-1] + xe[1:]) / 2, (ye[:-1] + ye[1:]) / 2
+        X, Y = (cx, cy) if not self.vertical else (-cy[::-1], cx)
+        if self.vertical:
+            z = h[:, ::-1]
+        top = z.max() or 1
+        self.fig.add_trace(go.Heatmap(
+            x=X, y=Y, z=z, zmin=0, zmax=top, showscale=False, zsmooth="best", hoverongaps=False,
+            colorscale=[[0, "rgba(0,0,0,0)"], [0.15, faded(colour, 0.35)], [0.6, faded(colour, 0.8)],
+                        [1, "#ffffff"]],
+            hovertemplate=f"%{{z:.1%}} {hover_unit} in this {cell:g} m cell<extra></extra>"))
+
     def hull(self, x, y, colour, opacity=0.12) -> None:
         from scipy.spatial import ConvexHull
         pts = np.column_stack(self.xy(x, y))
@@ -224,15 +270,15 @@ class Pitch:
         self.fig.add_shape(type="path", path=path, fillcolor=faded(colour, opacity), line=dict(color=colour, width=1),
                            layer="below")
 
-    def ellipses(self, x, y, sx, sy, colour, opacity=0.18) -> None:
-        """Axis-aligned 1-SD ellipses (how far a player strays from his average spot)."""
+    def ellipses(self, x, y, sx, sy, colour, opacity=0.18, k: float = 0.5) -> None:
+        """Axis-aligned ellipses of k standard deviations (how far a player strays from his average spot)."""
         for a, b, c, d in zip(x, y, sx, sy):
             if not (np.isfinite(c) and np.isfinite(d)):
                 continue
             (X,), (Y,) = self.xy([a], [b])
-            rx, ry = (d, c) if self.vertical else (c, d)
+            rx, ry = (k * d, k * c) if self.vertical else (k * c, k * d)
             self.fig.add_shape(type="circle", x0=X - rx, x1=X + rx, y0=Y - ry, y1=Y + ry, layer="below",
-                               fillcolor=faded(colour, opacity), line=dict(color=faded(colour, 0.5), width=1))
+                               fillcolor=faded(colour, opacity), line=dict(color=faded(colour, 0.45), width=1, dash="dot"))
 
     def line(self, x0, y0, x1, y1, colour=MUTED, dash="dash", width=1.2, label: str = "") -> None:
         (a, c), (b, d) = self.xy([x0, x1], [y0, y1])
@@ -241,7 +287,7 @@ class Pitch:
             self.fig.add_annotation(x=c, y=d, text=label, showarrow=False, font=dict(size=13, color=MUTED),
                                     yshift=10)
 
-    def finish(self, title: str, sub: str = "", width_px: int = 760, legend: bool = False,
+    def finish(self, title: str, sub: str = "", width_px: int = 620, legend: bool = False,
                height: int | None = None) -> go.Figure:
         self.attack_hint()
         base_layout(self.fig, title, sub, height or self.height_for(width_px) + (40 if legend else 0), legend)

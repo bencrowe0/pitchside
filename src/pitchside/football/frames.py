@@ -144,6 +144,11 @@ def network(db, mid: int, team_id: int) -> tuple[pd.DataFrame, pd.DataFrame, dic
     return check(nodes, "nodes"), check(links, "links"), meta
 
 
+def leaders(db, mid: int, n: int = 12) -> pd.DataFrame:
+    d = R.threat_leaders(db, mid, n).drop(columns=["short_name"])
+    return _names(d, lineup(db, mid))
+
+
 def shape(db, mid: int, team_id: int) -> pd.DataFrame:
     s = R.average_shape(db, mid, team_id).rename(columns={"short_name": "player", "role_acronym": "role"})
     return check(s, "shape")

@@ -26,7 +26,7 @@ bar (open report / compare) and pushes a back-stack entry, so "Back" returns to 
 
 ## Handover
 
-- **Now:** task #1, verifying assumptions
+- **Now:** task #1, measuring A3, A4, A7 in the data
 - **Last done:** plan written
 - **Next:** Task 1: measure A1-A7
 - **Uncommitted:** this plan
@@ -39,8 +39,8 @@ bar (open report / compare) and pushes a back-stack entry, so "Back" returns to 
 
 | # | Task | Timebox | Status | Commit |
 |---|------|---------|--------|--------|
-| 1 | Verify assumptions A1-A7; research shot maps, flow-chart goal markers, report plot sets | 45 min | todo | |
-| 2 | Frame contracts + plotly pitch kit (pitch, nodes with numbers, arrows, grids, hover) | 60 min | todo | |
+| 1 | Verify assumptions A1-A7; research shot maps, flow-chart goal markers, report plot sets | 45 min | done | 30c6965 |
+| 2 | Frame contracts + plotly pitch kit (pitch, nodes with numbers, arrows, grids, hover) | 60 min | doing | |
 | 3 | Click-through and back stack; fix the switch_page error flash | 40 min | todo | |
 | 4 | Takeaways framework (bullets per chart) | 25 min | todo | |
 | 5 | Match facts: comparison bars, loser muted | 25 min | todo | |
@@ -171,9 +171,48 @@ bar (open report / compare) and pushes a back-stack entry, so "Back" returns to 
 - 2026-11-16 · "should we have an xG graph?" · no separate xG chart: no xG in this data; the flow chart takes an `xg`
   column when a source has one · Ben can ask for both.
 - 2026-11-16 · docs/plans/ created in the pitchside repo for this plan (plan-v2 default location).
+- 2026-11-16 · page structure · a section switch (segmented control, remembered) instead of one long scroll or
+  st.tabs: only the chosen section is computed (faster) and it survives page switches (tabs reset) · reverse: tabs.
+- 2026-11-16 · team shape · formation view: per most-used formation (from starting roles), each slot as a dot with a
+  1-SD ellipse, labelled by slot (LCM not LM), hover lists players by share of minutes in the slot · the ellipse
+  shows rotation that a bare average hides (research) · reverse: plain averages.
+- 2026-11-16 · shot outcomes · from `game_interruption_after`: Goal / Off target (goal kick) / Saved or deflected
+  out (corner) / Blocked, saved or play on · the only outcome signal in the events; labels say what's actually known.
 
 ## Progress log
 
+- 2026-11-16 11:03 · #1 started
+- 2026-11-16 11:05 · #1 finished — A4/A5/A7 measured, A3 partial; A1/A2/A6 checked in tasks 2-3 where built; research logged
+- 2026-11-16 11:05 · #2 started
+- 2026-11-16 11:08 · #2 finished — frames.py contracts + builders, app/pitch.py kit; 7 tests pass
+- 2026-11-16 11:08 · #3 started
+
 ## Findings
 
+- 2026-11-16 · A7 holds: `lineups.number` filled for 719/719 rows.
+- 2026-11-16 · A4 false as stated: Auckland's "LM"/"RM" (Gallegos, Brimmer, Verstraete) average |y| 2-6 m in every
+  match: SkillCorner's LM/RM are the left/right *central* midfielders of a midfield three/two, not wide midfielders.
+  The plot was right, the label misleads. Fix: label slots by where they play (formation slots, e.g. LCM), and show
+  SkillCorner's label in hover. Lineup roles: CF 104, SUB 96, RW 65, LW 62, RCB 45, LCB 44, RB 43, GK 40, RM 40,
+  LM 40, LB 36, AM 27, RDM 17, LDM 13, CB 11, RWB 10, LWB 9, DM 7, LF 5, RF 5.
+- 2026-11-16 · A5 fails the bar: a goal-line crossing within 2 s found for 59.5% of 526 shots (bar 70%); goals with a
+  crossing land inside the mouth (±0.3 m) 80% (bar 90%). No end-location panel; parked P-reports-round-2-1. Outcome
+  classes from the restart after the shot instead: goal 61, goal kick (off target) 189, corner (saved or deflected
+  out) 53, no stoppage (blocked, saved and held, or play on) 206, other 17.
+- 2026-11-16 · A3: the most-tracked player has 2 passes with NaN x1, none with NaN x0; the crash case needs the exact
+  player (Task 19). Charts will drop NaN rows (R7) regardless.
+- 2026-11-16 · Research (web, 16 Nov): shot maps: half pitch, vertical, size = xG when present, outcome by fill/shape
+  (goal filled in accent, saved filled, off target hollow, blocked ×), stats row beside (shots, goals, on target,
+  xG, xG/shot, distance) ([mplsoccer scatter](https://mplsoccer.readthedocs.io/en/latest/gallery/pitch_plots/plot_scatter.html),
+  [Soccermetrics xG plots](https://soccermetrics.net/?p=3738)). Race charts: goal marker on the step with scorer and
+  minute in team colour ([ggfootball xg_chart](https://aymennasri.r-universe.dev/ggfootball/doc/manual.html),
+  [BTVC race charts](https://btvc.beehiiv.com/p/explainer-btvc-xg-race-charts-pass-networks)). Shapes: averages
+  mislead when players rotate; Stats Perform clusters shapes per phase, and a Ligue 1 paper draws each role as a
+  1-SD ellipse ([The Analyst](https://theanalyst.com/articles/shape-analysis-automatically-detecting-formations/),
+  [arXiv 2502.03342](https://arxiv.org/pdf/2502.03342)). Scouting platforms group player stats in tabs (attacking,
+  passing, defending) with pitch maps beside the numbers ([Hudl StatsBomb](https://www.hudl.com/products/statsbomb/platform)).
+  The background research agent couldn't run: auto mode can't review Agent calls the context-mode hook rewrites.
+
 ## Parked
+
+- P-reports-round-2-1 — shot end location from ball tracking (fails the bar)

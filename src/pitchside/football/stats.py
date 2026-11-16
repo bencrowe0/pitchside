@@ -86,6 +86,43 @@ PLAYER_METRICS: list[Metric] = [
 ]
 METRIC = {m.key: m for m in PLAYER_METRICS}
 
+# Positions from SkillCorner role acronyms. SkillCorner's LM/RM are the left/right *central* midfielders (average
+# |y| 2-6 m in the Cup data, 16 Nov 2026), so they sit with central midfield, not with wingers.
+POSITION_OF = {"CB": "Centre-back", "LCB": "Centre-back", "RCB": "Centre-back",
+               "LB": "Full-back", "RB": "Full-back", "LWB": "Wing-back", "RWB": "Wing-back",
+               "DM": "Defensive midfield", "LDM": "Defensive midfield", "RDM": "Defensive midfield",
+               "LM": "Central midfield", "RM": "Central midfield", "AM": "Attacking midfield",
+               "LW": "Winger", "RW": "Winger", "LF": "Striker", "RF": "Striker", "CF": "Striker"}
+# Comparison groups -> positions in them (None = all outfield)
+GROUPS: dict[str, list[str] | None] = {
+    "Centre-backs": ["Centre-back"],
+    "Full-backs and wing-backs": ["Full-back", "Wing-back"],
+    "Defenders": ["Centre-back", "Full-back", "Wing-back"],
+    "Defensive midfielders": ["Defensive midfield"],
+    "Central midfielders": ["Defensive midfield", "Central midfield"],
+    "All midfielders": ["Defensive midfield", "Central midfield", "Attacking midfield"],
+    "Attacking midfielders": ["Attacking midfield"],
+    "Wingers": ["Winger"],
+    "Wide players": ["Winger", "Full-back", "Wing-back"],
+    "Strikers": ["Striker"],
+    "Attackers": ["Attacking midfield", "Winger", "Striker"],
+    "All outfield players": None,
+}
+# Position -> the groups it may be compared with, own group first
+COMPATIBLE: dict[str, list[str]] = {
+    "Centre-back": ["Centre-backs", "Defenders", "Defensive midfielders", "All outfield players"],
+    "Full-back": ["Full-backs and wing-backs", "Defenders", "Wide players", "All outfield players"],
+    "Wing-back": ["Full-backs and wing-backs", "Wide players", "Wingers", "Defenders", "All outfield players"],
+    "Defensive midfield": ["Defensive midfielders", "Central midfielders", "All midfielders", "Centre-backs",
+                           "All outfield players"],
+    "Central midfield": ["Central midfielders", "All midfielders", "Attacking midfielders", "All outfield players"],
+    "Attacking midfield": ["Attacking midfielders", "All midfielders", "Attackers", "Wingers",
+                           "All outfield players"],
+    "Winger": ["Wingers", "Attackers", "Attacking midfielders", "All midfielders", "Wide players",
+               "All outfield players"],
+    "Striker": ["Strikers", "Attackers", "Wingers", "All outfield players"],
+}
+
 # Role scores: a weighted mean of percentiles. Weights are Claude's first draft (13 Nov 2026), not fitted or agreed:
 # edit them here. Each role applies to one SkillCorner role group.
 ROLES: dict[str, dict[str, dict[str, float]]] = {
@@ -305,8 +342,11 @@ def players(db, min_minutes: float = 0) -> pd.DataFrame:
             continue
         main = g.groupby("role_group").minutes.sum().idxmax()
         team = g.groupby("team_id").minutes.sum().idxmax()
+        main_role = g.groupby("role_acronym").minutes.sum().idxmax()
         row = {"player_id": int(pid), "name": g.name.iloc[0], "short_name": g.short_name.iloc[0],
-               "team_id": int(team), "role_group": main,
+               "team_id": int(team), "role_group": main, "main_role": main_role,
+               "position": POSITION_OF.get(main_role, "Other"),
+               "number": int(g.number.mode().iloc[0]) if g.number.notna().any() else None,
                "roles": ", ".join(g.groupby("role_acronym").minutes.sum().sort_values(ascending=False).index),
                "matches": len(g), "minutes": mins, "seen_share": np.average(g.seen_share.fillna(0), weights=g.minutes),
                "goals": int(g.goals.sum())}
@@ -369,6 +409,19 @@ def percentiles(table: pd.DataFrame, group: pd.DataFrame, metrics=None, min_minu
 def comparison_group(table: pd.DataFrame, role_group: str | None, min_minutes: float) -> pd.DataFrame:
     g = table[table.minutes >= min_minutes]
     return g[g.role_group == role_group] if role_group else g
+
+
+def group_options(main_role: str) -> list[str]:
+    """The comparison groups that make sense for a player whose main role is `main_role` (first = his own)."""
+    return COMPATIBLE.get(POSITION_OF.get(main_role, "Other"), ["All outfield players"])
+
+
+def members(table: pd.DataFrame, group: str, min_minutes: float) -> pd.DataFrame:
+    """Players in comparison group `group` (by their main position over all their matches) with enough minutes."""
+    pos = GROUPS.get(group)
+    g = table[table.minutes >= min_minutes]
+    g = g[g.position.ne("Other")]
+    return g if pos is None else g[g.position.isin(pos)]
 
 
 def group_summary(prow: pd.Series, metrics=None) -> pd.DataFrame:

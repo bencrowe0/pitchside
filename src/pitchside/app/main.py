@@ -3,7 +3,8 @@ from pathlib import Path
 
 import streamlit as st
 
-from pitchside.app import nav, sidebar
+from pitchside.app import nav as clicks
+from pitchside.app import sidebar
 from pitchside.app.widgets import keep_state
 
 # Sidebar starts 380 px wide and stays resizable by dragging its edge (a CSS width rule used to lock it).
@@ -21,6 +22,6 @@ nav = st.navigation([
     st.Page(str(PAGES / "roadmap.py"), title="Roadmap", icon=":material/map:"),
 ])
 keep_state()
-nav.run_pending()  # a click-through or Back asked for another page: switch before drawing anything
+clicks.run_pending()  # a click-through or Back asked for another page: switch before drawing anything
 sidebar.render()
 nav.run()

@@ -1,37 +1,35 @@
-"""Match report page: one match, three views.
-- Team panels: the summary in large type, then each panel as its own image, the two teams side by side.
-- Player focus: one player in this match (numbers against his own average and his role group, and his maps).
-- One figure: everything in one image, to download and share.
-Numbers: `football/report.py`; drawing: `football/report_fig.py`; per-player tables: `football/stats.py`."""
+"""Match report page: one match, in sections (only the chosen one is computed).
+- Overview: score and match facts with comparison bars, game control, xThreat flow, threat leaders.
+- In possession / Out of possession / Shots: the two teams side by side, each chart with 2-4 takeaways.
+- Player focus: one player in this match (his numbers with ranks, his actions highlighted on the match charts).
+- One figure: the whole report as one image, to download and share.
+Charts are interactive: hover for detail, click a player for his report or to compare. Data: `football/frames.py`;
+charts: `app/match_charts.py`; takeaways: `football/takeaways.py`."""
 from __future__ import annotations
-
-import html
 
 import numpy as np
 import pandas as pd
 import streamlit as st
 
-from pitchside.app import sidebar, state, stats_cache
+from pitchside.app import match_charts as MC
+from pitchside.app import nav, sidebar, state, stats_cache
+from pitchside.app import report_ui as UI
+from pitchside.app.pitch import AWAY, HOME, Pitch
 from pitchside.app.widgets import init
+from pitchside.football import frames as FR
 from pitchside.football import report as R
 from pitchside.football import stats as S
+from pitchside.football import takeaways as TK
 
 name, side_filters = sidebar.current()
 db = state.db(name)
-
+nav.here("views/report.py", "Match report")
+nav.back_button()
 st.title("Match report")
 if not R.supported(db):
     st.info("This source has no SkillCorner-style dynamic events (possessions, passing options, runs, engagements), "
             "so there's no match report for it.")
     st.stop()
-
-
-def fig(rel: str, build) -> bytes:
-    return state.figure(name, f"match/v{R.VERSION}/{rel}.png", build)
-
-
-def show(rel: str, build) -> None:
-    st.image(fig(rel, build), width="stretch")
 
 
 @st.cache_data(max_entries=64, show_spinner=False)
@@ -44,136 +42,250 @@ matches = state.query(name, "SELECT match_id, label FROM matches ORDER BY date")
 label = dict(zip(matches.match_id.astype(int), matches.label))
 chosen = next((f.value for f in side_filters if f.column == "match_id"), None)
 default = int(chosen[0]) if chosen else int(matches.match_id.iloc[0])
-c1, c2 = st.columns([3, 2])
+c1, c2 = st.columns([2, 3])
 mid = int(c1.selectbox("Match", list(label), format_func=label.get, key=init(f"rp_match_{name}", default,
                                                                                list(label))))
-views = ["Team panels", "Player focus", "One figure"]
-view = c2.segmented_control("View", views, key=init(f"rp_view_{name}", views[0], views)) or views[0]
-st.caption("The whole match: the sidebar's team, half and phase filters aren't applied here (the match filter only "
-           "sets the default match). Every team attacks left to right.")
+SECTIONS = ["Overview", "In possession", "Out of possession", "Shots", "Player focus", "One figure"]
+with c2:
+    st.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
+    sec = UI.section("Section", SECTIONS, f"rp_view_{name}")
 
 summary, check = _summary(state.config_arg(), name, state.source(name).cache.fp, mid, R.VERSION)
 m = R.info(db, mid)
+col = {m.home_id: HOME, m.away_id: AWAY}
 if not check["match"]:
     f = check["found"]
     st.warning(f"Goals found in the events: {m.home} {f[m.home_id]}-{f[m.away_id]} {m.away}; official score "
-               f"{m.home_score}-{m.away_score}. The events stop before a goal, so the shot maps and timeline miss it.")
-from pitchside.football import report_fig as F  # noqa: E402  (matplotlib only when the page is used)
+               f"{m.home_score}-{m.away_score}. The events stop before a goal, so charts miss it.")
+lu = FR.lineup(db, mid)
+plabels = {("player", int(r.player_id)): f"{r.label} ({m.name(int(r.team_id))})" for r in lu.itertuples()}
+CMP = f"pl_compare_{name}"
 
 
-def summary_html(s: pd.DataFrame) -> str:
-    def fmt(v):
-        if isinstance(v, str):
-            return v
-        if v is None or (isinstance(v, float) and np.isnan(v)):
-            return "-"
-        return str(int(v)) if float(v).is_integer() else f"{v:.2f}" if abs(v) < 10 else f"{v:.1f}"
-    rows = "".join(
-        f"<tr title='{html.escape(r.definition)}'><td class='h'>{fmt(r.home)}</td><td class='m'>{html.escape(r.measure)}"
-        f"</td><td class='a'>{fmt(r.away)}</td></tr>" for r in s.itertuples())
-    return f"""<style>
-      .ps-sum {{ width: 100%; border-collapse: collapse; font-size: 1.15rem; }}
-      .ps-sum td {{ padding: 6px 10px; border-bottom: 1px solid #2f3749; }}
-      .ps-sum td.h {{ text-align: right; font-weight: 700; color: {F.HOME}; width: 30%; }}
-      .ps-sum td.a {{ text-align: left; font-weight: 700; color: {F.AWAY}; width: 30%; }}
-      .ps-sum td.m {{ text-align: center; color: #b9c0d0; text-transform: uppercase; letter-spacing: .04em;
-                     font-size: .95rem; }}
-      .ps-score {{ display: flex; justify-content: center; gap: 1rem; font-size: 1.6rem; font-weight: 700;
-                   white-space: nowrap; flex-wrap: wrap;
-                   margin: .4rem 0 .8rem; }}
-    </style>
-    <div class='ps-score'><span style='color:{F.HOME}'>{html.escape(m.home.upper())}</span>
-      <span>{m.home_score}-{m.away_score}</span><span style='color:{F.AWAY}'>{html.escape(m.away.upper())}</span></div>
-    <table class='ps-sum'>{rows}</table>"""
+def chart(fig, key: str) -> None:
+    UI.chart(fig, f"ch_{key}_{mid}", name, compare_key=CMP, labels=plabels)
+
+
+def two_teams(build, take, key: str) -> None:
+    """The same chart for both teams side by side, takeaways under each."""
+    for c, tid in zip(st.columns(2), (m.home_id, m.away_id)):
+        with c:
+            chart(build(tid), f"{key}_{tid}")
+            UI.bullets(take(tid))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-if view == "Team panels":
-    left, right = st.columns([5, 6])
+if sec == "Overview":
+    left, right = st.columns([4, 6])
     with left:
-        st.html(summary_html(summary))
-        st.caption("Hover a row for its definition; all definitions are in the table at the bottom. Click any "
-                   "picture to open it full screen.")
+        st.html(UI.facts_html(summary, m.home, m.away, f"{m.home_score}-{m.away_score}", HOME, AWAY))
+        st.caption("The side that did better on a measure is bright, the other muted (lower is better for PPDA). "
+                   "Hover a row for its definition.")
+    t, g = R.timeline(db, mid), FR.goals(db, mid)
     with right:
-        show(f"{mid}/timeline", lambda: F.panel_png("timeline", db, mid))
-        show(f"{mid}/flow", lambda: F.panel_png("flow", db, mid))
-        show(f"{mid}/leaders", lambda: F.panel_png("leaders", db, mid))
-    sections = [("network", "Pass networks"), ("shape_in", "Average shape in possession"),
-                ("shape_out", "Average shape out of possession"), ("final_third", "Into the final third and box"),
-                ("xthreat", "Where xThreat came from"), ("defending", "On-ball engagements"), ("shots", "Shots")]
-    for kind, title in sections:
-        st.markdown(f"### {title}")
-        for col, tid in zip(st.columns(2), (m.home_id, m.away_id)):
-            with col:
-                show(f"{mid}/{kind}_{tid}", lambda k=kind, t=tid: F.panel_png(k, db, mid, t))
-    with st.expander("Numbers and definitions", expanded=False):
+        chart(MC.game_control(t, g, m.home_id, m.away_id, m.home, m.away, col), "control")
+        UI.bullets(TK.control(t, m.home_id, m.away_id, m.home, m.away))
+        chart(MC.xthreat_flow(t, g, m.home_id, m.away_id, m.home, m.away, col, FR.shots(db, mid)), "flow")
+        UI.bullets(TK.flow(t, m.home_id, m.away_id, m.home, m.away, g))
+    lead = FR.leaders(db, mid, 12)
+    c1, c2 = st.columns([5, 5])
+    with c1:
+        chart(MC.threat_leaders(lead, col), "leaders")
+    with c2:
+        st.markdown("#### Who created")
+        p = FR.passes(db, mid)
+        UI.bullets([f"{m.name(t)}: {(TK.xthreat(p[p.team_id == t], None, m.length, m.width) or ['no xThreat'])[0]}"
+                    for t in (m.home_id, m.away_id)])
+    with st.expander("All numbers and definitions"):
         table = summary.rename(columns={"measure": "Measure", "home": m.home, "away": m.away,
                                         "definition": "Definition"})
         for c in (m.home, m.away):
-            table[c] = table[c].map(lambda v: v if isinstance(v, str) else f"{v:.2f}" if isinstance(v, float)
-                                    else str(v))
+            table[c] = table[c].map(UI._fmt)
         st.dataframe(table, hide_index=True, width="stretch",
                      column_config={"Definition": st.column_config.TextColumn(width="large")})
 
+elif sec == "In possession":
+    st.markdown("#### Pass networks")
+    two_teams(lambda tid: MC.network(*FR.network(db, mid, tid), col[tid], m.name(tid), m.length, m.width),
+              lambda tid: TK.network(*FR.network(db, mid, tid)[:2], m.width), "network")
+    st.markdown("#### Average shape in possession")
+
+    def span(tid):
+        a = R.average_shape(db, mid, tid).attrs
+        return f"{a.get('from_min', 0):.0f}'-{a.get('to_min', 0):.0f}' same XI"
+    two_teams(lambda tid: MC.shape(FR.shape(db, mid, tid), "in", col[tid], m.name(tid), m.length, m.width,
+                                   span=span(tid)),
+              lambda tid: TK.shape(FR.shape(db, mid, tid), "in", m.width), "shape_in")
+    st.markdown("#### Into the final third and box")
+    P, C = FR.passes(db, mid), FR.carries(db, mid)
+    two_teams(lambda tid: MC.entries(P[P.team_id == tid], C[C.team_id == tid], col[tid], m.name(tid), m.length,
+                                     m.width),
+              lambda tid: TK.entries(P[P.team_id == tid], C[C.team_id == tid], m.width), "entries")
+    st.markdown("#### Where xThreat came from")
+    two_teams(lambda tid: MC.xthreat_zones(P[P.team_id == tid], col[tid], m.name(tid), m.length, m.width),
+              lambda tid: TK.xthreat(P[P.team_id == tid], None, m.length, m.width), "xthreat")
+
+elif sec == "Out of possession":
+    st.markdown("#### Average shape out of possession")
+    two_teams(lambda tid: MC.shape(FR.shape(db, mid, tid), "out", col[tid], m.name(tid), m.length, m.width,
+                                   span="same XI spell as the pass network"),
+              lambda tid: TK.shape(FR.shape(db, mid, tid), "out", m.width), "shape_out")
+    st.markdown("#### On-ball engagements")
+    E = FR.engagements(db, mid)
+    two_teams(lambda tid: MC.engagements(E[E.team_id == tid], col[tid], m.name(tid), m.length, m.width,
+                                         R.HIGH_REGAIN_M),
+              lambda tid: TK.engagements(E[E.team_id == tid], m.length), "engagements")
+
+elif sec == "Shots":
+    s = FR.shots(db, mid)
+    cols = st.columns(2)
+    for c, tid in zip(cols, (m.home_id, m.away_id)):
+        with c:
+            chart(MC.shots(s[s.team_id == tid], col[tid], m.name(tid), m.length, m.width), f"shots_{tid}")
+            UI.bullets(TK.shots(s[s.team_id == tid], length=m.length))
+    st.caption("No xG or shot end location in this data. Outcome comes from the restart after the shot: a goal kick "
+               "means off target, a corner saved or deflected out; with no stoppage the shot was blocked, saved and "
+               "held, or play went on. The chart sizes shots by xG when a source has it.")
+
 # ---------------------------------------------------------------------------------------------------------------------
-elif view == "Player focus":
+elif sec == "Player focus":
     T = stats_cache.tables(name)
     pm = T["player_match"]
-    here = pm[pm.match_id == mid].sort_values(["team_id", "minutes"], ascending=[True, False])
-    here = here[here.minutes > 0]
+    here = pm[(pm.match_id == mid) & (pm.minutes > 0)].sort_values(["team_id", "minutes"], ascending=[True, False])
+    here = here[here.role_acronym.ne("GK")]
     opts = list(here.player_id.astype(int))
-    lab = {int(r.player_id): f"{r.short_name} ({m.name(int(r.team_id))}, {r.role_acronym}, {r.minutes:.0f} min)"
-           for r in here.itertuples()}
-    pid = int(st.selectbox("Player", opts, format_func=lab.get, key=init(f"rp_player_{name}_{mid}", opts[0], opts)))
+    lab = {int(r.player_id): f"{FR.label(r.number, r.short_name)} ({m.name(int(r.team_id))}, {r.role_acronym}, "
+                             f"{r.minutes:.0f} min)" for r in here.itertuples()}
+    c1, c2, c3 = st.columns([3, 2.2, 1])
+    pid = int(c1.selectbox("Player", opts, format_func=lab.get,
+                           key=init(f"rp_player_{name}_{mid}", opts[0], opts)))
     r = here[here.player_id == pid].iloc[0]
-    colour = F.HOME if int(r.team_id) == m.home_id else F.AWAY
-    st.markdown(f"## {r['name']}")
-    st.caption(f"{m.name(int(r.team_id))} | {r.role} ({r.role_group}) | {r.minutes:.0f} min in this match | "
-               f"{100 * r.seen_share:.0f}% of his tracking seen by the camera")
-
-    # numbers: this match per 90 vs his own average and his role group's median (180+ min)
     P = T["players"]
-    me = P[P.player_id == pid]
-    group = S.comparison_group(P, r.role_group, 180)
+    groups = S.group_options(r.role_acronym)
+    gkey = f"rp_group_{name}"
+    grp = c2.selectbox("Compare with", groups, key=init(gkey, groups[0], groups),
+                       help="Groups that suit his position in this match. Each player counts in the group of the "
+                            "position he played most minutes in, over all his matches.")
+    min_m = c3.number_input("Min. minutes", 0, 900, step=45, key=init(f"rp_min_{name}", 180))
+    group = S.members(P, grp, min_m)
+    colour = col[int(r.team_id)]
+    st.markdown(f"## {FR.label(r.number, r['name'])}")
+    st.caption(f"{m.name(int(r.team_id))} | {r.role} | {r.minutes:.0f} min in this match | "
+               f"{100 * r.seen_share:.0f}% of his tracking seen | median of {len(group)} {grp.lower()} with "
+               f"{min_m:.0f}+ min, per 90 over all their matches in the data")
+    st.button("Open his player report", icon=":material/person:", on_click=nav.go,
+              args=("player", {f"pl_player_{name}": pid}))
+
+    # numbers: this match, ranks in the match and his team, his average, the group median; cells coloured
+    played = pm[(pm.match_id == mid) & (pm.minutes > 0) & pm.role_acronym.ne("GK")]
+    mates = played[played.team_id == r.team_id]
+    me_all = P[P.player_id == pid]
+
+    def value(row, mt):
+        if mt.kind == "share":
+            return 100 * row[mt.num] / row[mt.den] if row[mt.den] else np.nan
+        if mt.kind == "max":
+            return row[mt.num]
+        return row[mt.num]
+
+    def rank(pool, mt):
+        vals = pool.apply(lambda q: value(q, mt), axis=1).astype(float)
+        mine = value(r, mt)
+        if np.isnan(mine):
+            return np.nan, len(pool)
+        better = (vals > mine).sum() if mt.better > 0 else (vals < mine).sum()
+        return int(better) + 1, int(vals.notna().sum())
     rows = []
     for mt in S.PLAYER_METRICS:
-        if mt.kind == "share":
-            val = 100 * r[mt.num] / r[mt.den] if r[mt.den] else np.nan
-        elif mt.kind == "max":
-            val = r[mt.num]
-        else:
-            val = r[mt.num] * 90 / max(r.minutes, 1)
+        v = value(r, mt)
+        per90 = v if mt.kind in ("share", "max") else v * 90 / max(r.minutes, 1)
+        rk_m, n_m = rank(played, mt)
+        rk_t, n_t = rank(mates, mt)
+        med = float(group[mt.key].median()) if len(group) else np.nan
+        pct = S._pct(group[mt.key].dropna().to_numpy(), per90, mt.better) if len(group) else np.nan
         rows.append({"Group": mt.group, "Metric": mt.label,
-                     "This match (total)": "" if mt.kind in ("share", "max") else f"{r[mt.num]:.2f}".rstrip("0")
-                     .rstrip("."),
-                     "This match (per 90)": val,
-                     "His average (per 90)": float(me[mt.key].iloc[0]) if len(me) else np.nan,
-                     f"{r.role_group} median": float(group[mt.key].median()) if len(group) else np.nan})
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=36 * (len(rows) + 1) + 3,
-                 column_config={c: st.column_config.NumberColumn(format="%.2f") for c in
-                                ("This match (per 90)", "His average (per 90)", f"{r.role_group} median")})
-    st.caption(f"Per-90 values from one match swing a lot, more so for short appearances ({r.minutes:.0f} min here). "
-               f"Group median: {len(group)} {r.role_group.lower()} players with 180+ minutes. Shares are %; top speed "
-               "km/h.")
-    if st.button("Open his player report", icon=":material/person:"):
-        st.session_state[f"pl_player_{name}"] = pid
-        st.switch_page("views/player.py")
+                     "Match": v if mt.kind not in ("share", "max") else np.nan,
+                     "Per 90": per90, "Rank, match": f"{rk_m}/{n_m}" if pd.notna(rk_m) else "",
+                     "Rank, team": f"{rk_t}/{n_t}" if pd.notna(rk_t) else "",
+                     "His average": float(me_all[mt.key].iloc[0]) if len(me_all) else np.nan,
+                     "Group median": med, "_pct": pct, "_rm": (rk_m / n_m) if pd.notna(rk_m) else np.nan,
+                     "_rt": (rk_t / n_t) if pd.notna(rk_t) else np.nan})
+    tab = pd.DataFrame(rows)
+    tab["Match"] = pd.to_numeric(tab["Match"], errors="coerce")
 
-    state_opt = {"heat_all": "All frames", "heat_in": "Team in possession", "heat_out": "Team out of possession"}
-    heat = st.segmented_control("Heatmap", list(state_opt), format_func=state_opt.get,
-                                key=init(f"rp_heat_{name}", "heat_all", list(state_opt))) or "heat_all"
-    pname = r.short_name
+    def shade(p):  # percentile (0-100, high good) -> red..grey..green
+        if pd.isna(p):
+            return ""
+        a = abs(p - 50) / 50
+        c = (60, 207, 110) if p >= 50 else (238, 51, 119)
+        return f"background-color: rgba({c[0]},{c[1]},{c[2]},{0.08 + 0.5 * a:.2f})"
+
+    def shade_rank(f):
+        return "" if pd.isna(f) else shade(100 * (1 - f))
+    show = tab.drop(columns=["_pct", "_rm", "_rt"])
+    sty = show.style.format({"Match": "{:.2f}", "Per 90": "{:.2f}", "His average": "{:.2f}",
+                             "Group median": "{:.2f}"}, na_rep="")
+    sty = sty.apply(lambda _: [shade(p) for p in tab._pct], subset=["Per 90"], axis=0)
+    sty = sty.apply(lambda _: [shade_rank(f) for f in tab._rm], subset=["Rank, match"], axis=0)
+    sty = sty.apply(lambda _: [shade_rank(f) for f in tab._rt], subset=["Rank, team"], axis=0)
+    st.dataframe(sty, hide_index=True, width="stretch", height=35 * (len(show) + 1) + 3)
+    st.caption("Match: his total in this match. Per 90 is coloured by where it would sit in the comparison group "
+               "(green above the median, red below; one match swings a lot). Ranks: among every outfield player in "
+               "this match, and in his team, by match total (shares and top speed by value). Shares are %, top "
+               "speed km/h.")
+
+    # his actions on the match charts
+    tid = int(r.team_id)
+    tab_a, tab_b = st.columns(2)
+    with tab_a:
+        pos = R.player_positions(db, pid, (mid,))
+        hs = st.segmented_control("Heatmap", ["All", "In possession", "Out of possession"],
+                                  key=init(f"rp_heat_{name}", "All")) or "All"
+        q = pos if hs == "All" else pos[pos.in_possession.fillna(False)] if hs == "In possession" else \
+            pos[~pos.in_possession.fillna(True) & ~pos.no_possession]
+        hp = Pitch(m.length, m.width)
+        hp.density(q.x, q.y, colour)
+        if len(q):
+            hp.points([q.x.mean()], [q.y.mean()], "#141821", size=16, line_colour="#e7eaf1", line_width=2,
+                      hover=["average position"], legend=False)
+        chart(hp.finish(f"{r.short_name}: heatmap, {hs.lower()}",
+                        f"{len(q) * 5 / m.fps / 60:.0f} min of tracking | ring: average position"), f"heat_{pid}")
+    with tab_b:
+        chart(MC.threat_leaders(FR.leaders(db, mid, 14), col, highlight=pid), f"lead_{pid}")
     c1, c2 = st.columns(2)
     with c1:
-        show(f"{mid}/player_{pid}_{heat}", lambda: F.player_png(heat, db, pid, (mid,), colour, pname))
-        show(f"{mid}/player_{pid}_runs", lambda: F.player_png("runs", db, pid, (mid,), colour, pname))
+        chart(MC.network(*FR.network(db, mid, tid), colour, m.name(tid), m.length, m.width, highlight=pid),
+              f"net_{pid}")
     with c2:
-        show(f"{mid}/player_{pid}_progression", lambda: F.player_png("progression", db, pid, (mid,), colour, pname))
-        show(f"{mid}/player_{pid}_defending", lambda: F.player_png("defending", db, pid, (mid,), colour, pname))
+        sh = FR.shape(db, mid, tid)
+        state_pick = st.segmented_control("Shape", ["In possession", "Out of possession"],
+                                          key=init(f"rp_pshape_{name}", "In possession")) or "In possession"
+        chart(MC.shape(sh, "in" if state_pick.startswith("In") else "out", colour, m.name(tid), m.length, m.width,
+                       highlight=pid, span="same XI spell"), f"shape_{pid}")
+        UI.bullets(TK.positioning(sh, pid) or ["Not on the pitch during the same-XI spell the shape uses."])
+    P_, C_, E_ = FR.passes(db, mid), FR.carries(db, mid), FR.engagements(db, mid)
+    c1, c2 = st.columns(2)
+    with c1:
+        chart(MC.entries(P_[P_.team_id == tid], C_[C_.team_id == tid], colour, m.name(tid), m.length, m.width,
+                         highlight=pid), f"ent_{pid}")
+    with c2:
+        chart(MC.engagements(E_[E_.team_id == tid], colour, r.short_name, m.length, m.width, R.HIGH_REGAIN_M,
+                             highlight=pid), f"eng_{pid}")
+    c1, c2 = st.columns(2)
+    with c1:
+        s = FR.shots(db, mid)
+        mine = s[(s.team_id == tid) & (s.player_id == pid)]
+        if mine.empty:
+            st.markdown(f"#### Shots
+No shots by {r.short_name} in this match.")
+        else:
+            chart(MC.shots(s[s.team_id == tid], colour, r.short_name, m.length, m.width, highlight=pid),
+                  f"shot_{pid}")
 
 # ---------------------------------------------------------------------------------------------------------------------
 else:
-    png = fig(f"{mid}/full", lambda: F.png(db, mid))
+    from pitchside.football import report_fig as F  # noqa: E402  (matplotlib only for the shareable figure)
+    png = state.figure(name, f"match/v{R.VERSION}/{mid}/full.png", lambda: F.png(db, mid))
     st.download_button("Download PNG", png, file_name=f"match_report_{mid}.png", mime="image/png",
                        key=f"dl_rp_{mid}")
     st.image(png, width="stretch")

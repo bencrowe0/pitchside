@@ -1,0 +1,370 @@
+"""Interactive match charts (plotly), drawn from frames that meet `football/frames.py` contracts. No data queries.
+
+Each function returns a plotly figure; hover text names players as "#9 Name"; player-bearing traces carry
+("player", id) customdata for click-through. `highlight` (a player id) fades everyone else, for the player focus.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+
+from pitchside.app.pitch import (AWAY, BG, CARRY, GREY, HOME, MUTED, PANEL, TEXT, Pitch, base_layout, faded,
+                                 hover_lines)
+from pitchside.football.frames import OUTCOMES, label
+
+INCOMPLETE = "#EE3377"   # Paul Tol magenta: incomplete passes, visible on navy without competing with team colours
+BOX_DEPTH, BOX_HALF = 16.5, 20.16
+
+
+def _lab(df: pd.DataFrame, num="number", name="player") -> list[str]:
+    return [label(n, p) for n, p in zip(df[num], df[name])]
+
+
+def _fade(pids: pd.Series, highlight: int | None, on: float = 1.0, off: float = 0.25) -> list[float]:
+    return [on if highlight is None or int(p) == highlight else off for p in pids]
+
+
+# -- pass network ---------------------------------------------------------------------------------------------------
+def network(nodes: pd.DataFrame, links: pd.DataFrame, meta: dict, colour: str, team: str, length: float,
+            width: float, min_passes: int = 3, highlight: int | None = None) -> go.Figure:
+    p = Pitch(length, width)
+    pos = nodes.set_index("player_id")
+    nm = dict(zip(nodes.player_id.astype(int), _lab(nodes)))
+    lk = links[(links.n >= min_passes) & links.a.isin(pos.index) & links.b.isin(pos.index)]
+    if len(lk):
+        top = lk.n.max()
+        w = 1.5 + 9 * lk.n / top
+        op = [0.25 + 0.6 * n / top if highlight is None or highlight in (int(a), int(b)) else 0.08
+              for n, a, b in zip(lk.n, lk.a, lk.b)]
+        hover = [f"<b>{nm[int(a)]} ↔ {nm[int(b)]}</b><br>{int(n)} completed passes<br>"
+                 f"{nm[int(a)].split(' ', 1)[-1]} → {nm[int(b)].split(' ', 1)[-1]}: {int(ab)}<br>"
+                 f"{nm[int(b)].split(' ', 1)[-1]} → {nm[int(a)].split(' ', 1)[-1]}: {int(ba)}"
+                 for a, b, n, ab, ba in zip(lk.a, lk.b, lk.n, lk.n_ab, lk.n_ba)]
+        p.links(pos.loc[lk.a, "x"].values, pos.loc[lk.a, "y"].values, pos.loc[lk.b, "x"].values,
+                pos.loc[lk.b, "y"].values, w.values, colour, hover, op)
+    size = 22 + 22 * nodes.touches / max(nodes.touches.max(), 1)
+    hover = [f"<b>{nm[int(r.player_id)]}</b> ({r.role})<br>{int(r.touches)} touches<br>"
+             f"{int(r.made)} passes made, {int(r.received)} received<br>"
+             f"average spot {r.x:+.0f} m from halfway | {100 * r.seen_share:.0f}% seen<br><i>click: open or compare</i>"
+             for r in nodes.itertuples()]
+    p.players(nodes, colour, size=size.values, hover=hover, opacity=_fade(nodes.player_id, highlight))
+    sub = (f"{meta['from_min']:.0f}'-{meta['to_min']:.0f}' (longest spell with the same XI) | {meta['passes']} "
+           f"passes | lines: {min_passes}+ between two players | size: touches")
+    return p.finish(f"{team}: pass network", sub)
+
+
+# -- average shape --------------------------------------------------------------------------------------------------
+def shape(s: pd.DataFrame, state: str, colour: str, team: str, length: float, width: float,
+          highlight: int | None = None, span: str = "") -> go.Figure:
+    p = Pitch(length, width)
+    a = s[s.state == state]
+    o = s[s.state != state]
+    out_f = a[a.role.ne("GK")]
+    p.hull(out_f.x, out_f.y, colour, 0.10)
+    p.ellipses(a.x, a.y, a.sd_x, a.sd_y, colour, 0.06)
+    if len(o):
+        j = a.set_index("player_id")[["x", "y"]].join(o.set_index("player_id")[["x", "y"]], rsuffix="_o",
+                                                       how="inner")
+        for r in j.itertuples():
+            p.fig.add_trace(go.Scatter(x=[r.x_o, r.x], y=[r.y_o, r.y], mode="lines", hoverinfo="skip",
+                                       line=dict(color=faded(GREY, 0.6), width=1), showlegend=False))
+        oo = o.copy()
+        p.points(oo.x, oo.y, GREY, size=16, fill=False, legend=False, opacity=0.8,
+                 hover=[f"{label(n, q)}: {'out of' if state == 'in' else 'in'} possession spot" for n, q in
+                        zip(oo.number, oo.player)])
+    team_x, team_y = out_f.x.mean(), out_f.y.mean()
+    other = o.set_index("player_id")
+    hover = []
+    for r in a.itertuples():
+        bits = [f"<b>{label(r.number, r.player)}</b> ({r.role})",
+                f"average spot {r.x:+.0f} m from halfway, {abs(r.y):.0f} m {'left' if r.y > 0 else 'right'} of centre",
+                f"{r.x - team_x:+.0f} m vs the team's centre"]
+        if pd.notna(getattr(r, "sd_x", np.nan)):
+            bits.append(f"spread ±{r.sd_x:.0f} m long, ±{r.sd_y:.0f} m wide (ellipse)")
+        if r.player_id in other.index:
+            ox, oy = other.loc[r.player_id, ["x", "y"]]
+            bits.append(f"moves {np.hypot(r.x - ox, r.y - oy):.0f} m between phases")
+        bits.append("<i>click: open or compare</i>")
+        hover.append("<br>".join(bits))
+    p.players(a, colour, size=30, hover=hover, opacity=_fade(a.player_id, highlight))
+    lab = "in possession" if state == "in" else "out of possession"
+    return p.finish(f"{team}: average shape {lab}",
+                    f"{span} | dotted ellipse: his usual area (±½ SD) | grey rings: "
+                    f"{'out of' if state == 'in' else 'in'} possession")
+
+
+# -- entries into the final third / box -----------------------------------------------------------------------------
+def entries(passes: pd.DataFrame, carries: pd.DataFrame, colour: str, team: str, length: float, width: float,
+            highlight: int | None = None) -> go.Figure:
+    p = Pitch(length, width)
+    third = length / 2 - length / 3
+    p.line(third, -width / 2, third, width / 2, label="final third")
+    ps = passes[passes.into_final_third.fillna(False) | passes.into_box.fillna(False)]
+    cs = carries[carries.into_final_third.fillna(False) | carries.into_box.fillna(False)]
+    if highlight is not None:
+        ps, cs = ps[ps.player_id == highlight], cs[cs.player_id == highlight]
+
+    def hov(df, what):
+        tgt = [f" → {label(n, t)}" if isinstance(t, str) else "" for n, t in
+               zip(df.get("target_number", [None] * len(df)), df.get("target", [None] * len(df)))]
+        return [f"<b>{lb}</b> {int(mn)}'<br>{what}{tg}" for lb, mn, tg in zip(_lab(df), df.minute, tgt)]
+    good, bad = ps[ps.complete], ps[~ps.complete]
+    p.arrows(bad.x0, bad.y0, bad.x1, bad.y1, INCOMPLETE, width=2, dash="dot", opacity=0.85,
+             hover=hov(bad, "pass, incomplete"), name=f"Pass, incomplete ({len(bad)})")
+    p.arrows(good.x0, good.y0, good.x1, good.y1, colour, width=2.6, hover=hov(good, "pass, completed"),
+             name=f"Pass, completed ({len(good)})")
+    p.arrows(cs.x0, cs.y0, cs.x1, cs.y1, TEXT, width=2.2, dash="dash", opacity=0.85, hover=hov(cs, "carry"),
+             name=f"Carry ({len(cs)})")
+    who = f"{team}" if highlight is None else (_lab(ps)[0] if len(ps) else _lab(cs)[0] if len(cs) else team)
+    return p.finish(f"{who}: into the final third and box",
+                    "Passes and carries that entered the final third or the box | click the legend to hide a kind",
+                    legend=True)
+
+
+# -- xThreat zones --------------------------------------------------------------------------------------------------
+def xthreat_zones(passes: pd.DataFrame, colour: str, team: str, length: float, width: float,
+                  highlight: int | None = None) -> go.Figure:
+    p = Pitch(length, width)
+    q = passes[passes.complete & passes.xthreat.notna()]
+    if highlight is not None:
+        q = q[q.player_id == highlight]
+    z = p.grid(q.x0, q.y0, q.xthreat, bins=(6, 4), colour=colour, label="xThreat")
+    # add the top contributor per zone to each zone's hover
+    if len(q):
+        xi = np.clip(np.digitize(q.x0, np.linspace(-length / 2, length / 2, 7)) - 1, 0, 5)
+        yi = np.clip(np.digitize(q.y0, np.linspace(-width / 2, width / 2, 5)) - 1, 0, 3)
+        q = q.assign(zone=xi * 4 + yi, lab=_lab(q))
+        best = q.groupby(["zone", "lab"]).xthreat.sum().reset_index().sort_values("xthreat").groupby("zone").tail(1)
+        tops = dict(zip(best.zone, [f"top: {lb} {v:.2f}" for lb, v in zip(best.lab, best.xthreat)]))
+        trace = p.fig.data[-1]
+        trace.hovertext = [f"{h}<br>{tops.get(i, '')}" for i, h in enumerate(trace.hovertext)]
+    return p.finish(f"{team}: where xThreat came from",
+                    f"SkillCorner xThreat of completed passes by where the pass started | total {q.xthreat.sum():.2f}")
+
+
+# -- engagements ----------------------------------------------------------------------------------------------------
+ENG = {"none": ("No change", GREY, "circle", 8, True), "disruption": ("Disrupted", None, "circle-open", 11, False),
+       "foul": ("Foul", TEXT, "x", 10, True), "regain": ("Won the ball", None, "circle", 12, True)}
+
+
+def engagements(e: pd.DataFrame, colour: str, team: str, length: float, width: float, high_m: float = 40.0,
+                highlight: int | None = None) -> go.Figure:
+    p = Pitch(length, width)
+    if highlight is not None:
+        e = e[e.player_id == highlight]
+    x_hr = length / 2 - high_m
+    p.line(x_hr, -width / 2, x_hr, width / 2, label=f"{high_m:.0f} m from goal")
+    for key, (name, c, sym, size, fill) in ENG.items():
+        q = e[e.outcome == key]
+        hover = [f"<b>{lb}</b> {int(mn)}'<br>{str(st).replace('_', ' ')}: {name.lower()}"
+                 for lb, mn, st in zip(_lab(q), q.minute, q.subtype)]
+        p.points(q.x, q.y, c or colour, size=size, symbol=sym, hover=hover, name=f"{name} ({len(q)})",
+                 line_colour=TEXT if key == "regain" else None, line_width=1 if key == "regain" else 0,
+                 opacity=0.75 if key == "none" else 1, custom=[["player", int(i)] for i in q.player_id])
+    return p.finish(f"{team}: on-ball engagements", f"{len(e)} engagements | pressure, pressing and "
+                    "counter-press, by outcome", legend=True)
+
+
+# -- shots ------------------------------------------------------------------------------------------------------------
+SHOT_STYLE = {  # outcome -> (symbol, filled, size factor)
+    "blocked_or_play_on": ("circle-open", False, 0.8),
+    "off_target": ("x-thin-open", False, 0.8),
+    "saved_out": ("circle", True, 0.9),
+    "goal": ("circle", True, 1.15),
+}
+
+
+def shots(s: pd.DataFrame, colour: str, team: str, length: float, width: float,
+          highlight: int | None = None, title: str | None = None) -> go.Figure:
+    """Half pitch, attacking upwards. Size: xG when the frame has it, else one size. Outcome by fill: goals filled
+    with a white ring and labelled, saved/deflected filled, blocked or play-on hollow, off target a cross."""
+    lo = float(np.nanmin(s.x)) - 4 if len(s) and np.isfinite(s.x).any() else 0.0
+    p = Pitch(length, width, half=True, vertical=True, x_from=min(max(lo, 0.0), length / 2 - 30))
+    has_xg = s.xg.notna().any()
+    if highlight is not None:
+        s = s[s.player_id == highlight]
+    for key, (sym, filled, k) in SHOT_STYLE.items():
+        q = s[s.outcome == key]
+        size = (8 + 34 * np.sqrt(q.xg.fillna(0.02))) if has_xg else np.full(len(q), 15 * k)
+        hover = [f"<b>{lb}</b> {int(mn)}'<br>{OUTCOMES[key]}<br>{d:.0f} m from goal"
+                 + (f"<br>xG {xg:.2f}" if has_xg and pd.notna(xg) else "")
+                 for lb, mn, d, xg in zip(_lab(q), q.minute, q.distance, q.xg)]
+        c = colour if key != "blocked_or_play_on" else faded(colour, 0.9)
+        p.points(q.x, q.y, c, size=size, symbol=sym, fill=filled or sym.startswith("x"), hover=hover,
+                 name=f"{OUTCOMES[key]} ({len(q)})", line_colour=TEXT if key == "goal" else c,
+                 line_width=2.5 if key == "goal" else (2 if not filled else 0),
+                 custom=[["player", int(i)] for i in q.player_id])
+        if key == "goal" and len(q):
+            X, Y = p.xy(q.x, q.y)
+            taken: list[tuple[float, float]] = []   # label centres already used (data units, metres)
+            for xx, yy, lb, mn in sorted(zip(X, Y, _lab(q), q.minute), key=lambda r: -r[1]):
+                ly = yy - 2.6
+                while any(abs(xx - tx) < 0.55 * (len(lb) + 5) and abs(ly - ty) < 2.4 for tx, ty in taken):
+                    ly -= 2.4
+                taken.append((xx, ly))
+                if ly < yy - 2.7:
+                    p.fig.add_trace(go.Scatter(x=[xx, xx], y=[yy, ly + 0.9], mode="lines", hoverinfo="skip",
+                                               line=dict(color=faded(TEXT, 0.4), width=1), showlegend=False))
+                p.fig.add_annotation(x=xx, y=ly, text=f"{lb} {int(mn)}'", showarrow=False,
+                                     font=dict(size=12, color=TEXT), bgcolor="rgba(20,24,33,0.75)")
+    n, g = len(s), int((s.outcome == "goal").sum())
+    inside = ((s.x >= length / 2 - BOX_DEPTH) & (s.y.abs() <= BOX_HALF)).mean() if n else 0
+    sub = f"{n} shots | {g} goals | {100 * inside:.0f}% in the box | median {s.distance.median() if n else 0:.0f} m" + \
+          (f" | xG {s.xg.sum():.2f}" if has_xg else " | no xG in this data: one size")
+    fig = p.finish(title or f"{team}: shots", sub, width_px=520, legend=True)
+    fig.update_layout(legend=dict(font=dict(size=13)))
+    return fig
+
+
+# -- flow charts with goal markers ----------------------------------------------------------------------------------
+def place_labels(items: list[dict], x_per_char: float, height: float, clear=None) -> list[dict]:
+    """Greedy placement so labels never overlap each other or the data: each item has x (icon minute), y (icon
+    height, just beyond the data at that minute), dir (+1 up / -1 down) and text. The label box starts at x, is
+    (len(text) + 3) * x_per_char wide and `height` tall. `clear(x0, x1, dir)` gives the data's extreme over a span,
+    so the label sits beyond everything it covers, not only the peak under the icon. An overlapping label then moves
+    outward by one height until it's clear. Returns items with `ly` (label height) and `x1` (label end)."""
+    placed: list[tuple[float, float, float]] = []   # x0, x1, label y
+    out = []
+    for it in sorted(items, key=lambda d: d["x"]):
+        w = (len(it["text"]) + 3) * x_per_char
+        y = it["y"]
+        if clear is not None:
+            edge = clear(it["x"], it["x"] + w, it["dir"])
+            y = max(y, edge + height * 0.7) if it["dir"] > 0 else min(y, edge - height * 0.7)
+        while any(not (it["x"] + w <= x0 or it["x"] >= x1) and abs(y - yy) < height for x0, x1, yy in placed):
+            y += it["dir"] * height
+        placed.append((it["x"], it["x"] + w, y))
+        out.append({**it, "ly": y, "x1": it["x"] + w})
+    return out
+
+
+def _goal_items(goals: pd.DataFrame, home_id: int, base, up_for_home=True) -> list[dict]:
+    items = []
+    for g in goals.itertuples():
+        who = "own goal" if g.own_goal else label(g.number, g.player) if isinstance(g.player, str) else "goal"
+        home = int(g.team_id) == home_id
+        d = 1 if (home or not up_for_home) else -1
+        items.append({"x": float(g.minute), "y": base(g, d), "dir": d, "text": f"{who} {int(g.minute)}'",
+                      "team_id": int(g.team_id), "pid": g.player_id})
+    return items
+
+
+def _draw_goals(fig: go.Figure, placed: list[dict], colours: dict) -> None:
+    """⚽ just beyond the data at the goal minute; the label beside it, or lifted clear of the data with a thin
+    leader line when the bars or lines it would cross are taller."""
+    for it in placed:
+        c = colours[it["team_id"]]
+        if abs(it["ly"] - it["y"]) > 1e-9:
+            fig.add_trace(go.Scatter(x=[it["x"], it["x"]], y=[it["y"], it["ly"]], mode="lines", hoverinfo="skip",
+                                     line=dict(color=faded(c, 0.7), width=1), showlegend=False))
+        fig.add_trace(go.Scatter(
+            x=[it["x"]], y=[it["y"]], mode="text", text=["⚽"], textfont=dict(size=16), showlegend=False,
+            hovertext=[it["text"]], hoverinfo="text",
+            customdata=[["player", int(it["pid"])]] if pd.notna(it["pid"]) else None))
+        fig.add_annotation(x=it["x"], y=it["ly"], text=it["text"], showarrow=False, xanchor="left", xshift=12,
+                           font=dict(size=13, color=c), bgcolor="rgba(20,24,33,0.85)")
+
+
+def _minute_axis(fig: go.Figure, top_min: float) -> None:
+    fig.update_xaxes(range=[0, max(top_min, 90) + 9], showgrid=False, color=MUTED, title="minute",
+                     tickvals=list(range(0, int(max(top_min, 90)) + 1, 15)), fixedrange=True)
+    fig.add_vline(x=45, line=dict(color=MUTED, width=1, dash="dot"))
+
+
+def game_control(t: pd.DataFrame, goals: pd.DataFrame, home_id: int, away_id: int, home: str, away: str,
+                 colours: dict) -> go.Figure:
+    h = t[t.team_id == home_id].set_index("minute")["rolling"]
+    a = t[t.team_id == away_id].set_index("minute")["rolling"]
+    d = (h - a).fillna(0)
+    fig = go.Figure()
+    for sign, tid, nm in ((1, home_id, home), (-1, away_id, away)):
+        v = d.clip(lower=0) if sign > 0 else d.clip(upper=0)
+        fig.add_trace(go.Bar(x=d.index, y=v, marker_color=colours[tid], name=nm, width=1.0,
+                             hovertemplate=f"{nm} ahead by %{{y:.2f}} xThreat (rolling 5 min), minute %{{x}}"
+                             "<extra></extra>" if sign > 0 else
+                             f"{nm} ahead by %{{customdata:.2f}} xThreat (rolling 5 min), minute %{{x}}<extra></extra>",
+                             customdata=-v))
+    top = max(d.abs().max(), 0.05)
+    gap = 0.18 * top
+
+    def base(g, direction):
+        lo, hi = int(g.minute) - 2, int(g.minute) + 2
+        win = d.loc[(d.index >= lo) & (d.index <= hi)]
+        peak = (win.clip(lower=0).max() if direction > 0 else win.clip(upper=0).min()) if len(win) else 0
+        return peak + direction * gap
+    items = _goal_items(goals, home_id, base)
+
+    def clear(x0, x1, direction):
+        win = d.loc[(d.index >= x0 - 1) & (d.index <= x1)]
+        return (win.clip(lower=0).max() if direction > 0 else win.clip(upper=0).min()) if len(win) else 0.0
+    placed = place_labels(items, x_per_char=1.0, height=0.17 * top, clear=clear)
+    _draw_goals(fig, placed, colours)
+    ys = [it["ly"] for it in placed] + [top, -top]
+    span = max(abs(min(ys)), abs(max(ys))) * 1.12
+    _minute_axis(fig, float(d.index.max()))
+    fig.update_yaxes(range=[-span, span], showgrid=False, zeroline=True, zerolinecolor=MUTED, color=MUTED,
+                     title="", tickformat=".1f", fixedrange=True)
+    fig.update_layout(barmode="relative", bargap=0)
+    return base_layout(fig, "Game control: who was creating",
+                       f"Rolling 5-minute xThreat of completed passes: <span style='color:{colours[home_id]}'>{home}"
+                       f"</span> above, <span style='color:{colours[away_id]}'>{away}</span> below | ⚽ goals",
+                       height=380, legend=False)
+
+
+def xthreat_flow(t: pd.DataFrame, goals: pd.DataFrame, home_id: int, away_id: int, home: str, away: str,
+                 colours: dict, shots: pd.DataFrame | None = None) -> go.Figure:
+    """Ben's xG flow chart on xThreat (no xG here): cumulative steps, filled beneath, goals as ⚽ just above the
+    scoring team's line. With an `xg` column in `shots`, xG lines are added (dashed)."""
+    fig = go.Figure()
+    cum = {}
+    for tid, nm in ((home_id, home), (away_id, away)):
+        s = t[t.team_id == tid].set_index("minute").xthreat.cumsum()
+        cum[tid] = s
+        fig.add_trace(go.Scatter(x=s.index, y=s.values, mode="lines", line=dict(color=colours[tid], width=2.6,
+                                 shape="hv"), fill="tozeroy", fillcolor=faded(colours[tid], 0.14),
+                                 name=f"{nm} {s.iloc[-1]:.2f}",
+                                 hovertemplate=f"{nm}: %{{y:.2f}} xThreat by minute %{{x}}<extra></extra>"))
+    if shots is not None and shots.xg.notna().any():
+        for tid, nm in ((home_id, home), (away_id, away)):
+            q = shots[shots.team_id == tid].sort_values("minute")
+            fig.add_trace(go.Scatter(x=q.minute, y=q.xg.cumsum(), mode="lines", line=dict(color=colours[tid],
+                                     dash="dash", shape="hv"), name=f"{nm} xG {q.xg.sum():.2f}"))
+    top = max(max(s.max() for s in cum.values()), 0.05)
+    gap = 0.08 * top
+
+    def base(g, direction):
+        s = cum.get(int(g.team_id))
+        v = float(s.loc[:int(g.minute)].iloc[-1]) if s is not None and len(s.loc[:int(g.minute)]) else 0.0
+        return v + gap
+    items = _goal_items(goals, home_id, base, up_for_home=False)
+    both = pd.concat(cum.values(), axis=1).ffill().fillna(0).max(axis=1)
+
+    def clear(x0, x1, direction):
+        win = both.loc[(both.index >= x0 - 1) & (both.index <= x1)]
+        return float(win.max()) if len(win) else 0.0
+    placed = place_labels(items, x_per_char=1.0, height=0.09 * top, clear=clear)
+    _draw_goals(fig, placed, colours)
+    _minute_axis(fig, float(max(s.index.max() for s in cum.values())))
+    ymax = max([top] + [it["ly"] for it in placed]) * 1.1
+    fig.update_yaxes(range=[0, ymax], showgrid=True, gridcolor="#2a3142", color=MUTED, title="xThreat",
+                     fixedrange=True)
+    fig = base_layout(fig, "xThreat flow", "Cumulative SkillCorner xThreat of completed passes | ⚽ goals",
+                      height=380, legend=True)
+    fig.update_layout(legend=dict(orientation="v", x=0.01, y=0.98, xanchor="left", yanchor="top",
+                                  bgcolor="rgba(20,24,33,0.7)"))
+    return fig
+
+
+def threat_leaders(d: pd.DataFrame, colours: dict, highlight: int | None = None) -> go.Figure:
+    d = d.iloc[::-1]
+    labs = _lab(d)
+    cols = [colours[int(t)] if highlight is None or int(p) == highlight else faded(colours[int(t)], 0.3)
+            for t, p in zip(d.team_id, d.player_id)]
+    fig = go.Figure(go.Bar(x=d.xthreat, y=labs, orientation="h", marker_color=cols, text=[f"{v:.2f}" for v in
+                           d.xthreat], textposition="outside", textfont=dict(size=14),
+                           customdata=[["player", int(p)] for p in d.player_id],
+                           hovertemplate="%{y}: %{x:.2f} xThreat<br><i>click: open or compare</i><extra></extra>"))
+    fig.update_xaxes(showgrid=False, visible=False, range=[0, d.xthreat.max() * 1.25 if len(d) else 1])
+    fig.update_yaxes(tickfont=dict(size=14), color=TEXT)
+    return base_layout(fig, "Threat leaders", "xThreat of each player's completed passes", height=60 + 30 * len(d))

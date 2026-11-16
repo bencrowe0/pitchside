@@ -80,3 +80,17 @@ def test_charts_never_query_a_database():
         mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
         assert "report" not in names and not any(m.endswith("football.report") for m in mods), mod
         assert ".df(" not in path.read_text(encoding="utf-8"), mod
+
+
+def test_goal_labels_never_overlap():
+    """R4: two goals a minute apart, and a third close by, get separate label rows clear of the data."""
+    from pitchside.app.match_charts import place_labels
+    items = [{"x": 30.0, "y": 0.5, "dir": 1, "text": "#9 A. Striker 30'"},
+             {"x": 31.0, "y": 0.5, "dir": 1, "text": "#10 B. Playmaker 31'"},
+             {"x": 33.0, "y": 0.6, "dir": 1, "text": "#7 C. Winger 33'"}]
+    out = place_labels(items, x_per_char=1.0, height=0.1, clear=lambda a, b, d: 0.8)
+    boxes = [(o["x"], o["x1"], o["ly"]) for o in out]
+    for i, (a0, a1, ay) in enumerate(boxes):
+        assert ay >= 0.8                      # beyond the tallest data under the label
+        for b0, b1, by in boxes[i + 1:]:
+            assert a1 <= b0 or b1 <= a0 or abs(ay - by) >= 0.1 - 1e-9
