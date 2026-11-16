@@ -87,4 +87,13 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
 - Match report speed (13 Nov): `report.py` memoises per (Database, match) and the page caches each PNG on disk
   (`.cache/<source>/<fp>/report/<match>_v<VERSION>.png`): about 1.5 s for a new match, instant after.
 
+- 2026-11-16: background server for Ben's bookmark (`pitchside open|stop|restart`, `cli.py`; desktop and Start menu
+  shortcuts run them with the venv's `pythonw.exe`). Port 8601, same as `.claude/launch.json`: if the background server
+  is up, open the pane with `preview_start` `url` http://localhost:8601 rather than by name, or `pitchside stop` first.
+  It runs the repo's code (editable install), so edits need only a refresh (pages) or `pitchside restart` (modules).
+- Gotcha (16 Nov): Windows Smart App Control is on and blocks pyarrow 26.0.1's `_compute` DLL ("An Application Control
+  policy has blocked this file"; it already blocked `arrow_acero.dll` and `_s3fs` from 12 Nov). pandas and Streamlit
+  both import it, so the app wouldn't start. Pinned `pyarrow==24.0.0`, which passes (25.0.0 passes too but streamlit
+  excludes it). Reinstalling 26.0.1 didn't help. Blocks show in Event Viewer, CodeIntegrity/Operational, event 3077.
+
 _Tasks for this project go in the football tracker (`../../../TASKS.md`), not here._

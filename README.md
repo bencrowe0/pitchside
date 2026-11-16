@@ -46,6 +46,11 @@ pitchside cache build              # optional: builds the cache up front (~25 s)
 pitchside run
 ```
 
+To keep it a click away: `pitchside open` starts it in the background (no console window) if it isn't running and
+opens http://localhost:8601, which can be bookmarked. `pitchside restart` picks up edits to imported modules (page
+edits show on a browser refresh); `pitchside stop` stops it. Its log is `.cache/server.log`. On Ben's machine a desktop
+shortcut and a Start menu folder (open, restart, stop) run these with the venv's `pythonw.exe`.
+
 ## Library check (13 Nov 2026)
 
 Checked against the football-analytics toolkit (`../../notes/toolkit.md`) before building anything by hand.
