@@ -430,3 +430,47 @@ def heatmap(x, y, colour: str, title: str, sub: str, length: float, width: float
         p.points([np.nanmean(x)], [np.nanmean(y)], BG, size=16, line_colour=TEXT, line_width=2,
                  hover=["average position"], legend=False)
     return p.finish(title, sub)
+
+
+def slot_shape(slots: pd.DataFrame, who: pd.DataFrame, state: str, colour: str, title: str, sub: str,
+               length: float, width: float) -> go.Figure:
+    """A team's average shape by slot across matches (one formation): dot per slot labelled by its football name
+    (LCM, not SkillCorner's LM), dotted ±½ SD ellipse, hover: who played there, by share of the slot's minutes."""
+    p = Pitch(length, width)
+    out_f = slots[slots.slot.ne("GK")]
+    p.hull(out_f.x, out_f.y, colour, 0.10)
+    p.ellipses(slots.x, slots.y, slots.sd_x, slots.sd_y, colour, 0.06)
+    hover = []
+    for r in slots.itertuples():
+        w = who[who.slot == r.slot].head(8)
+        names = "<br>".join(f"{label(n, q)}: {100 * s:.0f}%" for n, q, s in zip(w.number, w.player, w.share))
+        more = "" if (who.slot == r.slot).sum() <= 8 else "<br>…"
+        hover.append(f"<b>{r.label}</b>{' (SkillCorner ' + r.slot + ')' if r.label != r.slot else ''}<br>"
+                     f"average spot {r.x:+.0f} m from halfway | spread ±{r.sd_x:.0f} m long, ±{r.sd_y:.0f} m wide"
+                     f"<br><b>Who played there</b> (share of its minutes)<br>{names}{more}")
+    X, Y = p.xy(slots.x, slots.y)
+    top = who.sort_values("share", ascending=False).drop_duplicates("slot").set_index("slot")
+    p.fig.add_trace(go.Scatter(
+        x=X, y=Y, mode="markers+text", text=list(slots.label), textposition="middle center",
+        textfont=dict(color=BG, size=11, family="Barlow Semi Condensed"),
+        marker=dict(size=36, color=colour, line=dict(color=TEXT, width=1.6)), hovertext=hover, hoverinfo="text",
+        customdata=[["player", int(top.loc[s, "player_id"])] if s in top.index else None for s in slots.slot],
+        showlegend=False))
+    return p.finish(title, sub)
+
+
+def entry_zones(passes: pd.DataFrame, carries: pd.DataFrame, colour: str, title: str, length: float,
+                width: float, n_matches: int) -> go.Figure:
+    """Where completed passes and carries into the final third or box arrived, counted per zone (per match):
+    across several matches the arrows themselves are too many to read."""
+    p = Pitch(length, width)
+    ps = passes[(passes.into_final_third.fillna(False) | passes.into_box.fillna(False)) & passes.complete]
+    cs = carries[carries.into_final_third.fillna(False) | carries.into_box.fillna(False)]
+    x = pd.concat([ps.x1, cs.x1])
+    y = pd.concat([ps.y1, cs.y1])
+    v = np.full(len(x), 1.0 / max(n_matches, 1))
+    p.grid(x, y, v, bins=(12, 6), colour=colour, label="entries per match", hover_fmt="{:.1f}")
+    third = length / 2 - length / 3
+    p.line(third, -width / 2, third, width / 2, label="final third")
+    return p.finish(title, f"Completed passes ({len(ps)}) and carries ({len(cs)}) into the final third or box, "
+                    f"by where they arrived | per match over {n_matches}")

@@ -1,18 +1,29 @@
-"""Team report: one team across all its matches, against the league and other teams.
-Per-match means with 90% intervals (teams have 1-7 matches in the Cup data, so many differences aren't clear)."""
+"""Team report: one team across all its matches, against the league and up to 3 other teams. In sections (only the
+chosen one is computed): Overview, In possession, Out of possession, Shots, Squad, Matches, Your charts.
+
+Per-match means with 90% intervals (teams have 1-7 matches in the Cup data, so many differences aren't clear: those
+rows are grey with ⚠). Average shape is shown per formation (from starting roles), by slot, with who played there on
+hover. Click any player, team or match to open it; Back returns here."""
 from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
 
+from pitchside.app import match_charts as MC
+from pitchside.app import nav, saved, sidebar, state, stats_cache
 from pitchside.app import report_charts as RC
-from pitchside.app import sidebar, state, stats_cache
+from pitchside.app import report_ui as UI
 from pitchside.app.widgets import init, pick_many
+from pitchside.football import formations as FM
+from pitchside.football import frames as FR
 from pitchside.football import report as R
 from pitchside.football import stats as S
+from pitchside.football import takeaways as TK
 
 name, _ = sidebar.current()
 db = state.db(name)
+nav.here("views/team.py", "Team report")
+nav.back_button()
 st.title("Team report")
 if not R.supported(db):
     st.info("This source has no SkillCorner-style dynamic events, so there's no team report for it.")
@@ -26,72 +37,234 @@ ids = sorted(tname, key=tname.get)
 top = int(teams.sort_values("matches").team_id.iloc[-1])
 c1, c2 = st.columns([2, 3])
 tid = int(c1.selectbox("Team", ids, format_func=tname.get, key=init(f"tm_team_{name}", top, ids)))
+CMP = f"tm_compare_{name}"
 with c2:
-    compare = pick_many("Compare with (up to 3)", [t for t in ids if t != tid], key=f"tm_compare_{name}",
-                        format_func=tname.get, max_n=3)
+    st.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
+    compare = pick_many("Compare with teams", [t for t in ids if t != tid], key=CMP, format_func=tname.get, max_n=3)
 row = teams[teams.team_id == tid].iloc[0]
-mine = tm[tm.team_id == tid]
+mine = tm[tm.team_id == tid].sort_values("date")
+P = T["players"]
+plabels = {("player", int(r.player_id)): f"{FR.label(r.number, r.short_name)} ({r.team})" for r in P.itertuples()}
+plabels.update({("team", t): n for t, n in tname.items()})
+matches = state.query(name, "SELECT match_id, label FROM matches")
+plabels.update({("match", int(m)): lb for m, lb in zip(matches.match_id, matches.label)})
+forms = FM.team_formations(db, tid)
+length = float(db.df("SELECT avg(pitch_length) l FROM matches").l.iloc[0])
+width = float(db.df("SELECT avg(pitch_width) w FROM matches").w.iloc[0])
+
 st.markdown(f"## {row.team}")
-st.caption(f"{row.matches} matches in this data | {row.record} | goals {int(mine.goals_for.sum())}-"
-           f"{int(mine.goals_against.sum())} | {100 * mine.seen_share.mean():.0f}% of tracking seen | "
-           f"{len(teams)} teams in the league table here")
+fcount = forms.formation.value_counts()
+st.caption(f"{row.matches} matches | {row.record} | goals {int(mine.goals_for.sum())}-{int(mine.goals_against.sum())} | "
+           f"formations: {', '.join(f'{f} ×{n}' for f, n in fcount.items())} | "
+           f"{100 * mine.seen_share.mean():.0f}% of tracking seen | {len(teams)} teams in the data")
 if row.matches < 3:
     st.warning(f"{row.matches} match{'es' if row.matches > 1 else ''} only: per-match means describe these games, "
                "not the team's level. Intervals need 2+ matches.")
 
-st.plotly_chart(RC.team_dots(teams, ranks, [tid] + compare), width="stretch")
 
+def chart(fig, key: str) -> None:
+    UI.chart(fig, f"ch_tm_{key}_{tid}", name, labels=plabels)
+
+
+@st.cache_data(max_entries=16, show_spinner=False)
+def _team_frames(config_path, source, fp, team_id, mids):
+    d = state._db(config_path, source, fp)
+    passes = pd.concat([FR.passes(d, m) for m in mids])
+    eng = pd.concat([FR.engagements(d, m) for m in mids])
+    shots = pd.concat([FR.shots(d, m) for m in mids])
+    return passes[passes.team_id == team_id], eng[eng.team_id == team_id], shots
+
+
+def frames():
+    return _team_frames(state.config_arg(), name, state.source(name).cache.fp, tid, tuple(mine.match_id.astype(int)))
+
+
+SECTIONS = ["Overview", "In possession", "Out of possession", "Shots", "Squad", "Matches", "Your charts"]
+sec = UI.section("Section", SECTIONS, f"tm_section_{name}")
 keys = [k for k, *_ in S.TEAM_METRICS]
-lab = {k: lab for k, lab, *_ in S.TEAM_METRICS}
-c1, c2 = st.columns(2)
-with c1:
-    kf = st.selectbox("Match-by-match metric", keys, format_func=lab.get, key=init(f"tm_form_{name}", "xthreat_for",
-                                                                                     keys))
-    st.plotly_chart(RC.team_form(tm, kf, lab[kf], [tid] + compare, tname), width="stretch")
-with c2:
-    a, b = st.columns(2)
-    kx = a.selectbox("Scatter x", keys, format_func=lab.get, key=init(f"tm_qx_{name}", "possession", keys))
-    ky = b.selectbox("Scatter y", keys, format_func=lab.get, key=init(f"tm_qy_{name}", "ppda", keys))
-    st.plotly_chart(RC.team_quadrant(teams, kx, ky, lab[kx], lab[ky], [tid] + compare), width="stretch")
+lab = {k: lb for k, lb, *_ in S.TEAM_METRICS}
+GROUP_KEYS = {g: [k for k in keys if S.TEAM_METRIC_GROUP.get(k) == g] for g in set(S.TEAM_METRIC_GROUP.values())}
 
-# -- pitch maps -------------------------------------------------------------------------------------------------------
-from pitchside.football import player_fig as PF  # noqa: E402
-from pitchside.football import report_fig as F  # noqa: E402
 
-show_ids = [tid] + compare[:1]
-st.markdown("### On the pitch, all matches" + (f": {tname[tid]} and {tname[compare[0]]}" if compare else ""))
-if len(compare) > 1:
-    st.caption("Pitch maps show the team and the first compared team.")
-for kind, title in [("shape_in", "Average shape in possession"), ("shape_out", "Average shape out of possession"),
-                    ("flow", "Pass flow"), ("xthreat", "Where xThreat came from"),
-                    ("shots_for", "Shots for"), ("shots_against", "Shots against")]:
-    st.markdown(f"#### {title}")
-    cols = st.columns(2)
-    for i, t in enumerate(show_ids):
-        colour = F.HOME if i == 0 else F.AWAY
-        with cols[i]:
-            st.image(state.figure(name, f"team/v{R.VERSION}/{t}_{kind}_{i}.png",
-                                  lambda k=kind, t=t, c=colour: PF.team_png(k, db, t, c, tname[t])), width="stretch")
+def shape_block(state_: str) -> None:
+    opts = list(fcount.index)
+    fkey = f"tm_form_{name}_{tid}"
+    f = st.segmented_control("Formation", opts, key=init(fkey, opts[0], opts),
+                             format_func=lambda x: f"{x} ({fcount[x]} match{'es' if fcount[x] > 1 else ''})") \
+        or opts[0]
+    mids = list(forms[forms.formation == f].match_id.astype(int))
+    slots, who = FM.shape_by_slot(db, tid, mids, state_)
+    word = "in possession" if state_ == "in" else "out of possession"
+    chart(MC.slot_shape(slots, who, state_, RC.MAIN, f"{row.team}: average shape {word}, {f}",
+                        f"{len(mids)} matches started in {f} | by slot, whoever played it | dotted: usual area "
+                        "(±½ SD) | hover a slot for who played there", length, width), f"shape_{state_}_{f}")
 
-# -- squad and matches ------------------------------------------------------------------------------------------------
-st.markdown("### Squad")
-P = T["players"]
-sq = P[P.team_id == tid].sort_values("minutes", ascending=False)
-st.dataframe(sq[["short_name", "roles", "matches", "minutes", "passes", "line_breaks", "xthreat", "runs_behind",
-                 "pressures", "distance"]].rename(columns={
-                     "short_name": "Player", "roles": "Roles", "matches": "Matches", "minutes": "Minutes",
-                     "passes": "Passes p90", "line_breaks": "Line breaks p90", "xthreat": "xThreat p90",
-                     "runs_behind": "Runs behind p90", "pressures": "Engagements p90", "distance": "km p90"}),
-             hide_index=True, width="stretch",
-             column_config={c: st.column_config.NumberColumn(format="%.2f") for c in
-                            ("Minutes", "Passes p90", "Line breaks p90", "xThreat p90", "Runs behind p90",
-                             "Engagements p90", "km p90")})
-st.caption("Per 90 over each player's minutes for this team's matches and any others; open the player report for "
-           "intervals and comparisons.")
-st.markdown("### Matches")
-st.dataframe(mine[["date", "opponent", "home", "result", "goals_for", "goals_against", "possession", "xthreat_for",
-                   "xthreat_against", "shots_for", "shots_against", "ppda"]].sort_values("date"),
-             hide_index=True, width="stretch",
-             column_config={"date": st.column_config.DateColumn("Date", format="D MMM YYYY"),
-                            **{c: st.column_config.NumberColumn(format="%.2f") for c in
-                               ("possession", "xthreat_for", "xthreat_against", "ppda")}})
+
+# ---------------------------------------------------------------------------------------------------------------------
+if sec == "Overview":
+    chart(RC.team_rows(teams, ranks, [tid] + compare), "rows")
+    c1, c2 = st.columns(2)
+    with c1:
+        kf = st.selectbox("Match-by-match metric", keys, format_func=lab.get,
+                          key=init(f"tm_formm_{name}", "xthreat_for", keys))
+        chart(RC.team_form(tm, kf, lab[kf], [tid] + compare, tname), "form")
+    with c2:
+        a, b = st.columns(2)
+        kx = a.selectbox("Scatter x", keys, format_func=lab.get, key=init(f"tm_qx_{name}", "possession", keys))
+        ky = b.selectbox("Scatter y", keys, format_func=lab.get, key=init(f"tm_qy_{name}", "ppda", keys))
+        chart(RC.team_quadrant(teams, kx, ky, lab[kx], lab[ky], [tid] + compare), "quad")
+
+elif sec == "In possession":
+    chart(RC.team_rows(teams, ranks, [tid] + compare, GROUP_KEYS["In possession"] + GROUP_KEYS["Chance creation"],
+                       "In possession: vs the league"), "rows_in")
+    c1, c2 = st.columns(2)
+    with c1:
+        shape_block("in")
+    with c2:
+        p, _, _ = frames()
+        chart(MC.xthreat_zones(p, RC.MAIN, row.team, length, width), "xt")
+        UI.bullets(TK.xthreat(p, None, length, width))
+    from pitchside.football import player_fig as PF  # noqa: E402  (Ben's flow field stays a matplotlib figure)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.image(state.figure(name, f"team/v{R.VERSION}/{tid}_flow_0.png",
+                              lambda: PF.team_png("flow", db, tid, RC.MAIN, row.team)), width="stretch")
+    with c2:
+        p, _, _ = frames()
+        carries = pd.concat([FR.carries(db, int(m)) for m in mine.match_id])
+        carries = carries[carries.team_id == tid]
+        chart(MC.entry_zones(p, carries, RC.MAIN, f"{row.team}: where entries arrived", length, width,
+                             len(mine)), "entries")
+        UI.bullets(TK.entries(p, carries, width))
+
+elif sec == "Out of possession":
+    chart(RC.team_rows(teams, ranks, [tid] + compare, GROUP_KEYS["Out of possession"],
+                       "Out of possession: vs the league"), "rows_out")
+    c1, c2 = st.columns(2)
+    with c1:
+        shape_block("out")
+    with c2:
+        _, e, _ = frames()
+        reg = e[e.outcome == "regain"]
+        chart(MC.heatmap(e.x, e.y, "#EE8866", f"{row.team}: where they engaged",
+                         f"{len(e)} on-ball engagements in {len(mine)} matches ({len(e) / len(mine):.0f} per match), "
+                         f"{len(reg)} won the ball | their attacking direction: left to right", length, width), "eng")
+        UI.bullets(TK.engagements(e, length))
+
+elif sec == "Shots":
+    _, _, s = frames()
+    c1, c2 = st.columns(2)
+    with c1:
+        f = s[s.team_id == tid]
+        chart(MC.shots(f, RC.MAIN, row.team, length, width, title=f"{row.team}: shots for"), "shots_for")
+        UI.bullets(TK.shots(f, length=length))
+    with c2:
+        a = s[s.team_id != tid]
+        chart(MC.shots(a, "#EE7733", row.team, length, width, title=f"{row.team}: shots against"), "shots_against")
+        UI.bullets(TK.shots(a, length=length))
+    st.caption("All matches. Outcome from the restart after each shot; no xG or end location in this data.")
+
+elif sec == "Squad":
+    pm = T["player_match"]
+    sq = pm[(pm.team_id == tid) & (pm.minutes > 0)]
+    order = sq.groupby("player_id").minutes.sum().sort_values(ascending=False)
+    nm = {int(p): FR.label(g.number.iloc[0], g.short_name.iloc[0]) for p, g in sq.groupby("player_id")}
+    st.markdown("#### Minutes by match")
+    mat = sq.pivot_table(index="player_id", columns="match_id", values="minutes", aggfunc="sum").reindex(order.index)
+    mlab = dict(zip(mine.match_id, mine.date.astype(str).str[5:10] + " " + mine.opponent))
+    mat = mat[[m for m in mine.match_id if m in mat.columns]]
+    import plotly.graph_objects as go  # noqa: E402
+    role = sq.groupby("player_id").role_acronym.agg(lambda r: r.value_counts().index[0])
+    hm = go.Figure(go.Heatmap(
+        z=mat.values, x=[mlab.get(m, str(m)) for m in mat.columns], y=[f"{nm[int(p)]} ({role[p]})" for p in mat.index],
+        colorscale=[[0, "#1c2230"], [1, RC.MAIN]], zmin=0, zmax=100, xgap=2, ygap=2,
+        hovertemplate="%{y}<br>%{x}: %{z:.0f} min<extra></extra>", colorbar=dict(title="min")))
+    hm.update_yaxes(autorange="reversed", tickfont=dict(size=13), fixedrange=True)
+    hm.update_xaxes(tickfont=dict(size=12), fixedrange=True, side="top")
+    from pitchside.app.pitch import base_layout  # noqa: E402
+    chart(base_layout(hm, "Who played when", f"{len(mat)} players, {len(mat.columns)} matches | sorted by minutes",
+                      height=60 + 24 * len(mat) + 80), "minutes")
+    st.markdown("#### Squad")
+    tab = P[P.team_id == tid].sort_values("minutes", ascending=False)
+    tab = tab.assign(Player=[FR.label(n, s) for n, s in zip(tab.number, tab.short_name)])
+    ev = st.dataframe(tab[["Player", "roles", "matches", "minutes", "passes", "line_breaks", "xthreat", "runs_behind",
+                           "pressures", "distance"]].rename(columns={
+                               "roles": "Roles", "matches": "Matches", "minutes": "Minutes", "passes": "Passes p90",
+                               "line_breaks": "Line breaks p90", "xthreat": "xThreat p90",
+                               "runs_behind": "Runs behind p90", "pressures": "Engagements p90", "distance": "km p90"}),
+                      hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
+                      key=f"ch_tm_squad_{tid}",
+                      column_config={c: st.column_config.NumberColumn(format="%.2f") for c in
+                                     ("Minutes", "Passes p90", "Line breaks p90", "xThreat p90", "Runs behind p90",
+                                      "Engagements p90", "km p90")})
+    sel = ev.selection.rows if ev else []
+    if sel:
+        p_ = int(tab.player_id.iloc[sel[0]])
+        nav.action_bar("player", p_, plabels.get(("player", p_), str(p_)), name, compare_key=f"pl_compare_{name}",
+                       key="squad")
+    st.caption("Click a row to open the player's report. Per 90 over each player's minutes in all his matches.")
+
+elif sec == "Matches":
+    show = mine.merge(forms[["match_id", "formation"]], on="match_id", how="left")
+    ev = st.dataframe(show[["date", "opponent", "home", "result", "goals_for", "goals_against", "formation",
+                            "possession", "xthreat_for", "xthreat_against", "shots_for", "shots_against", "ppda"]],
+                      hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
+                      key=f"ch_tm_matches_{tid}",
+                      column_config={"date": st.column_config.DateColumn("Date", format="D MMM YYYY"),
+                                     **{c: st.column_config.NumberColumn(format="%.2f") for c in
+                                        ("possession", "xthreat_for", "xthreat_against", "ppda")}})
+    sel = ev.selection.rows if ev else []
+    if sel:
+        m_ = int(show.match_id.iloc[sel[0]])
+        nav.action_bar("match", m_, plabels.get(("match", m_), str(m_)), name, key="tmm")
+    st.caption("Click a row to open the match report.")
+
+else:  # Your charts
+    st.caption("Build a chart and save it to a section; it appears at the bottom of that section for any team.")
+    kinds = ["Scatter", "Match by match", "Profile rows"]
+    c1, c2, c3 = st.columns([1.3, 3, 1.6])
+    kind = c1.selectbox("Chart", kinds, key=init(f"tm_ykind_{name}", "Scatter", kinds))
+    if kind == "Scatter":
+        a, b = c2.columns(2)
+        mets = [a.selectbox("x", keys, format_func=lab.get, key=init(f"tm_yx_{name}", "possession", keys)),
+                b.selectbox("y", keys, format_func=lab.get, key=init(f"tm_yy_{name}", "xthreat_for", keys))]
+    elif kind == "Profile rows":
+        with c2:
+            mets = pick_many("Metrics", keys, key=f"tm_ymets_{name}", format_func=lab.get,
+                             default=["possession", "xthreat_for", "ppda"])
+    else:
+        mets = [c2.selectbox("Metric", keys, format_func=lab.get, key=init(f"tm_ym_{name}", "xthreat_for", keys))]
+    target = c3.selectbox("Save to section", SECTIONS[:-1], key=init(f"tm_ysec_{name}", "Overview", SECTIONS[:-1]))
+    item = {"page": "team", "section": target, "kind": kind, "metrics": list(mets)}
+    st.session_state["_tm_preview"] = item
+    if st.button("Save to " + target, icon=":material/bookmark_add:"):
+        saved.add(item)
+        st.toast(f"Saved to {target}")
+    for i, it in enumerate(saved.load("team")):
+        c1, c2 = st.columns([6, 1])
+        c1.markdown(f"{it['section']}: {it['kind']} of " + ", ".join(lab.get(k, k) for k in it["metrics"]))
+        if c2.button("Remove", key=f"tm_rm_{i}"):
+            saved.remove(it)
+            st.rerun()
+
+
+def draw_saved(it: dict, key: str) -> None:
+    ms = [k for k in it["metrics"] if k in lab]
+    if not ms:
+        return
+    if it["kind"] == "Scatter" and len(ms) >= 2:
+        chart(RC.team_quadrant(teams, ms[0], ms[1], lab[ms[0]], lab[ms[1]], [tid] + compare), key)
+    elif it["kind"] == "Match by match":
+        chart(RC.team_form(tm, ms[0], lab[ms[0]], [tid] + compare, tname), key)
+    else:
+        chart(RC.team_rows(teams, ranks, [tid] + compare, ms, "Your metrics"), key)
+
+
+if sec == "Your charts":
+    draw_saved(st.session_state["_tm_preview"], "preview")
+else:
+    extra = [it for it in saved.load("team") if it["section"] == sec]
+    if extra:
+        st.markdown("#### Your charts")
+        for i, it in enumerate(extra):
+            draw_saved(it, f"saved_{i}")
