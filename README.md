@@ -14,7 +14,8 @@ Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only
 | 0 | Setup, library check | done (13 Nov 2026) |
 | 1 | Data layer, caching, table, explore and SQL pages, roadmap page | done (13 Nov 2026) |
 | MR | Match report (team panels, player focus, one-figure PNG), player report (pizza, role scores, percentiles with intervals, comparisons, similar players), team report (profile vs league, form, shape, flow); noisy values marked | built (13 Nov 2026) |
-| MR2 | Reports round 2: interactive plotly pitch charts with hover and click-through, takeaways, goal markers, xG-ready shot map, chosen comparison groups, sections with saved charts, team shape per formation | built (16 Nov 2026), Ben to try |
+| MR2 | Reports round 2: interactive plotly pitch charts with hover and click-through, takeaways, goal markers, xG-ready shot map, chosen comparison groups, sections with saved charts, team shape per formation | built (16 Nov 2026) |
+| MR3 | Reports round 3: browser back and bookmarks per report (subject in the URL), choices kept between visits, role scores for positions played, cards and cleaner look, readable scatters (no label overlap, axes fit the points), most threatening passes, shot zones | built (16 Nov 2026), Ben to try |
 | 2 | Playback component and pitch view | |
 | 3 | Overlays | |
 | 4 | Team page, match timeline, saved moments, typical-shape ghost | |
@@ -48,7 +49,9 @@ pitchside run
 ```
 
 To keep it a click away: `pitchside open` starts it in the background (no console window) if it isn't running and
-opens http://localhost:8601, which can be bookmarked. `pitchside restart` picks up edits to imported modules (page
+opens http://localhost:8601, which can be bookmarked. A report's URL names its match, player or team
+(`/player?player=38673`), so a bookmark opens that report, and the browser's back button steps back through them.
+The last choices are kept in `pitchside_state.json` beside `pitchside.toml`, saved charts in `pitchside_saved.json`. `pitchside restart` picks up edits to imported modules (page
 edits show on a browser refresh); `pitchside stop` stops it. Its log is `.cache/server.log`. On Ben's machine a desktop
 shortcut and a Start menu folder (open, restart, stop) run these with the venv's `pythonw.exe`.
 

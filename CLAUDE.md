@@ -114,4 +114,30 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   Selectable charts and tables use keys starting `ch_`.
 - Gotcha (16 Nov): SkillCorner's role acronyms LM/RM are central midfielders (|y| 2-6 m), not wide players.
 
+- 2026-11-16, Ben's third round (all built):
+  - **URL holds the report's subject** (`?match=`, `?player=`, `?team=`; `nav.url_subject`/`url_write`): Streamlit
+    pushes a history entry when query params change, so the mouse/browser back button steps through players and
+    matches, and a bookmark opens that report. Click-throughs switch page with the target's query params;
+  - **choices survive closing the browser**: `app/prefs.py` writes the persisted widget values to
+    `pitchside_state.json` beside `pitchside.toml` (gitignored) and a new session starts from them;
+  - role scores only for roles of positions he played (15%+ of minutes; `stats.positions_played`, `roles_for`,
+    `ROLE_GROUPS_FOR`): a striker gets forward roles only;
+  - percentile rows: dots in the player's own colour (cyan main, orange etc. compared), category shown by the square
+    before the label (Ben found category-coloured dots hard to compare). Axes padded so 0/100 dots aren't half-cut;
+  - scatter axes fit the points, not the 90% whiskers (possession's whiskers squeezed every team into the middle);
+    names placed by `app/labels.py` so none overlap (the rest on hover; whiskered points labelled diagonally);
+  - player circles on pitch charts nudged apart where they'd overlap (`pitch.spread`; hover keeps the true spot);
+  - "Where xThreat came from" grid replaced by **most threatening passes** (top 12-15 passes by xThreat as arrows);
+    entry zones start at the final-third line and follow the box lines; shot map has count-shaded zones underneath;
+  - game control goals have a line from the zero line (like the xThreat flow); smaller ⚽;
+  - look: each chart in a card with its takeaways (`report_ui.chart(..., notes=)`, `card()`), headings
+    (`heading`), a header strip with chips (`hero`), page title with a short accent rule (no green side bar).
+- Gotcha (16 Nov): `fig.update_layout(shapes=list)` merges with the existing shapes by position instead of replacing
+  them; it silently dropped every zone of `Pitch.grid`. Assign `fig.layout.shapes = list`.
+- Gotcha (16 Nov): buttons can't be written to session state, so a button key must not start with a persisted
+  prefix unless its suffix is in `widgets.NOT_SETTABLE` (`__all`, `__none`, `__clear`); the Remove buttons use `btn_`.
+- Gotcha (16 Nov): plotly titles clip a long subtitle segment instead of wrapping; `pitch.wrap` word-wraps it, never
+  inside an HTML tag or an open `<span>`. Views are compile-checked in `tests/test_layout.py` (a stray newline in an
+  f-string once broke the whole match report).
+
 _Tasks for this project go in the football tracker (`../../../TASKS.md`), not here._
