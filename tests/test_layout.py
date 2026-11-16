@@ -105,9 +105,15 @@ def test_vs_group_marks_better_and_worse_with_flipped_lower_is_better():
     g = pd.DataFrame({"pressures": [20.0, 21, 22], "losses": [5.0, 6, 7]})
     (line,) = TK.vs_group(me, pd.Series({"pressures": 72, "losses": 4}), g, ["pressures", "losses"], S.METRIC,
                           "strikers")
-    assert line.startswith("Vs strikers median: ")
-    assert "Pressing engagements 28.4 p90 ▲ median 21.0, 72nd pct" in line
-    assert "Possession losses 7.60 p90 ▼" in line   # more losses than the median is worse
+    assert line.startswith("Vs strikers median, per 90: ")
+    assert "Pressing engagements 28.4 ▲ median 21.0, 72nd pct" in line
+    assert "Possession losses 7.60 ▼" in line   # more losses than the median is worse
+    # about level only within a quarter of the group's spread: 79.9 vs 83.3 with a spread of 4 is worse, not level
+    g2 = pd.DataFrame({"pass_pct": [79.0, 83.3, 87.0]})
+    (l2,) = TK.vs_group(pd.Series({"pass_pct": 79.9}), None, g2, ["pass_pct"], S.METRIC)
+    assert "79.9% ▼" in l2
+    (l3,) = TK.vs_group(pd.Series({"pass_pct": 83.0}), None, g2, ["pass_pct"], S.METRIC)
+    assert "83.0% ≈" in l3
     assert TK.ordinal(11) == "11th" and TK.ordinal(22) == "22nd" and TK.ordinal(3) == "3rd"
 
 

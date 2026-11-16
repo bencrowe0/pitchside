@@ -73,13 +73,25 @@ def percentile_rows(rows: list[tuple[str, pd.Series, pd.Series]], metrics: list[
     fig = go.Figure()
     fig.add_vrect(x0=35, x1=65, fillcolor="#ffffff", opacity=0.035, line_width=0)
     name0, v0, p0 = rows[0]
+    comparing = len(rows) > 1
     for lab, m in zip(labels, metrics):
         noisy = bool(p0[m.key + "_noisy"])
         c = NOISY if noisy else MAIN
         lo, hi = p0[m.key + "_plo"], p0[m.key + "_phi"]
         if not (np.isnan(lo) or np.isnan(hi)):
-            fig.add_trace(go.Scatter(x=[lo, hi], y=[lab, lab], mode="lines", line=dict(color=c, width=4),
-                                     opacity=0.55, showlegend=False, hoverinfo="skip"))
+            # with a comparison the interval steps back (thin, faint) so the joining lines read first
+            fig.add_trace(go.Scatter(x=[lo, hi], y=[lab, lab], mode="lines",
+                                     line=dict(color=c, width=2 if comparing else 4),
+                                     opacity=0.3 if comparing else 0.55, showlegend=False, hoverinfo="skip"))
+    # Compared players: a line from the main player's dot to each compared player's, in the colour of whichever
+    # ranks higher on that metric (Ben, 16 Nov), so who leads where shows at a glance
+    for i, (name, vals, pct) in enumerate(rows[1:], start=1):
+        for lab, m in zip(labels, metrics):
+            a, b = p0[m.key], pct[m.key]
+            if np.isnan(a) or np.isnan(b) or a == b:
+                continue
+            fig.add_trace(go.Scatter(x=[a, b], y=[lab, lab], mode="lines", showlegend=False, hoverinfo="skip",
+                                     line=dict(color=MAIN if a > b else player_colour(i), width=5), opacity=0.85))
     for i, (name, vals, pct) in enumerate(rows):
         x = [pct[m.key] for m in metrics]
         noisy = [bool(pct[m.key + "_noisy"]) for m in metrics]
@@ -102,7 +114,8 @@ def percentile_rows(rows: list[tuple[str, pd.Series, pd.Series]], metrics: list[
                                 f"{'' if np.isnan(p0[m.key]) else f'{p0[m.key]:.0f}th'}</span>{' ' + WARN if nz else ''}",
                            font=dict(size=14, color=NOISY if nz else TEXT))
     sub = (f"vs {n_group} {group_label} | right is always better | dot: {name0}'s percentile, line: its 90% "
-           "interval | grey ⚠: noisy | right: his value and percentile")
+           "interval | grey ⚠: noisy | right: his value and percentile"
+           + (" | joining line: colour of whoever ranks higher" if comparing else ""))
     return _rows_layout(fig, labels, title, sub, len(metrics))
 
 
@@ -316,6 +329,16 @@ def team_rows(t: pd.DataFrame, ranks: pd.DataFrame, team_ids: list[int], keys: l
                              hoverinfo="text", customdata=cd))
     main = ranks[ranks.team_id == team_ids[0]].iloc[0]
     row0 = t[t.team_id == team_ids[0]].iloc[0]
+    comparing = len(team_ids) > 1
+    # compared teams: a line from the main team's dot to theirs, coloured by whichever is better (Ben, 16 Nov)
+    for i, tid in enumerate(team_ids[1:], start=1):
+        rowc = t[t.team_id == tid].iloc[0]
+        for (key, lab, better, _), yl in zip(metrics, labels):
+            a, b = scale(key, row0[key], better), scale(key, rowc[key], better)
+            if np.isnan(a) or np.isnan(b) or a == b:
+                continue
+            fig.add_trace(go.Scatter(x=[a, b], y=[yl, yl], mode="lines", showlegend=False, hoverinfo="skip",
+                                     line=dict(color=MAIN if a > b else player_colour(i), width=5), opacity=0.85))
     for i, tid in enumerate(team_ids):
         row = t[t.team_id == tid].iloc[0]
         rk = ranks[ranks.team_id == tid].iloc[0]
@@ -329,8 +352,9 @@ def team_rows(t: pd.DataFrame, ranks: pd.DataFrame, team_ids: list[int], keys: l
                 lo, hi = scale(key, row[key + "_lo"], better), scale(key, row[key + "_hi"], better)
                 if not (np.isnan(lo) or np.isnan(hi)):
                     fig.add_trace(go.Scatter(x=[max(min(lo, hi), 0), min(max(lo, hi), 100)], y=[yl, yl],
-                                             mode="lines", line=dict(color=c, width=4), opacity=0.55,
-                                             showlegend=False, hoverinfo="skip"))
+                                             mode="lines", line=dict(color=c, width=2 if comparing else 4),
+                                             opacity=0.3 if comparing else 0.55, showlegend=False,
+                                             hoverinfo="skip"))
             hover.append(f"<b>{row.team}</b><br>{lab}: {_v(row[key])} per match<br>rank {int(rk[key + '_rank'])}/"
                          f"{len(t)}{'<br>' + WARN + ' not clearly different from the league median' if nz else ''}"
                          f"{'<br><i>' + note + '</i>' if note else ''}")

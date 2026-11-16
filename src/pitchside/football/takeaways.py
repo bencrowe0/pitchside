@@ -211,10 +211,18 @@ def ordinal(n: float) -> str:
     return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
-def _mark(v: float, ref: float, better: int) -> str:
-    """▲ / ▼ for better / worse than the reference (lower-is-better metrics flipped), = when within 5%."""
-    if not (np.isfinite(v) and np.isfinite(ref)) or abs(v - ref) <= 0.05 * max(abs(ref), 1e-9):
-        return "="
+LEVEL_SD = 0.25   # within a quarter of the group's standard deviation of the median counts as about level
+
+
+def _mark(v: float, ref: float, better: int, spread: float | None = None) -> str:
+    """▲ / ▼ for better / worse than the reference (lower-is-better metrics flipped); ≈ when the gap is under
+    LEVEL_SD of the group's spread. A flat 5% band called pass completion 79.9 vs 83.3 level although that gap is
+    most of the league's spread (Ben, 16 Nov); the spread puts the band where the metric actually varies."""
+    if not (np.isfinite(v) and np.isfinite(ref)):
+        return "≈"
+    band = LEVEL_SD * spread if spread is not None and np.isfinite(spread) and spread > 0 else 0.0
+    if abs(v - ref) <= band:
+        return "≈"
     return "▲" if (v > ref) == (better > 0) else "▼"
 
 
@@ -228,11 +236,11 @@ def vs_group(me: pd.Series, pct: pd.Series, group: pd.DataFrame, keys: list[str]
         if m is None or k not in me or k not in group:
             continue
         v, med = float(me[k]), float(group[k].median())
-        unit = "%" if m.kind == "share" else " km/h" if m.kind == "max" else " p90"
+        unit = "%" if m.kind == "share" else " km/h" if m.kind == "max" else ""   # per 90 is in the lead
         p = pct.get(k, np.nan) if pct is not None else np.nan
-        items.append(f"{m.label} {_num(v)}{unit} {_mark(v, med, m.better)} median {_num(med)}"
+        items.append(f"{m.label} {_num(v)}{unit} {_mark(v, med, m.better, float(group[k].std()))} median {_num(med)}"
                      + (f", {ordinal(p)} pct" if np.isfinite(p) else ""))
-    lead = lead or (f"Vs {who} median" if len(who) <= 20 else "Vs group median")
+    lead = lead or (f"Vs {who} median, per 90" if len(who) <= 18 else "Vs group median, per 90")
     return [f"{lead}: " + "; ".join(items)] if items else []
 
 
@@ -246,7 +254,8 @@ def vs_league(row: pd.Series, table: pd.DataFrame, keys: list[str], labels: dict
             continue
         v, med = float(row[k]), float(table[k].median())
         rk = ranks.get(k + "_rank") if ranks is not None else None
-        items.append(f"{labels.get(k, k)} {_num(v)} {_mark(v, med, better.get(k, 1))} median {_num(med)}"
+        items.append(f"{labels.get(k, k)} {_num(v)} {_mark(v, med, better.get(k, 1), float(table[k].std()))} "
+                     f"median {_num(med)}"
                      + (f", #{int(rk)}/{len(table)}" if rk is not None and np.isfinite(rk) else ""))
     return [f"Vs league median, {per}: " + "; ".join(items)] if items else []
 

@@ -79,6 +79,15 @@ def vs_match(tid: int, *keys) -> list[str]:
     return TK.vs_league(r.iloc[0], TMT, list(keys), TLAB, TBETTER, per="per team-match") if len(r) else []
 
 
+def net_links() -> bool:
+    """The pass networks' link style: one line per pair, or an arrow each way (Ben, 16 Nov)."""
+    opts = ["Combined", "By direction"]
+    pick = st.segmented_control("Pass links", opts, key=init(f"rp_netdir_{name}", "Combined", opts),
+                                help="Combined: one line per pair of players, width = passes either way. By "
+                                     "direction: an arrow each way, width = passes that way.") or "Combined"
+    return pick == "By direction"
+
+
 def two_teams(build, take, key: str, keys: tuple = ()) -> None:
     """The same chart for both teams side by side, takeaways under each, each in its own card; `keys`: measures
     compared with the league's per-match median."""
@@ -118,7 +127,9 @@ elif sec == "In possession":
     nets = {t: FR.network(db, mid, t) for t in (m.home_id, m.away_id)}
     shared = (max([float(n[1].n.max()) for n in nets.values() if len(n[1])] or [1.0]),
               max([float(n[0].touches.max()) for n in nets.values() if len(n[0])] or [1.0]))
-    two_teams(lambda tid: MC.network(*nets[tid], col[tid], m.name(tid), m.length, m.width, scale=shared),
+    directed = net_links()
+    two_teams(lambda tid: MC.network(*nets[tid], col[tid], m.name(tid), m.length, m.width, scale=shared,
+                                     directed=directed),
               lambda tid: TK.network(*FR.network(db, mid, tid)[:2], m.width), "network", ("passes", "pass_pct"))
     UI.heading("Average shape in possession")
 
@@ -258,7 +269,7 @@ elif sec == "Player focus":
 
     def vs(*keys):  # this match, per 90, against the comparison group's median (Ben, 16 Nov)
         return TK.vs_group(pd.Series(me90), pd.Series(pct90), group, list(keys), S.METRIC, grp.lower(),
-                           lead="This match vs median")
+                           lead="This match vs median, per 90")
     UI.heading("His actions on the match charts", "highlighted; everyone else faded")
     tab_a, tab_b = st.columns(2, gap="medium")
     with tab_a, UI.card():
@@ -281,7 +292,8 @@ elif sec == "Player focus":
     c1, c2 = st.columns(2, gap="medium")
     with c1:
         net = FR.network(db, mid, tid)
-        chart(MC.network(*net, colour, m.name(tid), m.length, m.width, highlight=pid), f"net_{pid}",
+        chart(MC.network(*net, colour, m.name(tid), m.length, m.width, highlight=pid, directed=net_links()),
+              f"net_{pid}",
               notes=TK.focus_network(net[0], net[1], pid) + vs("passes", "pass_pct", "line_breaks"))
     with c2, UI.card():
         sh = FR.shape(db, mid, tid)

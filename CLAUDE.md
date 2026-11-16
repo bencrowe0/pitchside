@@ -171,6 +171,11 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   - pizza: comparisons as side-by-side half slices (cyan / orange, both values on the ring; an overlay blended
     into brown), pizza raised so the bottom names clear the legend;
   - off-ball runs: one click on a run type shows only it (`itemclick="toggleothers"`).
+- 2026-11-16, Ben's sixth round: pass networks have a "Pass links" toggle (combined, or an arrow each way with 3+
+  passes, side by side on the right of travel); "about level" (≈, yellow) now means within a quarter of the group's
+  or league's standard deviation (`takeaways.LEVEL_SD`; a flat 5% band called 79.9 vs 83.3 pass completion level);
+  takeaways drop "p90" (the lead says "per 90"); comparing players or teams on percentile rows joins the dots with a
+  line in the colour of whoever ranks higher, and the main interval steps back (thin, faint).
 - Gotcha (16 Nov): the timing harness and `tests/test_pages.py` run the real app; point `prefs._path` at a temp
   file or they overwrite the saved choices in `pitchside_state.json`.
 - Gotcha (16 Nov): `pitch.py` already had a `hover_lines(*parts)` defined later in the file; a new function of the

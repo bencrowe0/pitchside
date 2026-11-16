@@ -10,7 +10,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from pitchside.app.pitch import (AWAY, BG, CARRY, GREY, HOME, MUTED, PANEL, TEXT, Pitch, base_layout, cache_figures,
-                                 faded, spread,
+                                 PX_PER_M, faded, spread,
                                  hover_lines)
 from pitchside.football.frames import OUTCOMES, label
 
@@ -29,9 +29,11 @@ def _fade(pids: pd.Series, highlight: int | None, on: float = 1.0, off: float = 
 # -- pass network ---------------------------------------------------------------------------------------------------
 def network(nodes: pd.DataFrame, links: pd.DataFrame, meta: dict, colour: str, team: str, length: float,
             width: float, min_passes: int = 3, highlight: int | None = None,
-            scale: tuple[float, float] | None = None) -> go.Figure:
+            scale: tuple[float, float] | None = None, directed: bool = False) -> go.Figure:
     """`scale` = (most passes on one link, most touches by one player) to size lines and circles against: give both
-    teams the same (the match's maxima) so a width means the same number on both (Ben, 16 Nov)."""
+    teams the same (the match's maxima) so a width means the same number on both (Ben, 16 Nov). `directed`: one
+    arrow per direction (side by side, each on its right-hand side of travel, width = passes that way) instead of
+    one line per pair (Ben, 16 Nov)."""
     p = Pitch(length, width)
     top_n, top_t = scale if scale else (None, None)
     size = 22 + 22 * nodes.touches / max(top_t or nodes.touches.max(), 1)
@@ -40,7 +42,28 @@ def network(nodes: pd.DataFrame, links: pd.DataFrame, meta: dict, colour: str, t
     pos = shown.set_index("player_id")
     nm = dict(zip(nodes.player_id.astype(int), _lab(nodes)))
     lk = links[(links.n >= min_passes) & links.a.isin(pos.index) & links.b.isin(pos.index)]
-    if len(lk):
+    if len(lk) and directed:
+        top = top_n or lk.n.max()
+        rad = dict(zip(shown.player_id.astype(int), size.values / 2 / PX_PER_M))   # circle radius, metres
+        for a, b, ab, ba in zip(lk.a.astype(int), lk.b.astype(int), lk.n_ab, lk.n_ba):
+            for s_, t_, n in ((a, b, ab), (b, a, ba)):
+                if n < min_passes:
+                    continue
+                x0, y0, x1, y1 = pos.at[s_, "x"], pos.at[s_, "y"], pos.at[t_, "x"], pos.at[t_, "y"]
+                d = float(np.hypot(x1 - x0, y1 - y0))
+                if d < 1e-6:
+                    continue
+                ux, uy = (x1 - x0) / d, (y1 - y0) / d
+                off = 1.1                                  # metres to the right of travel, so a->b and b->a part
+                ox, oy = uy * off, -ux * off
+                sx, sy = x0 + ux * (rad[s_] + 0.4) + ox, y0 + uy * (rad[s_] + 0.4) + oy
+                ex, ey = x1 - ux * (rad[t_] + 0.8) + ox, y1 - uy * (rad[t_] + 0.8) + oy
+                wd = 1.0 + 6 * n / top
+                on = highlight is None or highlight in (s_, t_)
+                p.arrows([sx], [sy], [ex], [ey], colour, width=wd, head=10 + wd, legend=False,
+                         opacity=(0.35 + 0.6 * n / top) if on else 0.08,
+                         hover=[f"<b>{nm[s_]} → {nm[t_]}</b><br>{int(n)} completed passes this way"])
+    elif len(lk):
         top = top_n or lk.n.max()
         w = 1.5 + 9 * lk.n / top
         op = [0.25 + 0.6 * n / top if highlight is None or highlight in (int(a), int(b)) else 0.08
@@ -57,7 +80,8 @@ def network(nodes: pd.DataFrame, links: pd.DataFrame, meta: dict, colour: str, t
              for r in nodes.itertuples()]
     p.players(shown, colour, size=size.values, hover=hover, opacity=_fade(nodes.player_id, highlight))
     sub = (f"{meta['from_min']:.0f}'-{meta['to_min']:.0f}' (longest spell with the same XI) | {meta['passes']} "
-           f"passes | lines: {min_passes}+ between two players | size: touches"
+           + (f"passes | arrows: {min_passes}+ passes one way, width = passes that way" if directed else
+              f"passes | lines: {min_passes}+ between two players") + " | size: touches"
            + (" | widths and sizes on one scale for both teams" if scale else ""))
     return p.finish(f"{team}: pass network", sub)
 

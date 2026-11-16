@@ -41,8 +41,8 @@ def chart(fig, key: str, source: str, *, compare_key: str | None = None, labels:
 
 
 NAME = re.compile(r"(#\d+ (?:[A-Z][\w'’.\-]*)(?: [A-Z][\w'’.\-]*)*)")
-CMP = re.compile(r"(-?[\d.]+(?:%| p90| km/h)?) ([▲▼=])(?= median)")
-MARK = {"▲": "up", "=": "level", "▼": "down"}
+CMP = re.compile(r"(-?[\d.]+(?:%| p90| km/h)?) ([▲▼≈])(?= median)")
+MARK = {"▲": "up", "≈": "level", "▼": "down"}
 
 
 def note_html(item: str) -> str:
