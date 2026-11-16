@@ -145,12 +145,31 @@ def shots(db, mid: int) -> pd.DataFrame:
     """Possessions ending in a shot, at the shooter's last position, with `goal` set where `goals()` credits it."""
     df = db.df(f"""
         SELECT e.event_id, e.period, e.minute_start AS minute, e.frame_end AS frame, e.team_id, e.player_id,
-               l.short_name AS player, e.x_end AS x, e.y_end AS y
+               l.short_name AS player, e.x_end AS x, e.y_end AS y, e.game_interruption_after AS after
         FROM events e LEFT JOIN lineups l ON l.match_id = e.match_id AND l.player_id = e.player_id
         WHERE e.match_id = {int(mid)} AND e.type = 'player_possession' AND e.end_type = 'shot'
         ORDER BY e.frame_end""")
     g = goals(db, mid)
     df["goal"] = df.event_id.isin(g.event_id[~g.own_goal])
+    return df
+
+
+@_memo
+def carries(db, mid: int) -> pd.DataFrame:
+    """Possessions SkillCorner marks as carries, start to end, in the carrier's attacking frame (raw event
+    coordinates are already in it), with whether they entered the final third or the box."""
+    m = info(db, mid)
+    half = m.length / 2
+    third = half - m.length / 3
+    df = db.df(f"""
+        SELECT event_id, period, minute_start AS minute, frame_start AS frame, team_id, player_id,
+               x_start AS x0, y_start AS y0, x_end AS x1, y_end AS y1
+        FROM events WHERE match_id = {int(mid)} AND type = 'player_possession' AND coalesce(carry, false)
+          AND x_start IS NOT NULL AND x_end IS NOT NULL
+        ORDER BY frame_start""")
+    in_box = lambda x, y: (x >= half - BOX_DEPTH) & (y.abs() <= BOX_HALF_WIDTH)  # noqa: E731
+    df["into_final_third"] = (df.x0 < third) & (df.x1 >= third)
+    df["into_box"] = ~in_box(df.x0, df.y0) & in_box(df.x1, df.y1)
     return df
 
 
@@ -440,7 +459,8 @@ def average_shape(db, mid: int, team_id: int) -> pd.DataFrame:
     df = db.df(f"""
         WITH {_dirs(int(mid))}
         SELECT p.player_id, CASE WHEN f.possession_team_id = {int(team_id)} THEN 'in' ELSE 'out' END AS state,
-               avg(p.x_s * d.d) AS x, avg(p.y_s * d.d) AS y, avg(p.detected::INT) AS seen_share, count(*) AS frames
+               avg(p.x_s * d.d) AS x, avg(p.y_s * d.d) AS y, stddev_samp(p.x_s * d.d) AS sd_x,
+               stddev_samp(p.y_s * d.d) AS sd_y, avg(p.detected::INT) AS seen_share, count(*) AS frames
         FROM positions p
         JOIN frames f ON f.match_id = p.match_id AND f.frame = p.frame
         JOIN dirs d ON d.team_id = p.team_id AND d.period = p.period

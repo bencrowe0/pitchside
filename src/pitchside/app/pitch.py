@@ -1,0 +1,257 @@
+"""Interactive pitch kit (plotly): a pitch figure that takes coordinates in the standard attacking frame (metres,
+origin at the centre spot, attacking +x) and draws players, links, arrows, grids, hulls and ellipses with hover text.
+
+Every player-bearing trace carries `customdata` whose first two items are ("player", player_id) or ("match",
+match_id), so `nav.clicked()` can turn a click into "open his report / compare". Nothing here queries data: callers
+pass frames that meet the contracts in `football/frames.py`.
+"""
+from __future__ import annotations
+
+import math
+from typing import Iterable, Sequence
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+
+BG = "#141821"
+PANEL = "#1c2230"
+GRASS = "#18202c"
+LINE = "rgba(150,160,180,0.55)"
+TEXT = "#e7eaf1"
+MUTED = "#8d96ab"
+GREY = "#6b7385"
+HOME = "#33BBEE"
+AWAY = "#EE7733"
+PASS = "#3ccf6e"
+CARRY = "#33BBEE"
+FONT = "Barlow Semi Condensed, Arial Narrow, sans-serif"
+FS = 16          # base font size, px
+HOVER = dict(bgcolor="#0f131b", bordercolor="#3a4560", font=dict(size=15, family=FONT, color=TEXT))
+
+
+def faded(hex_colour: str, alpha: float) -> str:
+    h = hex_colour.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return f"rgba({r},{g},{b},{alpha})"
+
+
+def base_layout(fig: go.Figure, title: str = "", sub: str = "", height: int = 520, legend: bool = False) -> go.Figure:
+    """Dark theme, large type, title with a subtitle line (what is drawn, the sample)."""
+    fig.update_layout(
+        title=dict(text=f"<b>{title.upper()}</b>" + (f"<br><span style='font-size:14px;color:{MUTED}'>{sub}</span>"
+                                                    if sub else ""),
+                   x=0.01, xanchor="left", y=0.98, yanchor="top", font=dict(size=19, family=FONT, color=TEXT)),
+        paper_bgcolor=BG, plot_bgcolor=PANEL, font=dict(family=FONT, size=FS, color=TEXT),
+        margin=dict(l=10, r=10, t=78 if sub else 50, b=10), height=height, hoverlabel=HOVER,
+        showlegend=legend, dragmode=False,
+        legend=dict(orientation="h", yanchor="top", y=-0.02, x=0.5, xanchor="center", font=dict(size=14),
+                    bgcolor="rgba(0,0,0,0)", itemclick="toggle", itemdoubleclick="toggleothers"))
+    return fig
+
+
+class Pitch:
+    """A pitch figure. `half=True` shows the attacking half only; `vertical=True` turns the pitch so the team attacks
+    upwards (shot maps). All drawing methods take attacking-frame coordinates."""
+
+    def __init__(self, length: float = 105.0, width: float = 68.0, half: bool = False, vertical: bool = False):
+        self.length, self.width, self.half, self.vertical = float(length), float(width), half, vertical
+        self.fig = go.Figure()
+        self._draw()
+
+    # coordinates
+    def xy(self, x, y):
+        x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+        return (-y, x) if self.vertical else (x, y)
+
+    def _shape(self, kind: str, x0, y0, x1, y1, **kw) -> dict:
+        (a0, b0), (a1, b1) = self.xy(x0, y0), self.xy(x1, y1)
+        return dict(type=kind, x0=float(min(a0, a1)), y0=float(min(b0, b1)), x1=float(max(a0, a1)),
+                    y1=float(max(b0, b1)), layer="below", line=dict(color=LINE, width=1.4), **kw)
+
+    def _draw(self) -> None:
+        L, W = self.length / 2, self.width / 2
+        sh = [self._shape("rect", -L, -W, L, W, fillcolor=GRASS),
+              self._shape("line", 0, -W, 0, W)]
+        cx, cy = self.xy([0], [0])
+        sh.append(dict(type="circle", x0=float(cx[0]) - 9.15, y0=float(cy[0]) - 9.15, x1=float(cx[0]) + 9.15,
+                       y1=float(cy[0]) + 9.15, line=dict(color=LINE, width=1.4), layer="below"))
+        for s in (-1, 1):
+            g = s * L
+            sh += [self._shape("rect", g, -20.16, g - s * 16.5, 20.16),
+                   self._shape("rect", g, -9.16, g - s * 5.5, 9.16),
+                   self._shape("rect", g, -3.66, g + s * 1.2, 3.66, fillcolor="rgba(231,234,241,0.15)")]
+            px_, py_ = self.xy([g - s * 11], [0])
+            sh.append(dict(type="circle", x0=float(px_[0]) - .35, y0=float(py_[0]) - .35, x1=float(px_[0]) + .35,
+                           y1=float(py_[0]) + .35, line=dict(color=LINE, width=1), fillcolor=LINE, layer="below"))
+            # penalty arc outside the box
+            t = np.linspace(-0.93, 0.93, 30)
+            ax_, ay_ = self.xy(g - s * 11 - s * 9.15 * np.cos(t), 9.15 * np.sin(t))
+            keep = (np.abs(np.asarray(g - s * 11 - s * 9.15 * np.cos(t))) <= L - 16.5)
+            if keep.any():
+                path = "M " + " L ".join(f"{a:.2f},{b:.2f}" for a, b in zip(ax_[keep], ay_[keep]))
+                sh.append(dict(type="path", path=path, line=dict(color=LINE, width=1.4), layer="below"))
+        self.fig.update_layout(shapes=sh)
+        pad = 2.5
+        xr, yr = (-L - pad, L + pad), (-W - pad, W + pad)
+        if self.half:
+            xr = (-2, L + pad)
+        if self.vertical:
+            xr, yr = (-W - pad, W + pad), xr
+        self.fig.update_xaxes(range=list(xr), visible=False, fixedrange=True)
+        self.fig.update_yaxes(range=list(yr), visible=False, scaleanchor="x", scaleratio=1, fixedrange=True)
+
+    def height_for(self, width_px: int = 760) -> int:
+        """A figure height that keeps the pitch aspect for a given width (plus title room)."""
+        (x0, x1), (y0, y1) = self.fig.layout.xaxis.range, self.fig.layout.yaxis.range
+        return int(width_px * (y1 - y0) / (x1 - x0)) + 90
+
+    def attack_hint(self) -> None:
+        if self.vertical:
+            return
+        L, W = self.length / 2, self.width / 2
+        self.fig.add_annotation(x=8, y=-W - 1.6, ax=-8, ay=-W - 1.6, xref="x", yref="y", axref="x", ayref="y",
+                                showarrow=True, arrowhead=2, arrowwidth=1.4, arrowcolor=MUTED, text="")
+
+    # drawing
+    def players(self, df: pd.DataFrame, colour: str, size=26, hover: Sequence[str] | None = None,
+                name: str = "", outline: str = TEXT, show_numbers: bool = True, opacity: float = 1.0,
+                legend: bool = False, symbol: str = "circle") -> None:
+        """Player dots with shirt numbers inside. `hover`: one string per row (HTML allowed)."""
+        if df.empty:
+            return
+        X, Y = self.xy(df.x, df.y)
+        nums = [str(int(n)) if pd.notna(n) else "" for n in df.get("number", pd.Series([None] * len(df)))]
+        self.fig.add_trace(go.Scatter(
+            x=X, y=Y, mode="markers+text" if show_numbers else "markers", text=nums if show_numbers else None,
+            textfont=dict(color=BG, size=13, family=FONT), textposition="middle center",
+            marker=dict(size=size, color=colour, line=dict(color=outline, width=1.6), opacity=opacity, symbol=symbol),
+            customdata=[["player", int(p)] for p in df.player_id],
+            hovertext=list(hover) if hover is not None else None, hoverinfo="text" if hover is not None else "skip",
+            name=name, showlegend=legend))
+
+    def points(self, x, y, colour, size=10, hover=None, name="", symbol="circle", line_colour=None, line_width=0.0,
+               opacity=1.0, custom=None, legend=True, fill=True) -> None:
+        X, Y = self.xy(x, y)
+        if len(X) == 0:
+            return
+        self.fig.add_trace(go.Scatter(
+            x=X, y=Y, mode="markers", name=name, showlegend=legend,
+            marker=dict(size=size, color=colour if fill else "rgba(0,0,0,0)", symbol=symbol, opacity=opacity,
+                        line=dict(color=line_colour or colour, width=line_width or (0 if fill else 2))),
+            customdata=custom, hovertext=list(hover) if hover is not None else None,
+            hoverinfo="text" if hover is not None else "skip"))
+
+    def links(self, x0, y0, x1, y1, widths, colour, hover, opacities=None, custom=None) -> None:
+        """Lines between players; hover sits on an invisible marker at each midpoint (plotly doesn't hover lines)."""
+        X0, Y0 = self.xy(x0, y0)
+        X1, Y1 = self.xy(x1, y1)
+        ops = opacities if opacities is not None else [0.7] * len(X0)
+        for a, b, c, d, w, o in zip(X0, Y0, X1, Y1, widths, ops):
+            self.fig.add_trace(go.Scatter(x=[a, c], y=[b, d], mode="lines", line=dict(color=faded(colour, o),
+                                          width=w), hoverinfo="skip", showlegend=False))
+        self.fig.add_trace(go.Scatter(x=(X0 + X1) / 2, y=(Y0 + Y1) / 2, mode="markers",
+                                      marker=dict(size=14, color="rgba(0,0,0,0)"), hovertext=list(hover),
+                                      hoverinfo="text", customdata=custom, showlegend=False))
+
+    def arrows(self, x0, y0, x1, y1, colour, width=2.0, hover=None, name="", dash="solid", opacity=0.9,
+               legend=True, head=9, custom=None) -> None:
+        """Arrows as one line trace (None-separated) plus triangle heads rotated to each arrow's direction."""
+        X0, Y0 = self.xy(x0, y0)
+        X1, Y1 = self.xy(x1, y1)
+        if len(X0) == 0:
+            return
+        xs = np.column_stack([X0, X1, np.full(len(X0), np.nan)]).ravel()
+        ys = np.column_stack([Y0, Y1, np.full(len(Y0), np.nan)]).ravel()
+        group = name or colour
+        self.fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color=colour, width=width, dash=dash),
+                                      opacity=opacity, hoverinfo="skip", name=name, legendgroup=group,
+                                      showlegend=legend))
+        ang = np.degrees(np.arctan2(X1 - X0, Y1 - Y0))
+        self.fig.add_trace(go.Scatter(
+            x=X1, y=Y1, mode="markers", marker=dict(symbol="triangle-up", size=head, color=colour, angle=ang,
+                                                    opacity=opacity, line=dict(width=0)),
+            hovertext=list(hover) if hover is not None else None, hoverinfo="text" if hover is not None else "skip",
+            customdata=custom, legendgroup=group, showlegend=False, name=name))
+
+    def grid(self, x, y, values=None, bins=(6, 4), colour=HOME, hover_fmt="{:.2f}", label: str = "value",
+             show_text=True, statistic="sum") -> pd.DataFrame:
+        """A zone grid (sum or count of `values` per zone) as filled rectangles with the value written in each.
+        Returns the zone table (x0, x1, y0, y1, value, n)."""
+        L, W = self.length / 2, self.width / 2
+        x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+        v = np.ones_like(x) if values is None else np.asarray(values, dtype=float)
+        ok = np.isfinite(x) & np.isfinite(y) & np.isfinite(v)
+        x, y, v = x[ok], y[ok], v[ok]
+        xe, ye = np.linspace(-L, L, bins[0] + 1), np.linspace(-W, W, bins[1] + 1)
+        xi = np.clip(np.digitize(x, xe) - 1, 0, bins[0] - 1)
+        yi = np.clip(np.digitize(y, ye) - 1, 0, bins[1] - 1)
+        rows = []
+        for i in range(bins[0]):
+            for j in range(bins[1]):
+                sel = (xi == i) & (yi == j)
+                val = v[sel].sum() if statistic == "sum" else sel.sum() if statistic == "count" else \
+                    (v[sel].mean() if sel.any() else np.nan)
+                rows.append((xe[i], xe[i + 1], ye[j], ye[j + 1], val, int(sel.sum())))
+        z = pd.DataFrame(rows, columns=["x0", "x1", "y0", "y1", "value", "n"])
+        top = np.nanmax(z.value) if len(z) and np.isfinite(z.value).any() and np.nanmax(z.value) > 0 else 1.0
+        shapes = list(self.fig.layout.shapes)
+        for r in z.itertuples():
+            if not r.value or not np.isfinite(r.value):
+                continue
+            s = self._shape("rect", r.x0, r.y0, r.x1, r.y1, fillcolor=faded(colour, 0.08 + 0.72 * r.value / top))
+            s["line"] = dict(color=BG, width=1)
+            s["layer"] = "below"
+            shapes.insert(1, s)  # above the grass, below the markings
+        self.fig.update_layout(shapes=shapes)
+        cx, cy = self.xy((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)
+        text = [hover_fmt.format(v) if v and np.isfinite(v) else "" for v in z.value]
+        self.fig.add_trace(go.Scatter(
+            x=cx, y=cy, mode="text" if show_text else "markers", text=text if show_text else None,
+            textfont=dict(size=15, color=TEXT), marker=dict(size=40, color="rgba(0,0,0,0)", symbol="square"),
+            hovertext=[f"{label}: {t or 0}<br>{n} actions in this zone" for t, n in zip(text, z.n)],
+            hoverinfo="text", showlegend=False))
+        return z
+
+    def hull(self, x, y, colour, opacity=0.12) -> None:
+        from scipy.spatial import ConvexHull
+        pts = np.column_stack(self.xy(x, y))
+        pts = pts[np.isfinite(pts).all(axis=1)]
+        if len(pts) < 3:
+            return
+        h = pts[ConvexHull(pts).vertices]
+        path = "M " + " L ".join(f"{a:.2f},{b:.2f}" for a, b in h) + " Z"
+        self.fig.add_shape(type="path", path=path, fillcolor=faded(colour, opacity), line=dict(color=colour, width=1),
+                           layer="below")
+
+    def ellipses(self, x, y, sx, sy, colour, opacity=0.18) -> None:
+        """Axis-aligned 1-SD ellipses (how far a player strays from his average spot)."""
+        for a, b, c, d in zip(x, y, sx, sy):
+            if not (np.isfinite(c) and np.isfinite(d)):
+                continue
+            (X,), (Y,) = self.xy([a], [b])
+            rx, ry = (d, c) if self.vertical else (c, d)
+            self.fig.add_shape(type="circle", x0=X - rx, x1=X + rx, y0=Y - ry, y1=Y + ry, layer="below",
+                               fillcolor=faded(colour, opacity), line=dict(color=faded(colour, 0.5), width=1))
+
+    def line(self, x0, y0, x1, y1, colour=MUTED, dash="dash", width=1.2, label: str = "") -> None:
+        (a, c), (b, d) = self.xy([x0, x1], [y0, y1])
+        self.fig.add_shape(type="line", x0=a, y0=b, x1=c, y1=d, line=dict(color=colour, dash=dash, width=width))
+        if label:
+            self.fig.add_annotation(x=c, y=d, text=label, showarrow=False, font=dict(size=13, color=MUTED),
+                                    yshift=10)
+
+    def finish(self, title: str, sub: str = "", width_px: int = 760, legend: bool = False,
+               height: int | None = None) -> go.Figure:
+        self.attack_hint()
+        base_layout(self.fig, title, sub, height or self.height_for(width_px) + (40 if legend else 0), legend)
+        return self.fig
+
+
+def hover_lines(*parts: Iterable[str]) -> list[str]:
+    """Zip per-row strings into one hover text per row, joined by line breaks."""
+    return ["<br>".join(p for p in row if p) for row in zip(*parts)]
+
+
+def angle_deg(dx: float, dy: float) -> float:
+    return math.degrees(math.atan2(dy, dx))
