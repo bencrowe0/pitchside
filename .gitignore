@@ -6,5 +6,7 @@ __pycache__/
 .cache/
 # local paths; pitchside.example.toml is the committed template
 pitchside.toml
+# charts saved from the player and team pages (per machine)
+pitchside_saved.json
 # rendered clips
 output/

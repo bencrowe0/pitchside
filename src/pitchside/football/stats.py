@@ -85,6 +85,20 @@ PLAYER_METRICS: list[Metric] = [
            note="Fastest seen frame, flagged speed jumps excluded."),
 ]
 METRIC = {m.key: m for m in PLAYER_METRICS}
+GROUP_NOTES = {
+    "Passing": "How much he passes and how reliably: completed passes, completion %, and completions above "
+               "SkillCorner's expected completion for the options he chose.",
+    "Progression": "Moving the ball up the pitch: passes into the final third, line-breaking passes, carries.",
+    "Chance creation": "Getting the ball near goal: xThreat of his completed passes, passes into the box, crosses, "
+                       "shots (no xG in this data).",
+    "Movement": "Off-ball work: runs (all, in behind, rated dangerous), passing options he offered and how often "
+                "he received the ball when he was an option.",
+    "Defending": "On-ball engagements (pressure, pressing, counter-press), engagements that won the ball back, "
+                 "ball recoveries and interceptions, and those within 40 m of the opponent's goal.",
+    "Ball security": "Possessions that ended with the ball lost (lower is better).",
+    "Physical": "Distance, high-speed running (over 19.8 km/h), sprinting (over 25.2 km/h), top speed; tracking "
+                "includes estimated positions off camera.",
+}
 
 # Positions from SkillCorner role acronyms. SkillCorner's LM/RM are the left/right *central* midfielders (average
 # |y| 2-6 m in the Cup data, 16 Nov 2026), so they sit with central midfield, not with wingers.
@@ -175,6 +189,14 @@ TEAM_METRICS: list[tuple[str, str, int, str]] = [
     ("distance_km", "Distance (km)", 1, ""),
     ("hsr_km", "High-speed running (km)", 1, ""),
 ]
+TEAM_METRIC_GROUP = {
+    "possession": "In possession", "field_tilt": "In possession", "passes": "In possession",
+    "pass_pct": "In possession", "final_third": "In possession", "line_breaks": "In possession",
+    "box_passes": "Chance creation", "xthreat_for": "Chance creation", "shots_for": "Chance creation",
+    "runs_behind": "Chance creation", "xthreat_against": "Out of possession", "shots_against": "Out of possession",
+    "ppda": "Out of possession", "high_regains": "Out of possession", "counter_press_regains": "Out of possession",
+    "goals_for": "Results", "goals_against": "Results", "distance_km": "Physical", "hsr_km": "Physical",
+}
 
 
 # -- per-match tables -----------------------------------------------------------------------------------------------
@@ -437,6 +459,31 @@ def group_summary(prow: pd.Series, metrics=None) -> pd.DataFrame:
                      "balance": "Uneven" if rng > 50 else "Balanced" if len(ps) > 1 else "",
                      "noisy": sum(bool(prow[m.key + "_noisy"]) for m in metrics if m.group == grp)})
     return pd.DataFrame(rows)
+
+
+ROLE_POS = {"Central Defender": "CB", "Full Back": "FB", "Midfield": "MF", "Wide Attacker": "W",
+            "Center Forward": "CF"}
+ALL_ROLES: dict[str, dict[str, float]] = {f"{role} ({ROLE_POS[g]})": w for g, roles in ROLES.items()
+                                          for role, w in roles.items()}
+
+
+def role_scores_all(pct: pd.DataFrame) -> pd.DataFrame:
+    """Every role of every position (labelled 'Role (POS)') for every player in `pct`, with ranks within `pct`."""
+    out = pct[["player_id", "short_name"]].copy()
+    for role, weights in ALL_ROLES.items():
+        w = pd.Series(weights, dtype=float)
+        out[role] = (pct[list(w.index)] * w).sum(axis=1, min_count=1) / w.sum()
+        out[role + "_rank"] = out[role].rank(ascending=False, method="min")
+    return out
+
+
+def role_category(role: str) -> str:
+    """The metric group carrying most of a role's weight (for colouring)."""
+    w = ALL_ROLES[role]
+    by: dict[str, float] = {}
+    for k, v in w.items():
+        by[METRIC[k].group] = by.get(METRIC[k].group, 0) + v
+    return max(by, key=by.get)
 
 
 def role_scores(pct: pd.DataFrame, role_group: str) -> pd.DataFrame:

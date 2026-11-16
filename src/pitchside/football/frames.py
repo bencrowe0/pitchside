@@ -144,6 +144,46 @@ def network(db, mid: int, team_id: int) -> tuple[pd.DataFrame, pd.DataFrame, dic
     return check(nodes, "nodes"), check(links, "links"), meta
 
 
+def player_actions(db, pid: int, mids: tuple | None = None) -> dict[str, pd.DataFrame]:
+    """One player's actions across matches (all his, or `mids`), as contract frames for the same charts the match
+    report uses: passes, carries, runs, engagements, regains, shots. Attacking frame."""
+    e = R.player_events(db, pid, mids).copy()
+    lu = db.df(f"""SELECT match_id, player_id, team_id, number, short_name AS player FROM lineups
+                   WHERE player_id = {int(pid)}""")
+    e = e.merge(lu, on=["match_id"], how="left")
+    e["player_id"] = int(pid)
+    m = db.df("SELECT avg(pitch_length) AS l FROM matches").l.iloc[0]
+    half, third = m / 2, m / 2 - m / 3
+    in_box = lambda x, y: (x >= half - R.BOX_DEPTH) & (y.abs() <= R.BOX_HALF_WIDTH)  # noqa: E731
+    pos = e[e.type == "player_possession"]
+    p = pos[pos.end_type == "pass"].assign(x0=lambda d: d.xe, y0=lambda d: d.ye,
+                                           complete=lambda d: d.pass_outcome.eq("successful"))
+    p = p.dropna(subset=["x0", "y0", "x1", "y1"])
+    p["into_final_third"] = (p.x0 < third) & (p.x1 >= third)
+    p["into_box"] = ~in_box(p.x0, p.y0) & in_box(p.x1, p.y1)
+    c = pos[pos.carry.fillna(False)].assign(x1=lambda d: d.xe, y1=lambda d: d.ye).dropna(subset=["x0", "y0", "x1",
+                                                                                                "y1"])
+    c["into_final_third"] = (c.x0 < third) & (c.x1 >= third)
+    c["into_box"] = ~in_box(c.x0, c.y0) & in_box(c.x1, c.y1)
+    runs = e[e.type == "off_ball_run"].dropna(subset=["x0", "y0", "x1", "y1"])
+    eng = e[e.type == "on_ball_engagement"].copy()
+    eng["outcome"] = np.select([eng.end_type.fillna("").str.endswith("regain"),
+                                eng.end_type.fillna("").str.endswith("disruption"),
+                                eng.end_type.eq("foul_committed")], ["regain", "disruption", "foul"], "none")
+    eng = eng.assign(x=eng.x0, y=eng.y0).dropna(subset=["x", "y"])
+    reg = pos[pos.start_type.isin(R.REGAIN_STARTS)].assign(x=lambda d: d.x0, y=lambda d: d.y0)
+    shots = [shots_one for mid in (mids or tuple(e.match_id.dropna().unique()))
+             for shots_one in [FR_shots(db, int(mid), pid)] if len(shots_one)]
+    sh = pd.concat(shots) if shots else check(pd.DataFrame(columns=list(CONTRACTS["shots"][0])), "shots")
+    return {"passes": check(p, "passes"), "carries": check(c, "carries"), "runs": runs,
+            "engagements": check(eng, "engagements"), "regains": reg, "shots": sh}
+
+
+def FR_shots(db, mid: int, pid: int) -> pd.DataFrame:
+    s = shots(db, mid)
+    return s[s.player_id == pid]
+
+
 def leaders(db, mid: int, n: int = 12) -> pd.DataFrame:
     d = R.threat_leaders(db, mid, n).drop(columns=["short_name"])
     return _names(d, lineup(db, mid))

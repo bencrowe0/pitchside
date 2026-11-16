@@ -31,22 +31,41 @@ def _fmt90(v: float) -> str:
     return "-" if np.isnan(v) else (f"{v:.2f}" if abs(v) < 10 else f"{v:.0f}")
 
 
+CATEGORY = {"Passing": "#77AADD", "Progression": "#99DDFF", "Chance creation": "#44BB99", "Movement": "#EEDD88",
+            "Defending": "#EE8866", "Ball security": "#FFAABB", "Physical": "#BBCC33"}   # = app/report_charts.py
+NOISY = "#8d96ab"
+VALUE_RING = 100   # radius (of 100) of the value labels: the outer circle
+
+
+def _wrap(text: str, width: int = 13) -> str:
+    words, lines, cur = text.split(), [], ""
+    for w in words:
+        if cur and len(cur) + 1 + len(w) > width:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}".strip()
+    return "\n".join(lines + [cur])
+
+
 def pizza(player: pd.Series, pct: pd.Series, metrics: list[S.Metric], n_group: int, group_label: str,
           compare: tuple[pd.Series, pd.Series] | None = None):
-    """Percentile pizza: slice length = percentile in the comparison group, label = the per-90 value, colour = tier.
-    Noisy metrics (interval too wide, or under the minutes threshold) get a hatched slice and a "!" on the name."""
-    params = [m.label + (" !" if bool(pct[m.key + "_noisy"]) else "") for m in metrics]
+    """Percentile pizza (Ben's "waffle"): slice length = percentile in the comparison group, colour = metric
+    category, label = the value (per 90 for counts and distances, % for shares, km/h for top speed). Noisy metrics
+    (interval too wide, or under the minutes threshold) are hatched and faded, with "!" on the name."""
+    noisy = [bool(pct[m.key + "_noisy"]) for m in metrics]
+    params = [_wrap(m.label + (" !" if nz else "")) for m, nz in zip(metrics, noisy)]
     vals = [0 if np.isnan(pct[m.key]) else round(float(pct[m.key])) for m in metrics]
     alt = [_fmt90(player[m.key]) for m in metrics]
     baker = PyPizza(params=params, background_color=F.BG, straight_line_color=F.LINE, straight_line_lw=1,
                     last_circle_color=F.LINE, last_circle_lw=1.5, other_circle_lw=0.8, other_circle_color=F.LINE,
                     inner_circle_size=12)
-    colours = [tier(v) for v in vals]
-    kw = dict(values=vals, alt_text_values=alt, figsize=(12, 12.6), param_location=110, slice_colors=colours,
-              value_colors=["#ffffff"] * len(vals), value_bck_colors=colours, blank_alpha=0.25,
+    colours = [CATEGORY.get(m.group, "#33BBEE") for m in metrics]
+    kw = dict(values=vals, alt_text_values=alt, figsize=(12, 14.6), param_location=125, slice_colors=colours,
+              value_colors=[F.BG] * len(vals), value_bck_colors=colours, blank_alpha=0.22,
               kwargs_slices=dict(edgecolor=F.BG, zorder=2, linewidth=1.5),
-              kwargs_params=dict(color=F.TEXT, fontsize=14, va="center"),
-              kwargs_values=dict(color="#ffffff", fontsize=12, zorder=3,
+              kwargs_params=dict(color=F.TEXT, fontsize=20, va="center", linespacing=0.95),
+              kwargs_values=dict(color=F.BG, fontsize=18, fontweight="bold", zorder=3,
                                  bbox=dict(edgecolor=F.BG, boxstyle="round,pad=0.25", lw=1)))
     if compare is not None:
         cvals = [0 if np.isnan(compare[1][m.key]) else round(float(compare[1][m.key])) for m in metrics]
@@ -58,21 +77,34 @@ def pizza(player: pd.Series, pct: pd.Series, metrics: list[S.Metric], n_group: i
                                              bbox=dict(edgecolor=F.BG, facecolor="#ffffff", boxstyle="round,pad=0.2",
                                                        lw=1)))
     fig, ax = baker.make_pizza(**kw)
-    for slice_, m in zip([p for p in ax.patches if p.get_zorder() == 2][:len(metrics)], metrics):
-        if bool(pct[m.key + "_noisy"]):
+    # Value labels all sit on one ring at the outer edge (Ben, 16 Nov: at the slice tips short slices crowded the
+    # centre and overlapped; pushed out to a minimum radius they floated mid-air). The slice length shows the
+    # percentile; the ring is where to read the value. A compared player's values sit on a ring just inside.
+    for t in baker.get_value_texts():
+        t.set_position((t.get_position()[0], VALUE_RING))
+    if compare is not None:
+        for t in baker.get_compare_value_texts():
+            t.set_position((t.get_position()[0], VALUE_RING - 13))
+    for txt, m in zip(baker.get_param_texts(), metrics):   # names in their category colour
+        txt.set_color(CATEGORY.get(m.group, F.TEXT))
+    # noisy slices: hatched and faded, keeping their category colour (Ben, 16 Nov)
+    for slice_, nz in zip([p for p in ax.patches if p.get_zorder() == 2][:len(metrics)], noisy):
+        if nz:
             slice_.set_hatch("///")
-            slice_.set_alpha(0.55)
-    fig.text(0.5, 0.975, f"{player['name']}".upper(), ha="center", color=F.TEXT, fontsize=22, fontweight="bold")
-    fig.text(0.5, 0.948, f"{player['roles']} | {player['matches']} matches, {player['minutes']:.0f} min | "
-             f"vs {n_group} {group_label}", ha="center", color=F.MUTED, fontsize=13)
-    handles = [Patch(color=c, label=lab) for _, c, lab in TIERS]
-    handles.append(Patch(facecolor="none", edgecolor=F.TEXT, hatch="///", label="! noisy: interval too wide"))
+            slice_.set_alpha(0.5)
+    num = f"#{int(player['number'])} " if pd.notna(player.get("number")) else ""
+    fig.text(0.5, 0.977, f"{num}{player['name']}".upper(), ha="center", color=F.TEXT, fontsize=26, fontweight="bold")
+    fig.text(0.5, 0.95, f"{player['roles']} | {player['matches']} matches, {player['minutes']:.0f} min | "
+             f"vs {n_group} {group_label}", ha="center", color=F.MUTED, fontsize=16)
+    groups = list(dict.fromkeys(m.group for m in metrics))
+    handles = [Patch(color=CATEGORY[g], label=g) for g in groups]
+    handles.append(Patch(facecolor="none", edgecolor=F.TEXT, hatch="///", label="! noisy (interval too wide)"))
     if compare is not None:
         handles.append(Patch(facecolor="none", edgecolor="#ffffff", lw=2, label=f"outline: {compare[0]['name']}"))
-    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, labelcolor=F.TEXT, fontsize=12,
+    fig.legend(handles=handles, loc="lower center", ncol=4, frameon=False, labelcolor=F.TEXT, fontsize=15,
                bbox_to_anchor=(0.5, 0.0))
-    fig.text(0.5, 0.075, "Slices are percentiles in the comparison group; labels are per-90 values (shares in %).",
-             ha="center", color=F.MUTED, fontsize=11.5)
+    fig.text(0.5, 0.052, "Slice: percentile in the comparison group. Label: per 90 (counts, distances), % (shares), "
+             "km/h (top speed).", ha="center", color=F.MUTED, fontsize=14)
     return fig
 
 

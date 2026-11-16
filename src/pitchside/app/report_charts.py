@@ -1,145 +1,225 @@
-"""Plotly charts for the player and team report pages. Large type (Ben, 13 Nov: the report text was too small);
-every chart says its comparison group and sample, and marks values whose interval is too wide to read (checklist
-§3 "signal or noise", §6)."""
+"""Plotly charts for the player and team report pages.
+
+Conventions (Ben, 16 Nov): metric categories keep one colour everywhere (pizza, percentile rows, role scores);
+values sit in a column to the right of the plot, never on top of a dot or line; a noisy value is drawn grey (still
+clearly visible against the grey crowd: lighter, larger, outlined) and marked ⚠; players are circles of one size;
+every player/team point carries click-through customdata.
+"""
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
+from pitchside.app.pitch import BG, MUTED, PANEL, TEXT, base_layout, faded
 from pitchside.football import stats as S
+from pitchside.football.frames import label as plabel
 
 MAIN = "#33BBEE"
 COMPARE = ["#EE7733", "#EE3377", "#CCBB44", "#009988"]
-GREY = "#6b7385"
-TEXT = "#e7eaf1"
+CROWD = "#4a5368"            # everyone else in the comparison group
+NOISY = "#aab2c4"            # a noisy value: light grey, outlined, so it stands out from the crowd
 WARN = "⚠"
-FONT = 15
+# Paul Tol's "light" scheme, readable on the navy background; one colour per metric category
+CATEGORY = {"Passing": "#77AADD", "Progression": "#99DDFF", "Chance creation": "#44BB99", "Movement": "#EEDD88",
+            "Defending": "#EE8866", "Ball security": "#FFAABB", "Physical": "#BBCC33"}
+TEAM_CATEGORY = {"In possession": "#77AADD", "Chance creation": "#44BB99", "Out of possession": "#EE8866",
+                 "Results": "#EEDD88", "Physical": "#BBCC33"}
 
 
-def _layout(fig: go.Figure, title: str, sub: str = "", height: int = 500) -> go.Figure:
-    fig.update_layout(title={"text": f"{title}<br><sup style='color:#8d96ab'>{sub}</sup>", "font": {"size": 20}},
-                      height=height, font={"size": FONT}, margin={"l": 10, "r": 20, "t": 80, "b": 40},
-                      legend={"orientation": "h", "y": -0.08, "font": {"size": FONT}})
+def player_colour(i: int) -> str:
+    return MAIN if i == 0 else COMPARE[(i - 1) % len(COMPARE)]
+
+
+def _unit(m: S.Metric) -> str:
+    return "%" if m.kind == "share" else "km/h" if m.kind == "max" else "p90"
+
+
+def _v(x) -> str:
+    return "-" if x is None or (isinstance(x, float) and np.isnan(x)) else f"{x:.2f}" if abs(x) < 10 else f"{x:.1f}"
+
+
+def _rows_layout(fig, labels: list[str], title: str, sub: str, n_rows: int, right: int = 150):
+    fig.update_yaxes(categoryorder="array", categoryarray=labels[::-1], showgrid=False, tickfont=dict(size=15),
+                     fixedrange=True)
+    fig.update_xaxes(range=[0, 100], tickvals=[0, 25, 50, 75, 100], showgrid=True, gridcolor="#2a3142",
+                     zeroline=False, color=MUTED, title="percentile in the comparison group", fixedrange=True)
+    fig = base_layout(fig, title, sub, height=40 + 36 * n_rows + 110, legend=True)
+    fig.update_layout(margin=dict(r=right), legend=dict(orientation="h", y=1.0, x=1, xanchor="right",
+                                                        yanchor="bottom"))
     return fig
 
 
-# -- player -----------------------------------------------------------------------------------------------------------
-def percentile_bars(rows: list[tuple[str, pd.Series, pd.Series]], metrics: list[S.Metric], n_group: int,
-                    group_label: str) -> go.Figure:
-    """One row per metric: the player's percentile (dot) and its 90% interval as a percentile range (line), with
-    compared players as extra markers. rows = [(name, per-90 row, percentile row)], the first is the main player."""
-    labels = [f"{m.group}: {m.label}" for m in metrics]
+# -- percentile rows --------------------------------------------------------------------------------------------------
+def percentile_rows(rows: list[tuple[str, pd.Series, pd.Series]], metrics: list[S.Metric], n_group: int,
+                    group_label: str, title: str = "Percentiles with 90% intervals") -> go.Figure:
+    """One row per metric. Main player: dot = percentile, line = 90% interval as a percentile range, coloured by
+    category (grey and ⚠ when noisy). Compared players: smaller circles in their colour. Right-hand column: the main
+    player's value (per 90 / % / km/h) and percentile. rows = [(name, values row, percentile row)]."""
+    labels = [f"<span style='color:{CATEGORY.get(m.group, TEXT)}'>■</span> {m.label}" for m in metrics]
     fig = go.Figure()
-    fig.add_vrect(x0=35, x1=65, fillcolor="#ffffff", opacity=0.04, line_width=0)
-    for i, (name, prow, pct) in enumerate(rows):
-        c = MAIN if i == 0 else COMPARE[(i - 1) % len(COMPARE)]
+    fig.add_vrect(x0=35, x1=65, fillcolor="#ffffff", opacity=0.035, line_width=0)
+    name0, v0, p0 = rows[0]
+    for lab, m in zip(labels, metrics):
+        noisy = bool(p0[m.key + "_noisy"])
+        c = NOISY if noisy else CATEGORY.get(m.group, MAIN)
+        lo, hi = p0[m.key + "_plo"], p0[m.key + "_phi"]
+        if not (np.isnan(lo) or np.isnan(hi)):
+            fig.add_trace(go.Scatter(x=[lo, hi], y=[lab, lab], mode="lines", line=dict(color=c, width=4),
+                                     opacity=0.55, showlegend=False, hoverinfo="skip"))
+    for i, (name, vals, pct) in enumerate(rows):
         x = [pct[m.key] for m in metrics]
         noisy = [bool(pct[m.key + "_noisy"]) for m in metrics]
-        text = [f"{prow[m.key]:.2f}" if not np.isnan(prow[m.key]) else "-" for m in metrics]
-        hover = [f"{name}<br>{m.label}: {prow[m.key]:.2f} per 90{' (%)' if m.kind == 'share' else ''}"
-                 f"<br>percentile {pct[m.key]:.0f} (range {pct[m.key + '_plo']:.0f}-{pct[m.key + '_phi']:.0f})"
-                 f"{'<br>' + WARN + ' noisy' if nz else ''}" for m, nz in zip(metrics, noisy)]
+        hover = [f"<b>{name}</b><br>{m.label}: {_v(vals[m.key])} {_unit(m)}<br>percentile {pct[m.key]:.0f} "
+                 f"(90% range {pct[m.key + '_plo']:.0f}-{pct[m.key + '_phi']:.0f})"
+                 f"{'<br>' + WARN + ' noisy: interval too wide or too few minutes' if nz else ''}"
+                 f"<br><i>{m.note or ''}</i>" for m, nz in zip(metrics, noisy)]
         if i == 0:
-            for lab, m in zip(labels, metrics):
-                lo, hi = pct[m.key + "_plo"], pct[m.key + "_phi"]
-                if not (np.isnan(lo) or np.isnan(hi)):
-                    fig.add_trace(go.Scatter(x=[lo, hi], y=[lab, lab], mode="lines", line={"color": c, "width": 3},
-                                             opacity=0.45, showlegend=False, hoverinfo="skip"))
-        fig.add_trace(go.Scatter(
-            x=x, y=labels, mode="markers+text" if i == 0 else "markers", name=name, text=text,
-            textposition="middle right", textfont={"size": 12, "color": TEXT}, hovertext=hover, hoverinfo="text",
-            marker={"size": 15 if i == 0 else 12, "color": c, "symbol": ["circle-open" if nz else "circle"
-                                                                          for nz in noisy] if i == 0 else "diamond",
-                    "line": {"width": 2.5, "color": c}}))
-    ticks = [f"{lab} {WARN}" if bool(rows[0][2][m.key + "_noisy"]) else lab for lab, m in zip(labels, metrics)]
-    fig.update_yaxes(categoryorder="array", categoryarray=labels[::-1], tickvals=labels, ticktext=ticks)
-    fig.update_xaxes(range=[-2, 108], title="percentile in comparison group", dtick=10)
-    return _layout(fig, "Percentiles with 90% intervals",
-                   f"vs {n_group} {group_label} | line: interval as a percentile range | hollow dot and {WARN}: noisy "
-                   f"(range over {S.NOISY_RANGE:.0f} points, or under the minutes threshold) | labels: per-90 values",
-                   height=max(500, 34 * len(metrics) + 140))
+            colours = [NOISY if nz else CATEGORY.get(m.group, MAIN) for m, nz in zip(metrics, noisy)]
+            marker = dict(size=16, color=colours, line=dict(width=[2.5 if nz else 1 for nz in noisy],
+                                                           color=[TEXT if nz else BG for nz in noisy]))
+        else:
+            marker = dict(size=12, color=player_colour(i), line=dict(width=1.5, color=BG), opacity=0.95)
+        fig.add_trace(go.Scatter(x=x, y=labels, mode="markers", name=name, marker=marker, hovertext=hover,
+                                 hoverinfo="text"))
+    for lab, m in zip(labels, metrics):
+        nz = bool(p0[m.key + "_noisy"])
+        fig.add_annotation(x=1.005, xref="paper", y=lab, yref="y", xanchor="left", showarrow=False,
+                           text=f"<b>{_v(v0[m.key])}</b> {_unit(m)}  <span style='color:{MUTED}'>"
+                                f"{'' if np.isnan(p0[m.key]) else f'{p0[m.key]:.0f}th'}</span>{' ' + WARN if nz else ''}",
+                           font=dict(size=14, color=NOISY if nz else TEXT))
+    sub = (f"vs {n_group} {group_label} | dot: {name0}'s percentile, line: its 90% interval | grey ⚠: noisy | "
+           "right: his value and percentile")
+    return _rows_layout(fig, labels, title, sub, len(metrics))
 
 
-def group_ranges(gs: pd.DataFrame) -> go.Figure:
-    """Metric groups: average percentile (dot) and the range of the group's metrics (line), balance labels."""
+def group_rows(gs: pd.DataFrame) -> go.Figure:
+    """Metric groups: average percentile (dot) and lowest to highest metric (line), coloured by category; hovering
+    anywhere on a row shows what the group measures."""
+    labels = [f"<span style='color:{CATEGORY.get(g, TEXT)}'>■</span> {g}" for g in gs.group]
     fig = go.Figure()
-    for _, r in gs.iloc[::-1].iterrows():
-        fig.add_trace(go.Scatter(x=[r.lo, r.hi], y=[r.group, r.group], mode="lines", line={"color": GREY, "width": 3},
-                                 showlegend=False, hoverinfo="skip"))
-    fig.add_trace(go.Scatter(x=gs.avg, y=gs.group, mode="markers+text", marker={"size": 16, "color": MAIN},
-                             text=[f"{a:.0f}  {b}{'  ' + WARN + str(n) if n else ''}"
-                                   for a, b, n in zip(gs.avg, gs.balance, gs.noisy)],
-                             textposition="middle right", showlegend=False))
-    fig.update_xaxes(range=[0, 135], title="percentile")
-    return _layout(fig, "Metric groups", f"Dot: average percentile | line: lowest to highest metric | Uneven: range "
-                   f"over 50 | {WARN}n: noisy metrics in the group", height=60 * len(gs) + 140)
+    fig.add_trace(go.Bar(x=[100] * len(gs), y=labels, orientation="h", marker=dict(color="rgba(0,0,0,0)"),
+                         hovertext=[f"<b>{g}</b><br>{S.GROUP_NOTES.get(g, '')}" for g in gs.group],
+                         hoverinfo="text", showlegend=False, width=0.9))
+    for lab, r in zip(labels, gs.itertuples()):
+        c = CATEGORY.get(r.group, MAIN)
+        fig.add_trace(go.Scatter(x=[r.lo, r.hi], y=[lab, lab], mode="lines", line=dict(color=c, width=5),
+                                 opacity=0.5, showlegend=False, hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=gs.avg, y=labels, mode="markers", showlegend=False, hoverinfo="skip",
+                             marker=dict(size=17, color=[CATEGORY.get(g, MAIN) for g in gs.group],
+                                         line=dict(color=BG, width=1))))
+    for lab, r in zip(labels, gs.itertuples()):
+        fig.add_annotation(x=1.005, xref="paper", y=lab, yref="y", xanchor="left", showarrow=False,
+                           text=f"<b>{r.avg:.0f}</b> <span style='color:{MUTED}'>{r.balance}"
+                                f"{'  ' + WARN + str(r.noisy) if r.noisy else ''}</span>", font=dict(size=14))
+    fig = _rows_layout(fig, labels, "Metric groups", "Dot: average percentile | line: lowest to highest metric | "
+                       f"Uneven: range over 50 | {WARN}n: noisy metrics | hover a row for what it measures",
+                       len(gs), right=150)
+    fig.update_layout(showlegend=False, barmode="overlay")
+    return fig
 
 
-def role_bars(scores: pd.Series, roles: list[str], n: int) -> go.Figure:
-    vals = [scores[r] for r in roles]
-    ranks = [f"#{int(scores[r + '_rank'])}/{n}" if not np.isnan(scores[r + "_rank"]) else "" for r in roles]
-    fig = go.Figure(go.Bar(x=vals, y=roles, orientation="h", marker_color=MAIN,
-                           text=[f"{v:.0f}  {k}" for v, k in zip(vals, ranks)], textposition="outside"))
-    fig.update_xaxes(range=[0, 130], title="role score (weighted mean percentile)")
-    fig.update_yaxes(categoryorder="array", categoryarray=roles[::-1])
-    return _layout(fig, "Role scores", f"Weights are a first draft, not fitted (stats.ROLES) | rank among {n}",
-                   height=70 * len(roles) + 140)
+# -- role scores ------------------------------------------------------------------------------------------------------
+def role_rows(scores: pd.Series, roles: list[str], n: int, played: str) -> go.Figure:
+    """Every role, best fit first, coloured by the category carrying most of its weight; ranks on the right."""
+    roles = sorted([r for r in roles if not np.isnan(scores.get(r, np.nan))], key=lambda r: -scores[r])
+    cols = [CATEGORY.get(S.role_category(r), MAIN) for r in roles]
+    fig = go.Figure(go.Bar(x=[scores[r] for r in roles], y=roles, orientation="h", marker=dict(color=cols),
+                           hovertext=[f"<b>{r}</b><br>score {scores[r]:.0f}, rank {int(scores[r + '_rank'])}/{n}<br>"
+                                      + "<br>".join(f"{S.METRIC[k].label} ×{w:g}" for k, w in S.ALL_ROLES[r].items())
+                                      for r in roles], hoverinfo="text"))
+    for r in roles:
+        fig.add_annotation(x=1.005, xref="paper", y=r, yref="y", xanchor="left", showarrow=False,
+                           text=f"<b>{scores[r]:.0f}</b> <span style='color:{MUTED}'>#{int(scores[r + '_rank'])}/{n}"
+                                "</span>", font=dict(size=14))
+    for x in (25, 50, 75):
+        fig.add_vline(x=x, line=dict(color=MUTED, width=1, dash="dot" if x != 50 else "solid"), opacity=0.6)
+    fig = _rows_layout(fig, roles, "Role scores, best fit first",
+                       f"Weighted mean percentile; weights are a first draft (stats.ROLES) | played: {played} | "
+                       f"rank among {n}", len(roles), right=110)
+    fig.update_xaxes(title="role score")
+    fig.update_layout(showlegend=False)
+    return fig
+
+
+# -- where he sits ----------------------------------------------------------------------------------------------------
+def _group_hover(group: pd.DataFrame) -> list[str]:
+    return [f"<b>{plabel(n, s)}</b> ({t})<br>{m:.0f} min<br><i>click: open or compare</i>"
+            for n, s, t, m in zip(group.get("number", [None] * len(group)), group.short_name,
+                                  group.get("team", [""] * len(group)), group.minutes)]
 
 
 def beeswarm(group: pd.DataFrame, metric: S.Metric, highlight: list[tuple[str, pd.Series]],
              group_label: str) -> go.Figure:
-    """Every player in the group on one metric (jittered strip), the chosen players marked with their interval."""
+    """Every player in the group on one metric (jittered strip); chosen players as same-size circles in their
+    colour, with their 90% interval as a line under the strip."""
     rng = np.random.default_rng(7)
-    fig = go.Figure(go.Scatter(x=group[metric.key], y=rng.uniform(-0.35, 0.35, len(group)), mode="markers",
-                               marker={"size": 11, "color": GREY, "opacity": 0.7}, name=group_label,
-                               hovertext=group.short_name + " (" + group.minutes.round().astype(int).astype(str)
-                               + " min)", hoverinfo="text+x"))
+    ids = {int(r.player_id) for _, r in highlight}
+    rest = group[~group.player_id.isin(ids)]
+    fig = go.Figure(go.Scatter(
+        x=rest[metric.key], y=rng.uniform(-0.35, 0.35, len(rest)), mode="markers", name=group_label,
+        marker=dict(size=12, color=CROWD, line=dict(color="#5d6780", width=1)), hovertext=_group_hover(rest),
+        hoverinfo="text+x", customdata=[["player", int(p)] for p in rest.player_id]))
     for i, (name, row) in enumerate(highlight):
-        c = MAIN if i == 0 else COMPARE[(i - 1) % len(COMPARE)]
+        c = player_colour(i)
         lo, hi = row.get(metric.key + "_lo", np.nan), row.get(metric.key + "_hi", np.nan)
+        y = -0.5 - 0.12 * i
         if not (np.isnan(lo) or np.isnan(hi)):
-            fig.add_trace(go.Scatter(x=[lo, hi], y=[0.55 + 0.12 * i] * 2, mode="lines", line={"color": c, "width": 4},
+            fig.add_trace(go.Scatter(x=[lo, hi], y=[y, y], mode="lines", line=dict(color=c, width=4),
                                      showlegend=False, hoverinfo="skip"))
-        fig.add_trace(go.Scatter(x=[row[metric.key]], y=[0.55 + 0.12 * i], mode="markers", name=name,
-                                 marker={"size": 18, "color": c, "symbol": "diamond", "line": {"width": 1,
-                                                                                              "color": TEXT}}))
-    fig.add_vline(x=group[metric.key].median(), line_dash="dot", line_color=TEXT, opacity=0.5)
-    fig.update_yaxes(visible=False, range=[-0.6, 0.6 + 0.12 * len(highlight)])
-    unit = "%" if metric.kind == "share" else "max" if metric.kind == "max" else "per 90"
-    fig.update_xaxes(title=f"{metric.label} ({unit})")
-    return _layout(fig, f"{metric.label}: where they sit", f"Grey: {len(group)} {group_label} | diamond and line: "
-                   "value and 90% interval | dotted: group median", height=380)
+        fig.add_trace(go.Scatter(x=[row[metric.key]], y=[rng.uniform(-0.2, 0.2)], mode="markers", name=name,
+                                 marker=dict(size=12, color=c, line=dict(width=2, color=TEXT)),
+                                 hovertext=[f"<b>{name}</b>: {_v(row[metric.key])} {_unit(metric)}<br>90% interval "
+                                            f"{_v(lo)}-{_v(hi)} (line below)"], hoverinfo="text",
+                                 customdata=[["player", int(row.player_id)]]))
+    fig.add_vline(x=group[metric.key].median(), line_dash="dot", line_color=TEXT, opacity=0.5,
+                  annotation_text="median", annotation_font_color=MUTED)
+    fig.update_yaxes(visible=False, range=[-0.62 - 0.12 * len(highlight), 0.5], fixedrange=True)
+    fig.update_xaxes(title=f"{metric.label} ({_unit(metric)})", color=MUTED, gridcolor="#2a3142", fixedrange=True)
+    fig = base_layout(fig, f"{metric.label}: where they sit", f"{len(group)} {group_label} | lines under the strip: "
+                      "90% intervals | dotted: median", height=330, legend=True)
+    fig.update_layout(legend=dict(orientation="h", y=1.0, x=1, xanchor="right", yanchor="bottom"))
+    return fig
 
 
 def quadrant(group: pd.DataFrame, mx: S.Metric, my: S.Metric, highlight: list[tuple[str, pd.Series]],
-             group_label: str) -> go.Figure:
+             group_label: str, height: int = 520) -> go.Figure:
+    ids = {int(r.player_id) for _, r in highlight}
+    rest = group[~group.player_id.isin(ids)]
     fig = go.Figure(go.Scatter(
-        x=group[mx.key], y=group[my.key], mode="markers+text", text=group.short_name, textposition="top center",
-        textfont={"size": 11, "color": "#8d96ab"}, marker={"size": 8 + group.minutes / group.minutes.max() * 14,
-                                                           "color": GREY, "opacity": 0.75},
-        name=f"{group_label} (size: minutes)", hovertext=group.short_name, hoverinfo="text+x+y"))
+        x=rest[mx.key], y=rest[my.key], mode="markers+text", text=rest.short_name, textposition="top center",
+        textfont=dict(size=11, color="#7d8699"), marker=dict(size=12, color=CROWD, line=dict(color="#5d6780",
+                                                                                              width=1)),
+        name=group_label, hovertext=_group_hover(rest), hoverinfo="text+x+y",
+        customdata=[["player", int(p)] for p in rest.player_id]))
     for i, (name, row) in enumerate(highlight):
-        c = MAIN if i == 0 else COMPARE[(i - 1) % len(COMPARE)]
+        c = player_colour(i)
         fig.add_trace(go.Scatter(
-            x=[row[mx.key]], y=[row[my.key]], mode="markers", name=name,
-            error_x={"type": "data", "symmetric": False, "array": [row.get(mx.key + "_hi", np.nan) - row[mx.key]],
-                     "arrayminus": [row[mx.key] - row.get(mx.key + "_lo", np.nan)], "color": c, "thickness": 1.5},
-            error_y={"type": "data", "symmetric": False, "array": [row.get(my.key + "_hi", np.nan) - row[my.key]],
-                     "arrayminus": [row[my.key] - row.get(my.key + "_lo", np.nan)], "color": c, "thickness": 1.5},
-            marker={"size": 20, "color": c, "symbol": "diamond", "line": {"width": 1, "color": TEXT}}))
+            x=[row[mx.key]], y=[row[my.key]], mode="markers+text", name=name, text=[name], textposition="top center",
+            textfont=dict(size=13, color=c),
+            error_x=dict(type="data", symmetric=False, array=[row.get(mx.key + "_hi", np.nan) - row[mx.key]],
+                         arrayminus=[row[mx.key] - row.get(mx.key + "_lo", np.nan)], color=c, thickness=1.5),
+            error_y=dict(type="data", symmetric=False, array=[row.get(my.key + "_hi", np.nan) - row[my.key]],
+                         arrayminus=[row[my.key] - row.get(my.key + "_lo", np.nan)], color=c, thickness=1.5),
+            marker=dict(size=12, color=c, line=dict(width=2, color=TEXT)), customdata=[["player", int(row.player_id)]],
+            hovertext=[f"<b>{name}</b><br>{mx.label}: {_v(row[mx.key])}<br>{my.label}: {_v(row[my.key])}"],
+            hoverinfo="text"))
     fig.add_vline(x=group[mx.key].median(), line_dash="dot", line_color=TEXT, opacity=0.4)
     fig.add_hline(y=group[my.key].median(), line_dash="dot", line_color=TEXT, opacity=0.4)
-    fig.update_xaxes(title=mx.label)
-    fig.update_yaxes(title=my.label)
-    return _layout(fig, f"{my.label} vs {mx.label}", "Dotted: group medians | whiskers: 90% intervals", height=620)
+    fig.update_xaxes(title=f"{mx.label} ({_unit(mx)})", color=MUTED, gridcolor="#2a3142", fixedrange=True)
+    fig.update_yaxes(title=f"{my.label} ({_unit(my)})", color=MUTED, gridcolor="#2a3142", fixedrange=True)
+    fig = base_layout(fig, f"{my.label} vs {mx.label}", f"{len(group)} {group_label} | dotted: medians | "
+                      "whiskers: 90% intervals", height=height, legend=True)
+    fig.update_layout(legend=dict(orientation="h", y=1.0, x=1, xanchor="right", yanchor="bottom"))
+    return fig
 
 
 def history(pm: pd.DataFrame, metric: S.Metric, group_median: float, names: dict[int, str]) -> go.Figure:
-    """The metric per match (per 90 for counts and sums), in date order, per player; dotted line: group median."""
+    """The metric per match (per 90 for counts and sums), in date order, per player; dotted line: group median.
+    Points carry the match id: click to open that match."""
     fig = go.Figure()
     for i, (pid, g) in enumerate(pm.sort_values("date").groupby("player_id", sort=False)):
-        c = MAIN if i == 0 else COMPARE[(i - 1) % len(COMPARE)]
+        c = player_colour(i)
         if metric.kind == "share":
             y = 100 * g[metric.num] / g[metric.den].replace(0, np.nan)
         elif metric.kind == "max":
@@ -147,83 +227,118 @@ def history(pm: pd.DataFrame, metric: S.Metric, group_median: float, names: dict
         else:
             y = g[metric.num] * 90 / g.minutes.clip(lower=1)
         fig.add_trace(go.Scatter(
-            x=g.date, y=y, mode="lines+markers", name=names.get(pid, str(pid)), line={"color": c, "width": 2.5},
-            marker={"size": 8 + g.minutes / 10, "color": c, "opacity": 0.85},
-            hovertext=g.label + "<br>" + g.minutes.round().astype(int).astype(str) + " min", hoverinfo="text+y"))
-    fig.add_hline(y=group_median, line_dash="dot", line_color=TEXT, opacity=0.5, annotation_text="group median")
-    fig.update_yaxes(title=metric.label + (" per 90" if metric.kind in ("count", "sum") else ""))
-    return _layout(fig, f"{metric.label} match by match", "Marker size: minutes played (short appearances swing "
-                   "per-90 values most)", height=420)
+            x=g.date, y=y, mode="lines+markers", name=names.get(pid, str(pid)), line=dict(color=c, width=2.5),
+            marker=dict(size=8 + g.minutes / 10, color=c, opacity=0.9, line=dict(color=BG, width=1)),
+            customdata=[["match", int(m)] for m in g.match_id],
+            hovertext=[f"<b>{lb}</b><br>{mn:.0f} min | {_v(v)} {_unit(metric)}<br><i>click: open the match</i>"
+                       for lb, mn, v in zip(g.label, g.minutes, y)], hoverinfo="text"))
+    fig.add_hline(y=group_median, line_dash="dot", line_color=TEXT, opacity=0.5, annotation_text="group median",
+                  annotation_font_color=MUTED)
+    fig.update_yaxes(title=f"{metric.label} ({_unit(metric)})", color=MUTED, gridcolor="#2a3142", fixedrange=True)
+    fig.update_xaxes(color=MUTED, showgrid=False, fixedrange=True)
+    fig = base_layout(fig, f"{metric.label} match by match", "Marker size: minutes played (short appearances swing "
+                      "per-90 values most) | click a match to open it", height=380, legend=True)
+    fig.update_layout(legend=dict(orientation="h", y=1.0, x=1, xanchor="right", yanchor="bottom"))
+    return fig
 
 
-# -- team -------------------------------------------------------------------------------------------------------------
-def team_dots(t: pd.DataFrame, ranks: pd.DataFrame, team_ids: list[int]) -> go.Figure:
-    """Each team metric scaled to its league range (0 = worst, 100 = best): all teams grey, chosen teams coloured
-    with their 90% interval; ⚠ when the interval includes the league median."""
-    labels = [lab for _, lab, _, _ in S.TEAM_METRICS]
-    fig = go.Figure()
+# -- team ---------------------------------------------------------------------------------------------------------------
+def team_rows(t: pd.DataFrame, ranks: pd.DataFrame, team_ids: list[int], keys: list[str] | None = None,
+              title: str = "Team profile vs the league") -> go.Figure:
+    """Like percentile_rows for teams: each metric scaled to the league range (0 worst, 100 best); the main team's
+    dot and 90% interval coloured by category (grey ⚠ when its interval includes the league median); other teams as
+    small dots; compared teams as circles; value and rank on the right."""
+    metrics = [m for m in S.TEAM_METRICS if keys is None or m[0] in keys]
+    cat = {k: c for k, c in S.TEAM_METRIC_GROUP.items()}
+    labels = [f"<span style='color:{TEAM_CATEGORY.get(cat.get(k), TEXT)}'>■</span> {lab}" for k, lab, *_ in metrics]
+
     def scale(key, v, better):
         lo, hi = t[key].min(), t[key].max()
         s = 100 * (v - lo) / (hi - lo) if hi > lo else 50
         return s if better > 0 else 100 - s
-    xs, ys = [], []
-    for key, lab, better, _ in S.TEAM_METRICS:
-        for v in t[key]:
-            xs.append(scale(key, v, better)); ys.append(lab)
-    fig.add_trace(go.Scatter(x=xs, y=ys, mode="markers", marker={"size": 10, "color": GREY, "opacity": 0.6},
-                             name="all teams", hoverinfo="skip"))
+    fig = go.Figure()
+    xs, ys, hv, cd = [], [], [], []
+    for (key, lab, better, _), yl in zip(metrics, labels):
+        for tid, tn, v in zip(t.team_id, t.team, t[key]):
+            if tid in team_ids:
+                continue
+            xs.append(scale(key, v, better)); ys.append(yl); hv.append(f"{tn}: {_v(v)}"); cd.append(["team", int(tid)])
+    fig.add_trace(go.Scatter(x=xs, y=ys, mode="markers", marker=dict(size=10, color=CROWD,
+                             line=dict(color="#5d6780", width=1)), name="other teams", hovertext=hv,
+                             hoverinfo="text", customdata=cd))
+    main = ranks[ranks.team_id == team_ids[0]].iloc[0]
+    row0 = t[t.team_id == team_ids[0]].iloc[0]
     for i, tid in enumerate(team_ids):
-        c = MAIN if i == 0 else COMPARE[(i - 1) % len(COMPARE)]
         row = t[t.team_id == tid].iloc[0]
         rk = ranks[ranks.team_id == tid].iloc[0]
-        x, hover = [], []
-        for key, lab, better, _ in S.TEAM_METRICS:
+        x, hover, colours = [], [], []
+        for (key, lab, better, note), yl in zip(metrics, labels):
+            nz = bool(rk[key + "_noisy"])
+            c = (NOISY if nz else TEAM_CATEGORY.get(cat.get(key), MAIN)) if i == 0 else player_colour(i)
             x.append(scale(key, row[key], better))
-            lo, hi = scale(key, row[key + "_lo"], better), scale(key, row[key + "_hi"], better)
-            if not (np.isnan(lo) or np.isnan(hi)):
-                fig.add_trace(go.Scatter(x=[lo, hi], y=[lab, lab], mode="lines", line={"color": c, "width": 3},
-                                         opacity=0.45, showlegend=False, hoverinfo="skip"))
-            hover.append(f"{row.team}<br>{lab}: {row[key]:.2f} per match<br>rank {int(rk[key + '_rank'])}/{len(t)}"
-                         f"{'<br>' + WARN + ' not clearly different from the league median' if rk[key + '_noisy'] else ''}")
+            colours.append(c)
+            if i == 0:
+                lo, hi = scale(key, row[key + "_lo"], better), scale(key, row[key + "_hi"], better)
+                if not (np.isnan(lo) or np.isnan(hi)):
+                    fig.add_trace(go.Scatter(x=[max(min(lo, hi), 0), min(max(lo, hi), 100)], y=[yl, yl],
+                                             mode="lines", line=dict(color=c, width=4), opacity=0.55,
+                                             showlegend=False, hoverinfo="skip"))
+            hover.append(f"<b>{row.team}</b><br>{lab}: {_v(row[key])} per match<br>rank {int(rk[key + '_rank'])}/"
+                         f"{len(t)}{'<br>' + WARN + ' not clearly different from the league median' if nz else ''}"
+                         f"{'<br><i>' + note + '</i>' if note else ''}")
         fig.add_trace(go.Scatter(
-            x=x, y=labels, mode="markers+text" if i == 0 else "markers", name=f"{row.team} ({row.matches} matches)",
-            text=[f"{row[k]:.1f} #{int(rk[k + '_rank'])}" for k, *_ in S.TEAM_METRICS], textposition="middle right",
-            textfont={"size": 12}, hovertext=hover, hoverinfo="text",
-            marker={"size": 16 if i == 0 else 13, "color": c, "symbol": "circle" if i == 0 else "diamond"}))
-    main = ranks[ranks.team_id == team_ids[0]].iloc[0]
-    ticks = [f"{lab} {WARN}" if main[k + "_noisy"] else lab for k, lab, *_ in S.TEAM_METRICS]
-    fig.update_yaxes(categoryorder="array", categoryarray=labels[::-1], tickvals=labels, ticktext=ticks)
-    fig.update_xaxes(range=[-3, 118], title="position in the league range (0 worst, 100 best), per-match means")
-    return _layout(fig, "Team profile vs the league",
-                   f"{len(t)} teams | label: value per match and rank | line: 90% interval | {WARN}: interval includes "
-                   "the league median, or one match only", height=34 * len(labels) + 160)
+            x=x, y=labels, mode="markers", name=f"{row.team} ({row.matches} matches)", hovertext=hover,
+            hoverinfo="text", customdata=[["team", int(tid)]] * len(x),
+            marker=dict(size=16 if i == 0 else 12, color=colours, line=dict(width=1.5, color=BG if i else TEXT))))
+    for (key, lab, *_), yl in zip(metrics, labels):
+        nz = bool(main[key + "_noisy"])
+        fig.add_annotation(x=1.005, xref="paper", y=yl, yref="y", xanchor="left", showarrow=False,
+                           text=f"<b>{_v(row0[key])}</b> <span style='color:{MUTED}'>#{int(main[key + '_rank'])}"
+                                f"/{len(t)}</span>{' ' + WARN if nz else ''}", font=dict(size=14,
+                                                                                  color=NOISY if nz else TEXT))
+    fig = _rows_layout(fig, labels, title, f"{len(t)} teams, per-match means | 0 = league's worst, 100 = best | "
+                       f"line: 90% interval | grey ⚠: interval includes the league median, or one match | right: "
+                       f"value per match and rank", len(metrics), right=130)
+    fig.update_xaxes(title="position in the league range")
+    return fig
 
 
 def team_form(tm: pd.DataFrame, key: str, label: str, team_ids: list[int], names: dict[int, str]) -> go.Figure:
     fig = go.Figure()
     for i, tid in enumerate(team_ids):
-        c = MAIN if i == 0 else COMPARE[(i - 1) % len(COMPARE)]
+        c = player_colour(i)
         g = tm[tm.team_id == tid].sort_values("date")
-        fig.add_trace(go.Scatter(x=g.date, y=g[key], mode="lines+markers+text", name=names.get(tid, str(tid)),
-                                 text=g.result + " v " + g.opponent, textposition="top center", textfont={"size": 11},
-                                 line={"color": c, "width": 2.5}, marker={"size": 11, "color": c}))
-    fig.add_hline(y=tm[key].mean(), line_dash="dot", line_color=TEXT, opacity=0.5, annotation_text="league average")
-    fig.update_yaxes(title=label)
-    return _layout(fig, f"{label} match by match", "Labels: result and opponent", height=420)
+        fig.add_trace(go.Scatter(x=g.date, y=g[key], mode="lines+markers", name=names.get(tid, str(tid)),
+                                 line=dict(color=c, width=2.5), marker=dict(size=12, color=c, line=dict(color=BG,
+                                                                                                       width=1)),
+                                 customdata=[["match", int(m)] for m in g.match_id],
+                                 hovertext=[f"<b>{r} v {o}</b><br>{label}: {_v(v)}<br><i>click: open the match</i>"
+                                            for r, o, v in zip(g.result, g.opponent, g[key])], hoverinfo="text"))
+    fig.add_hline(y=tm[key].mean(), line_dash="dot", line_color=TEXT, opacity=0.5, annotation_text="league average",
+                  annotation_font_color=MUTED)
+    fig.update_yaxes(title=label, color=MUTED, gridcolor="#2a3142", fixedrange=True)
+    fig.update_xaxes(color=MUTED, showgrid=False, fixedrange=True)
+    fig = base_layout(fig, f"{label} match by match", "Hover for result and opponent | click a match to open it",
+                      height=360, legend=True)
+    fig.update_layout(legend=dict(orientation="h", y=1.0, x=1, xanchor="right", yanchor="bottom"))
+    return fig
 
 
 def team_quadrant(t: pd.DataFrame, kx: str, ky: str, lx: str, ly: str, team_ids: list[int]) -> go.Figure:
-    colours = [MAIN if tid == team_ids[0] else COMPARE[(team_ids.index(tid) - 1) % len(COMPARE)]
-               if tid in team_ids else GREY for tid in t.team_id]
-    fig = go.Figure(go.Scatter(x=t[kx], y=t[ky], mode="markers+text", text=t.team, textposition="top center",
-                               marker={"size": 10 + 3 * t.matches, "color": colours},
-                               error_x={"type": "data", "symmetric": False, "array": t[kx + "_hi"] - t[kx],
-                                        "arrayminus": t[kx] - t[kx + "_lo"], "color": GREY, "thickness": 1},
-                               error_y={"type": "data", "symmetric": False, "array": t[ky + "_hi"] - t[ky],
-                                        "arrayminus": t[ky] - t[ky + "_lo"], "color": GREY, "thickness": 1}))
+    colours = [player_colour(team_ids.index(tid)) if tid in team_ids else CROWD for tid in t.team_id]
+    fig = go.Figure(go.Scatter(
+        x=t[kx], y=t[ky], mode="markers+text", text=t.team, textposition="top center", textfont=dict(size=12),
+        marker=dict(size=10 + 3 * t.matches, color=colours, line=dict(color=TEXT, width=1)),
+        customdata=[["team", int(x)] for x in t.team_id],
+        hovertext=[f"<b>{n}</b> ({m} matches)<br>{lx}: {_v(a)}<br>{ly}: {_v(b)}<br><i>click: open the team</i>"
+                   for n, m, a, b in zip(t.team, t.matches, t[kx], t[ky])], hoverinfo="text",
+        error_x=dict(type="data", symmetric=False, array=t[kx + "_hi"] - t[kx], arrayminus=t[kx] - t[kx + "_lo"],
+                     color=CROWD, thickness=1),
+        error_y=dict(type="data", symmetric=False, array=t[ky + "_hi"] - t[ky], arrayminus=t[ky] - t[ky + "_lo"],
+                     color=CROWD, thickness=1)))
     fig.add_vline(x=t[kx].median(), line_dash="dot", line_color=TEXT, opacity=0.4)
     fig.add_hline(y=t[ky].median(), line_dash="dot", line_color=TEXT, opacity=0.4)
-    fig.update_xaxes(title=lx)
-    fig.update_yaxes(title=ly)
-    return _layout(fig, f"{ly} vs {lx}", "Per-match means | size: matches | whiskers: 90% intervals | dotted: "
-                   "medians", height=600)
+    fig.update_xaxes(title=lx, color=MUTED, gridcolor="#2a3142", fixedrange=True)
+    fig.update_yaxes(title=ly, color=MUTED, gridcolor="#2a3142", fixedrange=True)
+    return base_layout(fig, f"{ly} vs {lx}", "Per-match means | size: matches | whiskers: 90% intervals | dotted: "
+                       "medians", height=520)

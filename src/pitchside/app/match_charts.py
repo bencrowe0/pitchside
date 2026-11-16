@@ -368,3 +368,65 @@ def threat_leaders(d: pd.DataFrame, colours: dict, highlight: int | None = None)
     fig.update_xaxes(showgrid=False, visible=False, range=[0, d.xthreat.max() * 1.25 if len(d) else 1])
     fig.update_yaxes(tickfont=dict(size=14), color=TEXT)
     return base_layout(fig, "Threat leaders", "xThreat of each player's completed passes", height=60 + 30 * len(d))
+
+
+# -- player maps across matches -------------------------------------------------------------------------------------
+RUN_COLOURS = {"behind": "#EE3377", "run_ahead_of_the_ball": "#EE7733", "cross_receiver": "#CCBB44",
+               "coming_short": "#33BBEE", "dropping_off": "#0077BB", "support": "#BBBBBB", "overlap": "#009988",
+               "underlap": "#44AA99", "pulling_wide": "#AA4499", "pulling_half_space": "#882255"}
+
+
+def pass_map(passes: pd.DataFrame, colour: str, title: str, length: float, width: float,
+             only: str = "all") -> go.Figure:
+    """A player's passes: completed in colour, incomplete magenta dotted; `only` = all / progressive (10 m+ forward)
+    / line-breaking / into the final third or box."""
+    p = Pitch(length, width)
+    q = passes
+    if only == "progressive":
+        q = q[(q.x1 - q.x0) >= 10]
+    elif only == "line-breaking":
+        q = q[q.line_break.fillna(False).astype(bool)]
+    elif only == "entries":
+        q = q[q.into_final_third.fillna(False) | q.into_box.fillna(False)]
+    good, bad = q[q.complete], q[~q.complete]
+
+    def hov(df, what):
+        return [f"{int(mn)}' {what}" + (f" → {label(n, t)}" if isinstance(t, str) else "")
+                + (f"<br>xThreat {x:.3f}" if pd.notna(x) else "")
+                for mn, n, t, x in zip(df.minute, df.get("target_number", [None] * len(df)),
+                                       df.get("target", [None] * len(df)), df.xthreat)]
+    p.arrows(bad.x0, bad.y0, bad.x1, bad.y1, INCOMPLETE, width=1.6, dash="dot", opacity=0.75,
+             hover=hov(bad, "incomplete"), name=f"Incomplete ({len(bad)})", head=7)
+    p.arrows(good.x0, good.y0, good.x1, good.y1, colour, width=2, opacity=0.85, hover=hov(good, "completed"),
+             name=f"Completed ({len(good)})", head=7)
+    pct = 100 * len(good) / len(q) if len(q) else 0
+    return p.finish(title, f"{len(q)} passes, {pct:.0f}% completed | filter: {only} | click the legend to hide a kind",
+                    legend=True)
+
+
+def runs_map(runs: pd.DataFrame, title: str, length: float, width: float) -> go.Figure:
+    p = Pitch(length, width)
+    for sub, g in runs.groupby("subtype"):
+        c = RUN_COLOURS.get(sub, GREY)
+        hov = [f"{int(mn)}' {str(sub).replace('_', ' ')}<br>{'targeted' if t else 'not targeted'}"
+               f"{', received' if r else ''}{', dangerous' if d else ''}"
+               for mn, t, r, d in zip(g.minute, g.targeted.fillna(False), g.received.fillna(False),
+                                      g.dangerous.fillna(False))]
+        p.arrows(g.x0, g.y0, g.x1, g.y1, c, width=1.8, opacity=0.85, hover=hov, head=7,
+                 name=f"{str(sub).replace('_', ' ')} ({len(g)})")
+        rec = g[g.received.fillna(False)]
+        p.points(rec.x1, rec.y1, c, size=9, line_colour=TEXT, line_width=1, legend=False,
+                 hover=[f"received, {int(mn)}'" for mn in rec.minute])
+    return p.finish(title, f"{len(runs)} runs by type | {int(runs.targeted.fillna(False).sum())} targeted, "
+                    f"{int(runs.received.fillna(False).sum())} received (dots) | click the legend to hide a type",
+                    legend=True)
+
+
+def heatmap(x, y, colour: str, title: str, sub: str, length: float, width: float) -> go.Figure:
+    p = Pitch(length, width)
+    p.density(x, y, colour)
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    if np.isfinite(x).any():
+        p.points([np.nanmean(x)], [np.nanmean(y)], BG, size=16, line_colour=TEXT, line_width=2,
+                 hover=["average position"], legend=False)
+    return p.finish(title, sub)

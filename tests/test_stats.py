@@ -112,3 +112,32 @@ def test_pizza_and_team_maps_render(db):
     for k in F.PLAYER_PANELS:
         assert F.player_png(k, db, 14736, (1886347,), F.HOME, "LV")[:4] == b"\x89PNG"
     assert isinstance(pd.DataFrame(), pd.DataFrame)
+
+
+def test_comparison_groups_are_compatible_and_filtered(db):
+    """R6: a winger may be compared with wingers, attackers, midfielders, but never centre-backs; members() keeps
+    only players whose main position is in the group and who have the minutes."""
+    assert "Centre-backs" not in S.group_options("LW")
+    assert S.group_options("LW")[0] == "Wingers" and "Attackers" in S.group_options("LW")
+    assert S.group_options("LM")[0] == "Central midfielders"   # SkillCorner's LM is a central midfielder
+    P = S.players(db, 0)
+    g = S.members(P, "Wingers", 180)
+    assert len(g) and set(g.position) == {"Winger"} and (g.minutes >= 180).all()
+    assert not S.members(P, "All outfield players", 0).position.eq("Other").any()
+
+
+def test_every_role_scored_with_position_tag(db):
+    P = S.players(db, 0)
+    g = S.members(P, "All outfield players", 180)
+    rs = S.role_scores_all(S.percentiles(g, g))
+    assert all(r.endswith(")") for r in S.ALL_ROLES) and set(S.ALL_ROLES) <= set(rs.columns)
+    assert rs[list(S.ALL_ROLES)].notna().all().all()
+
+
+def test_player_actions_frames(db):
+    from pitchside.football import frames as FR
+    P = S.players(db, 0)
+    pid = int(P[P.position.eq("Winger")].sort_values("minutes").player_id.iloc[-1])
+    A = FR.player_actions(db, pid)
+    assert len(A["passes"]) and A["passes"][["x0", "y0", "x1", "y1"]].notna().all().all()
+    assert A["passes"].number.notna().all()
