@@ -14,8 +14,9 @@ def _tables(config_path, name, fp, version):
     db = state._db(config_path, name, fp)
     names = db.df("SELECT team_id, short_name AS team FROM teams")
     players = S.players(db, 0).merge(names, on="team_id", how="left")
-    return {"player_match": S.player_match(db), "players": players, "team_match": S.team_match(db),
-            "teams": S.teams(db)}
+    pm = S.player_match(db)
+    return {"player_match": pm, "players": players, "team_match": S.team_match(db), "teams": S.teams(db),
+            "reliability": S.metric_reliability(pm)}
 
 
 def tables(name: str) -> dict[str, pd.DataFrame]:

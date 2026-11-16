@@ -9,7 +9,8 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-from pitchside.app.pitch import (AWAY, BG, CARRY, GREY, HOME, MUTED, PANEL, TEXT, Pitch, base_layout, faded, spread,
+from pitchside.app.pitch import (AWAY, BG, CARRY, GREY, HOME, MUTED, PANEL, TEXT, Pitch, base_layout, cache_figures,
+                                 faded, spread,
                                  hover_lines)
 from pitchside.football.frames import OUTCOMES, label
 
@@ -27,16 +28,20 @@ def _fade(pids: pd.Series, highlight: int | None, on: float = 1.0, off: float = 
 
 # -- pass network ---------------------------------------------------------------------------------------------------
 def network(nodes: pd.DataFrame, links: pd.DataFrame, meta: dict, colour: str, team: str, length: float,
-            width: float, min_passes: int = 3, highlight: int | None = None) -> go.Figure:
+            width: float, min_passes: int = 3, highlight: int | None = None,
+            scale: tuple[float, float] | None = None) -> go.Figure:
+    """`scale` = (most passes on one link, most touches by one player) to size lines and circles against: give both
+    teams the same (the match's maxima) so a width means the same number on both (Ben, 16 Nov)."""
     p = Pitch(length, width)
-    size = 22 + 22 * nodes.touches / max(nodes.touches.max(), 1)
+    top_n, top_t = scale if scale else (None, None)
+    size = 22 + 22 * nodes.touches / max(top_t or nodes.touches.max(), 1)
     shown = nodes.copy()   # circles nudged apart where they'd overlap; hover keeps the true average spot
     shown["x"], shown["y"] = spread(nodes.x, nodes.y, size.values)
     pos = shown.set_index("player_id")
     nm = dict(zip(nodes.player_id.astype(int), _lab(nodes)))
     lk = links[(links.n >= min_passes) & links.a.isin(pos.index) & links.b.isin(pos.index)]
     if len(lk):
-        top = lk.n.max()
+        top = top_n or lk.n.max()
         w = 1.5 + 9 * lk.n / top
         op = [0.25 + 0.6 * n / top if highlight is None or highlight in (int(a), int(b)) else 0.08
               for n, a, b in zip(lk.n, lk.a, lk.b)]
@@ -52,7 +57,8 @@ def network(nodes: pd.DataFrame, links: pd.DataFrame, meta: dict, colour: str, t
              for r in nodes.itertuples()]
     p.players(shown, colour, size=size.values, hover=hover, opacity=_fade(nodes.player_id, highlight))
     sub = (f"{meta['from_min']:.0f}'-{meta['to_min']:.0f}' (longest spell with the same XI) | {meta['passes']} "
-           f"passes | lines: {min_passes}+ between two players | size: touches")
+           f"passes | lines: {min_passes}+ between two players | size: touches"
+           + (" | widths and sizes on one scale for both teams" if scale else ""))
     return p.finish(f"{team}: pass network", sub)
 
 
@@ -461,9 +467,11 @@ def runs_map(runs: pd.DataFrame, title: str, length: float, width: float) -> go.
         # same legend group as the arrows, so hiding or isolating a run type hides its dots too (Ben, 16 Nov)
         p.points(rec.x1, rec.y1, c, size=9, line_colour=TEXT, line_width=1, legend=False, group=nm,
                  hover=[f"received, {int(mn)}'" for mn in rec.minute])
-    return p.finish(title, f"{len(runs)} runs by type | {int(runs.targeted.fillna(False).sum())} targeted, "
-                    f"{int(runs.received.fillna(False).sum())} received (dots) | click the legend to hide a type",
-                    legend=True)
+    fig = p.finish(title, f"{len(runs)} runs by type | {int(runs.targeted.fillna(False).sum())} targeted, "
+                   f"{int(runs.received.fillna(False).sum())} received (dots) | click a type to show only it, click "
+                   "it again for all", legend=True)
+    fig.update_layout(legend=dict(itemclick="toggleothers", itemdoubleclick="toggle"))   # one click (Ben, 16 Nov)
+    return fig
 
 
 def heatmap(x, y, colour: str, title: str, sub: str, length: float, width: float) -> go.Figure:
@@ -537,3 +545,9 @@ def entry_zones(passes: pd.DataFrame, carries: pd.DataFrame, colour: str, title:
     return p.finish(title, f"Completed passes ({len(ps)}) and carries ({len(cs)}) into the final third or box, "
                     f"by where they arrived | per match over {n_matches} | zones follow the box lines"
                     + (f" | {short} arrived just short of the line (not shown)" if short else ""))
+
+
+# every chart above is a pure function of its frames and options: remember built figures (pitch.figcache)
+cache_figures(globals(), ["network", "shape", "entries", "threat_passes", "engagements", "shots", "game_control",
+                          "xthreat_flow", "threat_leaders", "pass_map", "runs_map", "heatmap", "slot_shape",
+                          "regain_zones", "entry_zones"])

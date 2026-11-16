@@ -83,6 +83,7 @@ def _names(df: pd.DataFrame, lu: pd.DataFrame, id_col: str = "player_id", prefix
     return df.drop(columns=drop).merge(look, on=id_col, how="left")
 
 
+@R._memo   # same frames asked for by several charts and on every rerun (caching, 16 Nov)
 def shots(db, mid: int) -> pd.DataFrame:
     """Shots with outcome from the restart that followed (the only outcome signal in these events), distance and
     angle to the goal centre. No xG in SkillCorner data: `xg` stays empty."""
@@ -98,6 +99,7 @@ def shots(db, mid: int) -> pd.DataFrame:
     return check(s, "shots")
 
 
+@R._memo   # same frames asked for by several charts and on every rerun (caching, 16 Nov)
 def goals(db, mid: int) -> pd.DataFrame:
     g = R.goals(db, mid).copy()
     lu = lineup(db, mid)
@@ -106,6 +108,7 @@ def goals(db, mid: int) -> pd.DataFrame:
     return check(g, "goals")
 
 
+@R._memo   # same frames asked for by several charts and on every rerun (caching, 16 Nov)
 def passes(db, mid: int) -> pd.DataFrame:
     p = R.passes(db, mid).copy()
     lu = lineup(db, mid)
@@ -115,16 +118,19 @@ def passes(db, mid: int) -> pd.DataFrame:
     return check(p, "passes")
 
 
+@R._memo   # same frames asked for by several charts and on every rerun (caching, 16 Nov)
 def carries(db, mid: int) -> pd.DataFrame:
     c = R.carries(db, mid).copy()
     return check(_names(c, lineup(db, mid)), "carries")
 
 
+@R._memo   # same frames asked for by several charts and on every rerun (caching, 16 Nov)
 def engagements(db, mid: int) -> pd.DataFrame:
     e = R.engagements(db, mid).copy()
     return check(_names(e, lineup(db, mid)), "engagements")
 
 
+@R._memo   # same frames asked for by several charts and on every rerun (caching, 16 Nov)
 def network(db, mid: int, team_id: int) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     """Nodes (average position in possession, touches, passes made and received) and links (completed passes
     between two players, both directions summed, with each direction kept)."""
@@ -144,6 +150,7 @@ def network(db, mid: int, team_id: int) -> tuple[pd.DataFrame, pd.DataFrame, dic
     return check(nodes, "nodes"), check(links, "links"), meta
 
 
+@R._memo   # same frames asked for by several charts and on every rerun (caching, 16 Nov)
 def player_actions(db, pid: int, mids: tuple | None = None) -> dict[str, pd.DataFrame]:
     """One player's actions across matches (all his, or `mids`), as contract frames for the same charts the match
     report uses: passes, carries, runs, engagements, regains, receptions (where his possessions began from a
@@ -162,6 +169,10 @@ def player_actions(db, pid: int, mids: tuple | None = None) -> dict[str, pd.Data
     p = p.dropna(subset=["x0", "y0", "x1", "y1"])
     p["into_final_third"] = (p.x0 < third) & (p.x1 >= third)
     p["into_box"] = ~in_box(p.x0, p.y0) & in_box(p.x1, p.y1)
+    # line breaks and targets came only with the match frames, so his "line-breaking" filter showed none (Ben, 16 Nov)
+    p["line_break"] = p.line_break.fillna(False).astype(bool)
+    tl = db.df("SELECT DISTINCT player_id AS target_id, number AS target_number, short_name AS target FROM lineups")
+    p = p.merge(tl.drop_duplicates("target_id"), on="target_id", how="left")
     c = pos[pos.carry.fillna(False)].assign(x1=lambda d: d.xe, y1=lambda d: d.ye).dropna(subset=["x0", "y0", "x1",
                                                                                                 "y1"])
     c["into_final_third"] = (c.x0 < third) & (c.x1 >= third)
@@ -186,11 +197,13 @@ def FR_shots(db, mid: int, pid: int) -> pd.DataFrame:
     return s[s.player_id == pid]
 
 
+@R._memo   # same frames asked for by several charts and on every rerun (caching, 16 Nov)
 def leaders(db, mid: int, n: int = 12) -> pd.DataFrame:
     d = R.threat_leaders(db, mid, n).drop(columns=["short_name"])
     return _names(d, lineup(db, mid))
 
 
+@R._memo   # same frames asked for by several charts and on every rerun (caching, 16 Nov)
 def shape(db, mid: int, team_id: int) -> pd.DataFrame:
     s = R.average_shape(db, mid, team_id).rename(columns={"short_name": "player", "role_acronym": "role"})
     return check(s, "shape")

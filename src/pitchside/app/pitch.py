@@ -400,3 +400,63 @@ def hover_lines(*parts: Iterable[str]) -> list[str]:
 
 def angle_deg(dx: float, dy: float) -> float:
     return math.degrees(math.atan2(dy, dx))
+
+
+# -- figure cache ----------------------------------------------------------------------------------------------------
+# Building a plotly pitch figure (markings, ellipses, layout, hover wrapping) was most of each rerun's 0.3-0.5 s, and
+# Streamlit reruns the page on every click (Ben, 16 Nov: "improve caching"). Chart builders are pure functions of
+# their frames and options, so each figure is remembered by a fingerprint of its inputs and handed back as is.
+# Callers must not change a returned figure; the views only pass it to st.plotly_chart.
+FIG_CACHE_SIZE = 256
+
+
+def _fingerprint(v):
+    import pickle
+    if isinstance(v, (pd.DataFrame, pd.Series)):
+        try:
+            h = int(pd.util.hash_pandas_object(v, index=True).sum())
+        except TypeError:   # unhashable cells (lists): fall back to the pickled bytes
+            h = hash(pickle.dumps(v))
+        cols = tuple(map(str, v.columns)) if isinstance(v, pd.DataFrame) else (str(v.name),)
+        return ("pd", v.shape, cols, h)
+    if isinstance(v, np.ndarray):
+        return ("np", v.shape, str(v.dtype), hash(v.tobytes()))
+    if isinstance(v, (list, tuple)):
+        return (type(v).__name__,) + tuple(_fingerprint(x) for x in v)
+    if isinstance(v, dict):
+        return ("dict",) + tuple(sorted((str(k), _fingerprint(x)) for k, x in v.items()))
+    try:
+        hash(v)
+        return v
+    except TypeError:
+        return ("pickle", hash(pickle.dumps(v)))
+
+
+def figcache(fn):
+    """Remember `fn`'s figure per fingerprint of its arguments (least recently used dropped past FIG_CACHE_SIZE)."""
+    import functools
+    from collections import OrderedDict
+    store: OrderedDict = OrderedDict()
+
+    @functools.wraps(fn)
+    def wrap(*args, **kwargs):
+        try:
+            key = (_fingerprint(args), _fingerprint(kwargs))
+        except Exception:   # anything that can't be fingerprinted is simply built
+            return fn(*args, **kwargs)
+        if key in store:
+            store.move_to_end(key)
+            return store[key]
+        fig = fn(*args, **kwargs)
+        store[key] = fig
+        if len(store) > FIG_CACHE_SIZE:
+            store.popitem(last=False)
+        return fig
+    wrap.cache = store
+    return wrap
+
+
+def cache_figures(namespace: dict, names) -> None:
+    """Wrap the named chart builders of a module in `figcache` (call at the end of the module)."""
+    for n in names:
+        namespace[n] = figcache(namespace[n])

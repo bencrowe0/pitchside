@@ -73,6 +73,9 @@ ul.ps-notes .ps-lead {{ color: {MUTED}; text-transform: uppercase; letter-spacin
 ul.ps-notes .ps-name {{ color: {TEXT}; font-weight: 600; }}
 ul.ps-notes .ps-item {{ display: inline-block; background: {BG}; border: 1px solid {LINE}; border-radius: 6px;
                         padding: 0 0.45rem; margin: 0.1rem 0.3rem 0.1rem 0; line-height: 1.55; }}
+ul.ps-notes .ps-up {{ color: #3ccf6e; font-weight: 600; }}
+ul.ps-notes .ps-level {{ color: #e8d44d; font-weight: 600; }}
+ul.ps-notes .ps-down {{ color: #ff6b6b; font-weight: 600; }}
 .ps-pick {{ font-weight: 700; color: {TEXT}; margin-right: 0.3rem; }}
 /* hover boxes may run past a chart's edge instead of being cut off at it (Ben, 16 Nov) */
 .stPlotlyChart, [data-testid="stPlotlyChart"], .js-plotly-plot, .js-plotly-plot .plot-container,

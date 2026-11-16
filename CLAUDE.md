@@ -150,6 +150,29 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
     maps unlabelled; pass flow arrows redrawn (filled heads, outline, length = consistency, width 1-7 pt = volume);
   - section review: added "where he received the ball" (Movement; run types moved to a takeaway). Nothing else
     added: the other sections already cover their metrics, and Ben asked for no clutter.
+- 2026-11-16, Ben's fifth round (all built):
+  - **caching** (measured first with `tests/test_pages.py`'s harness): warm reruns were 0.1-0.5 s server-side and
+    chart payloads under 0.2 MB, so the cost was rebuilding figures and frames on every click. Frame builders are
+    memoised (`R._memo`), chart builders cached by an input fingerprint (`pitch.figcache` / `cache_figures`;
+    callers must not change a returned figure), `percentiles` builds its columns in one go. Match report reruns
+    went from 0.14-0.53 s to 0.08-0.17 s;
+  - **role scoring checked**: scores spread (SD ~20) and best fits vary, but at 3-4 matches a half the best-fit
+    role agreed between alternate matches for only 33-75% of players; some inputs barely repeat (runs in behind
+    r 0.04, passes into the box 0.07, completion vs expected 0.13; runs, carries, HSR 0.55-0.65). Role weights are
+    now multiplied by each metric's split-half reliability (`stats.metric_reliability`, Spearman-Brown, floor 0.1),
+    computed from the data so another source gets its own. Mean role-score reliability 0.34 -> 0.45 (weights from
+    the same data, so a little optimistic). Roles within `stats.ROLE_TIE` (16 points, the noise in a gap between
+    two roles) of the best are outlined and marked "≈ best fit";
+  - pass networks: both teams on one width/size scale (the match's maxima);
+  - comparison values and arrows coloured green / yellow / red (`report_ui.CMP`);
+  - player focus: takeaways on every chart (`takeaways.focus_*`) plus this match per 90 vs the group median;
+  - the player's pass map had no line-breaking passes: `player_events` didn't carry the line-break flags or
+    targets; it does now (test: completed line breaks on his map = his line-breaks metric);
+  - pizza: comparisons as side-by-side half slices (cyan / orange, both values on the ring; an overlay blended
+    into brown), pizza raised so the bottom names clear the legend;
+  - off-ball runs: one click on a run type shows only it (`itemclick="toggleothers"`).
+- Gotcha (16 Nov): the timing harness and `tests/test_pages.py` run the real app; point `prefs._path` at a temp
+  file or they overwrite the saved choices in `pitchside_state.json`.
 - Gotcha (16 Nov): `pitch.py` already had a `hover_lines(*parts)` defined later in the file; a new function of the
   same name was silently overridden. The hover wrapper is `wrap_hover`.
 - Gotcha (16 Nov): `fig.update_layout(shapes=list)` merges with the existing shapes by position instead of replacing

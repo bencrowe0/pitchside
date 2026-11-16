@@ -219,7 +219,7 @@ def _mark(v: float, ref: float, better: int) -> str:
 
 
 def vs_group(me: pd.Series, pct: pd.Series, group: pd.DataFrame, keys: list[str], metrics: dict,
-             who: str = "group") -> list[str]:
+             who: str = "group", lead: str | None = None) -> list[str]:
     """One takeaway: the player's per-90 value on each metric against the comparison group's median, with his
     percentile; ▲/▼ for better/worse than the median."""
     items = []
@@ -232,7 +232,7 @@ def vs_group(me: pd.Series, pct: pd.Series, group: pd.DataFrame, keys: list[str]
         p = pct.get(k, np.nan) if pct is not None else np.nan
         items.append(f"{m.label} {_num(v)}{unit} {_mark(v, med, m.better)} median {_num(med)}"
                      + (f", {ordinal(p)} pct" if np.isfinite(p) else ""))
-    lead = f"Vs {who} median" if len(who) <= 20 else "Vs group median"
+    lead = lead or (f"Vs {who} median" if len(who) <= 20 else "Vs group median")
     return [f"{lead}: " + "; ".join(items)] if items else []
 
 
@@ -249,3 +249,68 @@ def vs_league(row: pd.Series, table: pd.DataFrame, keys: list[str], labels: dict
         items.append(f"{labels.get(k, k)} {_num(v)} {_mark(v, med, better.get(k, 1))} median {_num(med)}"
                      + (f", #{int(rk)}/{len(table)}" if rk is not None and np.isfinite(rk) else ""))
     return [f"Vs league median, {per}: " + "; ".join(items)] if items else []
+
+
+# -- one player in one match (the match report's player focus; Ben, 16 Nov: "more summary points") ------------------
+def focus_heat(x: pd.Series, y: pd.Series, length: float, width: float) -> list[str]:
+    x, y = pd.Series(x, dtype=float).dropna(), pd.Series(y, dtype=float).dropna()
+    if x.empty:
+        return []
+    third = length / 2 - length / 3
+    lane = _lane(pd.Series([y.mean()]), width).iloc[0]
+    return [f"Average spot: {x.mean():+.0f} m from halfway, {lane} lane",
+            f"Time by third: own {100 * (x < -third).mean():.0f}%; middle "
+            f"{100 * ((x >= -third) & (x < third)).mean():.0f}%; final {100 * (x >= third).mean():.0f}%"]
+
+
+def focus_threat(passes: pd.DataFrame, pid: int, team_id: int) -> list[str]:
+    p = passes[passes.complete & passes.xthreat.notna()]
+    if p.empty:
+        return []
+    by = p.groupby("player_id").xthreat.sum().sort_values(ascending=False)
+    mine = float(by.get(pid, 0.0))
+    team = float(p[p.team_id == team_id].xthreat.sum())
+    rank = int((by > mine).sum()) + 1
+    return [f"His xThreat: {mine:.2f}, #{rank} of {len(by)} in the match, "
+            f"{100 * mine / team if team else 0:.0f}% of his team's {team:.2f}"]
+
+
+def focus_network(nodes: pd.DataFrame, links: pd.DataFrame, pid: int) -> list[str]:
+    if nodes.empty or pid not in set(nodes.player_id):
+        return ["Not on the pitch during the same-XI spell the network uses."]
+    me = nodes[nodes.player_id == pid].iloc[0]
+    rank = int((nodes.touches > me.touches).sum()) + 1
+    nm = _names(nodes)
+    mine = links[(links.a == pid) | (links.b == pid)].sort_values("n", ascending=False).head(3)
+    partners = "; ".join(f"{nm.get(int(b if a == pid else a), '?')} {int(n)}" for a, b, n in zip(mine.a, mine.b, mine.n))
+    out = [f"In the spell: {int(me.made)} passes made, {int(me.received)} received; #{rank} of {len(nodes)} "
+           "for touches in his team"]
+    if partners:
+        out.append(f"Main partners: {partners}")
+    return out
+
+
+def focus_entries(passes: pd.DataFrame, carries: pd.DataFrame, pid: int) -> list[str]:
+    ps = passes[(passes.player_id == pid) & (passes.into_final_third.fillna(False) | passes.into_box.fillna(False))]
+    cs = carries[(carries.player_id == pid) & (carries.into_final_third.fillna(False) | carries.into_box.fillna(False))]
+    if ps.empty and cs.empty:
+        return ["No passes or carries into the final third or box."]
+    box = int((ps.into_box.fillna(False) & ps.complete).sum()) + int(cs.into_box.fillna(False).sum())
+    return [f"Entries: {len(ps)} passes ({int(ps.complete.sum())} completed); {len(cs)} carries; {box} into the box"]
+
+
+def focus_engagements(e: pd.DataFrame, pid: int, length: float, high_m: float) -> list[str]:
+    q = e[e.player_id == pid]
+    if q.empty:
+        return ["No on-ball engagements."]
+    won = int((q.outcome == "regain").sum())
+    high = int((q.x >= length / 2 - high_m).sum())
+    return [f"Engagements: {len(q)}; won the ball {won} ({100 * won / len(q):.0f}%); {high} within {high_m:.0f} m "
+            "of goal"]
+
+
+def focus_shots(s: pd.DataFrame, pid: int) -> list[str]:
+    q = s[s.player_id == pid]
+    if q.empty:
+        return []
+    return [f"Shots: {len(q)}; goals {int((q.outcome == 'goal').sum())}; median {q.distance.median():.0f} m out"]

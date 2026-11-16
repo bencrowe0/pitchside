@@ -14,7 +14,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from pitchside.app import labels as L
-from pitchside.app.pitch import BG, MUTED, PANEL, TEXT, base_layout, faded
+from pitchside.app.pitch import BG, MUTED, PANEL, TEXT, base_layout, cache_figures, faded
 from pitchside.football import stats as S
 from pitchside.football.frames import label as plabel
 
@@ -133,23 +133,33 @@ def group_rows(gs: pd.DataFrame) -> go.Figure:
 
 
 # -- role scores ------------------------------------------------------------------------------------------------------
-def role_rows(scores: pd.Series, roles: list[str], n: int, played: str) -> go.Figure:
-    """Every role, best fit first, coloured by the category carrying most of its weight; ranks on the right."""
+def role_rows(scores: pd.Series, roles: list[str], n: int, played: str,
+              reliability: dict[str, float] | None = None) -> go.Figure:
+    """Every role, best fit first, coloured by the category carrying most of its weight; ranks on the right. Roles
+    within S.ROLE_TIE points of the best are marked "≈ best fit": a gap that small is within the noise here."""
     roles = sorted([r for r in roles if not np.isnan(scores.get(r, np.nan))], key=lambda r: -scores[r])
+    best = scores[roles[0]] if roles else np.nan
+    tied = {r for r in roles[1:] if best - scores[r] < S.ROLE_TIE}
     cols = [CATEGORY.get(S.role_category(r), MAIN) for r in roles]
-    fig = go.Figure(go.Bar(x=[scores[r] for r in roles], y=roles, orientation="h", marker=dict(color=cols),
+    fig = go.Figure(go.Bar(x=[scores[r] for r in roles], y=roles, orientation="h",
+                           marker=dict(color=cols, line=dict(color=[TEXT if (r in tied or i == 0) else "rgba(0,0,0,0)"
+                                                                    for i, r in enumerate(roles)], width=1.5)),
                            hovertext=[f"<b>{r}</b><br>score {scores[r]:.0f}, rank {int(scores[r + '_rank'])}/{n}<br>"
-                                      + "<br>".join(f"{S.METRIC[k].label} ×{w:g}" for k, w in S.ALL_ROLES[r].items())
+                                      + "<br>".join(f"{S.METRIC[k].label} ×{w:g}"
+                                                    + (f" (repeats {reliability.get(k, 1):.2f})" if reliability else "")
+                                                    for k, w in S.ALL_ROLES[r].items())
                                       for r in roles], hoverinfo="text"))
     for r in roles:
         fig.add_annotation(x=1, xref="paper", xshift=16, y=r, yref="y", xanchor="left", showarrow=False,
                            text=f"<b>{scores[r]:.0f}</b> <span style='color:{MUTED}'>#{int(scores[r + '_rank'])}/{n}"
-                                "</span>", font=dict(size=14))
+                                f"{'  ≈ best fit' if r in tied else ''}</span>", font=dict(size=14))
     for x in (25, 50, 75):
         fig.add_vline(x=x, line=dict(color=MUTED, width=1, dash="dot" if x != 50 else "solid"), opacity=0.6)
     fig = _rows_layout(fig, roles, "Role scores, best fit first",
                        f"Roles for the positions he played (15%+ of his minutes): {played} | weighted mean "
-                       f"percentile, weights a first draft | rank among {n}", len(roles), right=110)
+                       f"percentile; each metric weighted by how well it repeats match to match | rank among {n} | "
+                       f"outlined: best fit and roles within {S.ROLE_TIE:.0f} points of it (≈ best fit: too close to "
+                       "call at this sample)", len(roles), right=170)
     fig.update_xaxes(title="role score")
     fig.update_layout(showlegend=False)
     return fig
@@ -401,3 +411,8 @@ def team_quadrant(t: pd.DataFrame, kx: str, ky: str, lx: str, ly: str, team_ids:
     return base_layout(fig, f"{ly} vs {lx}", "Per-match means | size: matches | whiskers (chosen teams): 90% "
                        "intervals, cut at the axis edge | dotted: medians | hover any team for its interval",
                        height=height)
+
+
+# every chart above is a pure function of its tables and options: remember built figures (pitch.figcache)
+cache_figures(globals(), ["percentile_rows", "group_rows", "role_rows", "beeswarm", "quadrant", "history",
+                          "team_rows", "team_form", "team_quadrant"])

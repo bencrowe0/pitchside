@@ -115,7 +115,10 @@ if sec == "Overview":
 
 elif sec == "In possession":
     UI.heading("Pass networks", "hover a player or a link; click a player to open him")
-    two_teams(lambda tid: MC.network(*FR.network(db, mid, tid), col[tid], m.name(tid), m.length, m.width),
+    nets = {t: FR.network(db, mid, t) for t in (m.home_id, m.away_id)}
+    shared = (max([float(n[1].n.max()) for n in nets.values() if len(n[1])] or [1.0]),
+              max([float(n[0].touches.max()) for n in nets.values() if len(n[0])] or [1.0]))
+    two_teams(lambda tid: MC.network(*nets[tid], col[tid], m.name(tid), m.length, m.width, scale=shared),
               lambda tid: TK.network(*FR.network(db, mid, tid)[:2], m.width), "network", ("passes", "pass_pct"))
     UI.heading("Average shape in possession")
 
@@ -208,13 +211,16 @@ elif sec == "Player focus":
         better = (vals > mine).sum() if mt.better > 0 else (vals < mine).sum()
         return int(better) + 1, int(vals.notna().sum())
     rows = []
+    me90, pct90 = {}, {}   # this match per 90, and where that sits in the group: for the charts' comparison lines
     for mt in S.PLAYER_METRICS:
         v = value(r, mt)
         per90 = v if mt.kind in ("share", "max") else v * 90 / max(r.minutes, 1)
+        me90[mt.key] = per90
         rk_m, n_m = rank(played, mt)
         rk_t, n_t = rank(mates, mt)
         med = float(group[mt.key].median()) if len(group) else np.nan
         pct = S._pct(group[mt.key].dropna().to_numpy(), per90, mt.better) if len(group) else np.nan
+        pct90[mt.key] = pct
         rows.append({"Group": mt.group, "Metric": mt.label,
                      "Match": v if mt.kind not in ("share", "max") else np.nan,
                      "Per 90": per90, "Rank, match": f"{rk_m}/{n_m}" if pd.notna(rk_m) else "",
@@ -223,7 +229,8 @@ elif sec == "Player focus":
                      "Group median": med, "_pct": pct, "_rm": (rk_m / n_m) if pd.notna(rk_m) else np.nan,
                      "_rt": (rk_t / n_t) if pd.notna(rk_t) else np.nan})
     tab = pd.DataFrame(rows)
-    tab["Match"] = pd.to_numeric(tab["Match"], errors="coerce")
+    # as text: Streamlit showed a missing number (shares and top speed have no match total) as "None"
+    tab["Match"] = [f"{x:.2f}" if pd.notna(x) else "" for x in pd.to_numeric(tab["Match"], errors="coerce")]
 
     def shade(p):  # percentile (0-100, high good) -> red..grey..green
         if pd.isna(p):
@@ -235,7 +242,7 @@ elif sec == "Player focus":
     def shade_rank(f):
         return "" if pd.isna(f) else shade(100 * (1 - f))
     show = tab.drop(columns=["_pct", "_rm", "_rt"])
-    sty = show.style.format({"Match": "{:.2f}", "Per 90": "{:.2f}", "His average": "{:.2f}",
+    sty = show.style.format({"Per 90": "{:.2f}", "His average": "{:.2f}",
                              "Group median": "{:.2f}"}, na_rep="")
     sty = sty.apply(lambda _: [shade(p) for p in tab._pct], subset=["Per 90"], axis=0)
     sty = sty.apply(lambda _: [shade_rank(f) for f in tab._rm], subset=["Rank, match"], axis=0)
@@ -248,6 +255,10 @@ elif sec == "Player focus":
 
     # his actions on the match charts
     tid = int(r.team_id)
+
+    def vs(*keys):  # this match, per 90, against the comparison group's median (Ben, 16 Nov)
+        return TK.vs_group(pd.Series(me90), pd.Series(pct90), group, list(keys), S.METRIC, grp.lower(),
+                           lead="This match vs median")
     UI.heading("His actions on the match charts", "highlighted; everyone else faded")
     tab_a, tab_b = st.columns(2, gap="medium")
     with tab_a, UI.card():
@@ -263,13 +274,15 @@ elif sec == "Player focus":
                       hover=["average position"], legend=False)
         chart(hp.finish(f"{r.short_name}: heatmap, {hs.lower()}",
                         f"{len(q) * 5 / m.fps / 60:.0f} min of tracking | ring: average position"), f"heat_{pid}",
-              boxed=False)
+              boxed=False, notes=TK.focus_heat(q.x, q.y, m.length, m.width) + vs("distance", "hsr"))
     with tab_b:
-        chart(MC.threat_leaders(FR.leaders(db, mid, 14), col, highlight=pid), f"lead_{pid}")
+        chart(MC.threat_leaders(FR.leaders(db, mid, 14), col, highlight=pid), f"lead_{pid}",
+              notes=TK.focus_threat(FR.passes(db, mid), pid, int(r.team_id)) + vs("xthreat", "box_passes"))
     c1, c2 = st.columns(2, gap="medium")
     with c1:
-        chart(MC.network(*FR.network(db, mid, tid), colour, m.name(tid), m.length, m.width, highlight=pid),
-              f"net_{pid}")
+        net = FR.network(db, mid, tid)
+        chart(MC.network(*net, colour, m.name(tid), m.length, m.width, highlight=pid), f"net_{pid}",
+              notes=TK.focus_network(net[0], net[1], pid) + vs("passes", "pass_pct", "line_breaks"))
     with c2, UI.card():
         sh = FR.shape(db, mid, tid)
         state_pick = st.segmented_control("Shape", ["In possession", "Out of possession"], label_visibility="collapsed",
@@ -281,10 +294,13 @@ elif sec == "Player focus":
     c1, c2 = st.columns(2, gap="medium")
     with c1:
         chart(MC.entries(P_[P_.team_id == tid], C_[C_.team_id == tid], colour, m.name(tid), m.length, m.width,
-                         highlight=pid), f"ent_{pid}")
+                         highlight=pid), f"ent_{pid}",
+              notes=TK.focus_entries(P_, C_, pid) + vs("final_third", "box_passes", "carries"))
     with c2:
         chart(MC.engagements(E_[E_.team_id == tid], colour, r.short_name, m.length, m.width, R.HIGH_REGAIN_M,
-                             highlight=pid), f"eng_{pid}")
+                             highlight=pid), f"eng_{pid}",
+              notes=TK.focus_engagements(E_, pid, m.length, R.HIGH_REGAIN_M)
+              + vs("pressures", "eng_regains", "regains"))
     c1, c2 = st.columns(2, gap="medium")
     with c1:
         s = FR.shots(db, mid)
@@ -293,9 +309,10 @@ elif sec == "Player focus":
             with UI.card():
                 UI.heading("Shots")
                 st.caption(f"No shots by {r.short_name} in this match.")
+                UI.bullets(vs("shots"))
         else:
             chart(MC.shots(s[s.team_id == tid], colour, r.short_name, m.length, m.width, highlight=pid),
-                  f"shot_{pid}")
+                  f"shot_{pid}", notes=TK.focus_shots(s, pid) + vs("shots"))
 
 # ---------------------------------------------------------------------------------------------------------------------
 else:

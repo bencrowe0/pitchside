@@ -41,6 +41,8 @@ def chart(fig, key: str, source: str, *, compare_key: str | None = None, labels:
 
 
 NAME = re.compile(r"(#\d+ (?:[A-Z][\w'’.\-]*)(?: [A-Z][\w'’.\-]*)*)")
+CMP = re.compile(r"(-?[\d.]+(?:%| p90| km/h)?) ([▲▼=])(?= median)")
+MARK = {"▲": "up", "=": "level", "▼": "down"}
 
 
 def note_html(item: str) -> str:
@@ -49,7 +51,9 @@ def note_html(item: str) -> str:
     lead, rest = (item.split(": ", 1) if ": " in item and len(item.split(": ", 1)[0]) <= 32 else ("", item))
 
     def names(t: str) -> str:
-        return NAME.sub(r"<b class='ps-name'>\1</b>", html.escape(t, quote=False))
+        t = NAME.sub(r"<b class='ps-name'>\1</b>", html.escape(t, quote=False))
+        # "28.4 p90 ▲ median 21.0": value and arrow green (better), yellow (about level) or red (worse) (Ben, 16 Nov)
+        return CMP.sub(lambda g: f"<span class='ps-{MARK[g.group(2)]}'>{g.group(1)} {g.group(2)}</span>", t)
     parts = [r for r in rest.split("; ") if r]
     body = ("".join(f"<span class='ps-item'>{names(r)}</span>" for r in parts) if len(parts) > 1
             else names(rest))

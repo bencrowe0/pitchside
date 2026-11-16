@@ -35,6 +35,7 @@ CATEGORY = {"Passing": "#77AADD", "Progression": "#99DDFF", "Chance creation": "
             "Defending": "#EE8866", "Ball security": "#FFAABB", "Physical": "#BBCC33"}   # = app/report_charts.py
 NOISY = "#8d96ab"
 VALUE_RING = 100   # radius (of 100) of the value labels: the outer circle
+MAIN, COMPARE = "#33BBEE", "#EE7733"   # = app/report_charts.py player colours
 
 
 def _wrap(text: str, width: int = 13) -> str:
@@ -62,35 +63,48 @@ def pizza(player: pd.Series, pct: pd.Series, metrics: list[S.Metric], n_group: i
     baker = PyPizza(params=params, background_color=F.BG, straight_line_color=F.LINE, straight_line_lw=1,
                     last_circle_color=F.LINE, last_circle_lw=1.5, other_circle_lw=0.8, other_circle_color=F.LINE,
                     inner_circle_size=12)
-    colours = [CATEGORY.get(m.group, "#33BBEE") for m in metrics]
-    kw = dict(values=vals, alt_text_values=alt, figsize=(12, 14.6), param_location=125, slice_colors=colours,
+    # Comparing (Ben, 16 Nov: "find a better way to compare"): one colour per player, the compared player's slices
+    # translucent orange over the main player's cyan, both values on the outer rings; categories stay in the names.
+    # Alone, slices take their category colour.
+    colours = [MAIN] * len(metrics) if compare is not None else [CATEGORY.get(m.group, MAIN) for m in metrics]
+    kw = dict(values=vals, alt_text_values=alt, figsize=(12, 15.4), param_location=125, slice_colors=colours,
               value_colors=[F.BG] * len(vals), value_bck_colors=colours, blank_alpha=0.22,
               kwargs_slices=dict(edgecolor=F.BG, zorder=2, linewidth=1.5),
               kwargs_params=dict(color=F.TEXT, fontsize=20, va="center", linespacing=0.95),
               kwargs_values=dict(color=F.BG, fontsize=18, fontweight="bold", zorder=3,
                                  bbox=dict(edgecolor=F.BG, boxstyle="round,pad=0.25", lw=1)))
-    if compare is not None:
-        cvals = [0 if np.isnan(compare[1][m.key]) else round(float(compare[1][m.key])) for m in metrics]
-        kw.update(compare_values=cvals, alt_text_compare_values=[_fmt90(compare[0][m.key]) for m in metrics],
-                  compare_colors=["none"] * len(vals), compare_value_colors=[F.BG] * len(vals),
-                  compare_value_bck_colors=["#ffffff"] * len(vals),
-                  kwargs_compare=dict(facecolor="none", edgecolor="#ffffff", zorder=4, linewidth=2.2, alpha=0.9),
-                  kwargs_compare_values=dict(color=F.BG, fontsize=11, zorder=5,
-                                             bbox=dict(edgecolor=F.BG, facecolor="#ffffff", boxstyle="round,pad=0.2",
-                                                       lw=1)))
     fig, ax = baker.make_pizza(**kw)
     # Value labels all sit on one ring at the outer edge (Ben, 16 Nov: at the slice tips short slices crowded the
     # centre and overlapped; pushed out to a minimum radius they floated mid-air). The slice length shows the
-    # percentile; the ring is where to read the value. A compared player's values sit on a ring just inside.
+    # percentile; the ring is where to read the value.
     for t in baker.get_value_texts():
         t.set_position((t.get_position()[0], VALUE_RING))
-    if compare is not None:
-        for t in baker.get_compare_value_texts():
-            t.set_position((t.get_position()[0], VALUE_RING - 13))
     for txt, m in zip(baker.get_param_texts(), metrics):   # names in their category colour
         txt.set_color(CATEGORY.get(m.group, F.TEXT))
-    # noisy slices: hatched and faded, keeping their category colour (Ben, 16 Nov)
-    for slice_, nz in zip([p for p in ax.patches if p.get_zorder() == 2][:len(metrics)], noisy):
+    slices = [p for p in ax.patches if p.get_zorder() == 2][:len(metrics)]
+    if compare is not None:
+        # Side by side (Ben, 16 Nov: "find a better way to compare"; an overlay blended the two colours into mud):
+        # each slice splits in two, the main player's half in cyan and the compared player's in orange (clockwise),
+        # each with its value above it on the outer ring.
+        cpct = compare[1]
+        for sl, t, m, v in zip(slices, baker.get_value_texts(), metrics, vals):
+            x0, w, bottom, h = sl.get_x(), sl.get_width(), sl.get_y(), sl.get_height()
+            per = h / v if v else 1.0
+            sl.set_width(w / 2)
+            cv = cpct[m.key]
+            cv = 0.0 if np.isnan(cv) else float(cv)
+            bar = ax.bar(x0 + w * 0.75, cv * per, width=w / 2, bottom=bottom, color=COMPARE, edgecolor=F.BG,
+                         linewidth=1.5, zorder=2)[0]
+            if bool(cpct[m.key + "_noisy"]):
+                bar.set_hatch("///")
+                bar.set_alpha(0.5)
+            t.set_position((x0 + w * 0.25, VALUE_RING))
+            t.set_fontsize(15)
+            ax.text(x0 + w * 0.75, VALUE_RING, _fmt90(compare[0][m.key]), ha="center", va="center", fontsize=15,
+                    fontweight="bold", color=F.BG, zorder=3,
+                    bbox=dict(facecolor=COMPARE, edgecolor=F.BG, boxstyle="round,pad=0.25", lw=1))
+    # noisy slices: hatched and faded, keeping their colour (Ben, 16 Nov)
+    for slice_, nz in zip(slices, noisy):
         if nz:
             slice_.set_hatch("///")
             slice_.set_alpha(0.5)
@@ -99,14 +113,22 @@ def pizza(player: pd.Series, pct: pd.Series, metrics: list[S.Metric], n_group: i
     fig.text(0.5, 0.95, f"{player['roles']} | {player['matches']} matches, {player['minutes']:.0f} min | "
              f"vs {n_group} {group_label}", ha="center", color=F.MUTED, fontsize=16)
     groups = list(dict.fromkeys(m.group for m in metrics))
-    handles = [Patch(color=CATEGORY[g], label=g) for g in groups]
-    handles.append(Patch(facecolor="none", edgecolor=F.TEXT, hatch="///", label="! noisy (interval too wide)"))
     if compare is not None:
-        handles.append(Patch(facecolor="none", edgecolor="#ffffff", lw=2, label=f"outline: {compare[0]['name']}"))
-    fig.legend(handles=handles, loc="lower center", ncol=4, frameon=False, labelcolor=F.TEXT, fontsize=15,
+        cnum = f"#{int(compare[0]['number'])} " if pd.notna(compare[0].get("number")) else ""
+        handles = [Patch(color=MAIN, label=f"{num}{player['short_name']}"),
+                   Patch(color=COMPARE, label=f"{cnum}{compare[0]['short_name']}")]
+        ncol = 3
+    else:
+        handles = [Patch(color=CATEGORY[g], label=g) for g in groups]
+        ncol = 4
+    handles.append(Patch(facecolor="none", edgecolor=F.TEXT, hatch="///", label="! noisy (interval too wide)"))
+    # the pizza sits higher and the legend and caption lower, so the bottom names never run into them (Ben, 16 Nov)
+    ax.set_position([0.06, 0.135, 0.88, 0.76])
+    fig.legend(handles=handles, loc="lower center", ncol=ncol, frameon=False, labelcolor=F.TEXT, fontsize=15,
                bbox_to_anchor=(0.5, 0.0))
-    fig.text(0.5, 0.052, "Slice: percentile in the comparison group. Label: per 90 (counts, distances), % (shares), "
-             "km/h (top speed).", ha="center", color=F.MUTED, fontsize=14)
+    fig.text(0.5, 0.058, "Slice: percentile in the comparison group (longer = better). Label: per 90 (counts, "
+             "distances), % (shares), km/h (top speed). Names coloured by category.", ha="center", color=F.MUTED,
+             fontsize=14)
     return fig
 
 

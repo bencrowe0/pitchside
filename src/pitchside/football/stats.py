@@ -355,7 +355,11 @@ def players(db, min_minutes: float = 0) -> pd.DataFrame:
 
     Role group and team are the ones the player had for most minutes. Players with fewer than `min_minutes` are
     dropped (pass 0 to keep everyone and filter later)."""
-    pm = player_match(db)
+    return aggregate(player_match(db), min_minutes)
+
+
+def aggregate(pm: pd.DataFrame, min_minutes: float = 0) -> pd.DataFrame:
+    """`players` from any player-match rows (e.g. a subset of matches, for the role-score reliability check)."""
     pm = pm[pm.role_group.ne("Other") | pm.role.ne("Substitute")]
     rows = []
     for pid, g in pm.groupby("player_id"):
@@ -414,18 +418,17 @@ def percentiles(table: pd.DataFrame, group: pd.DataFrame, metrics=None, min_minu
     """For each player in `table`: percentile of every metric within `group` (the comparison group), the percentile
     range of its interval, and a noisy flag."""
     metrics = metrics or PLAYER_METRICS
-    out = table[["player_id", "short_name", "minutes"]].copy()
+    cols = {}   # built as a dict and joined once: adding ~100 columns one by one fragmented the frame (slow)
     for m in metrics:
         vals = group[m.key].dropna().to_numpy()
-        out[m.key] = table[m.key].map(lambda x, v=vals, b=m.better: _pct(v, x, b))
-        lo = table[m.key + "_lo"].map(lambda x, v=vals, b=m.better: _pct(v, x, b))
-        hi = table[m.key + "_hi"].map(lambda x, v=vals, b=m.better: _pct(v, x, b))
-        lo, hi = lo.astype(float), hi.astype(float)
-        out[m.key + "_plo"], out[m.key + "_phi"] = np.fmin(lo, hi), np.fmax(lo, hi)
-        width = out[m.key + "_phi"] - out[m.key + "_plo"]
+        cols[m.key] = table[m.key].map(lambda x, v=vals, b=m.better: _pct(v, x, b)).astype(float)
+        lo = table[m.key + "_lo"].map(lambda x, v=vals, b=m.better: _pct(v, x, b)).astype(float)
+        hi = table[m.key + "_hi"].map(lambda x, v=vals, b=m.better: _pct(v, x, b)).astype(float)
+        cols[m.key + "_plo"], cols[m.key + "_phi"] = np.fmin(lo, hi), np.fmax(lo, hi)
+        width = cols[m.key + "_phi"] - cols[m.key + "_plo"]
         no_interval = width.isna() & (m.kind != "max")
-        out[m.key + "_noisy"] = no_interval | (width > NOISY_RANGE) | (table.minutes < min_minutes)
-    return out
+        cols[m.key + "_noisy"] = no_interval | (width > NOISY_RANGE) | (table.minutes < min_minutes)
+    return pd.concat([table[["player_id", "short_name", "minutes"]], pd.DataFrame(cols, index=table.index)], axis=1)
 
 
 def comparison_group(table: pd.DataFrame, role_group: str | None, min_minutes: float) -> pd.DataFrame:
@@ -492,14 +495,61 @@ def roles_for(positions: list[str]) -> list[str]:
     return [r for r in ALL_ROLES if ROLE_GROUP_OF[r] in groups] or list(ALL_ROLES)
 
 
-def role_scores_all(pct: pd.DataFrame) -> pd.DataFrame:
-    """Every role of every position (labelled 'Role (POS)') for every player in `pct`, with ranks within `pct`."""
-    out = pct[["player_id", "short_name"]].copy()
-    for role, weights in ALL_ROLES.items():
-        w = pd.Series(weights, dtype=float)
-        out[role] = (pct[list(w.index)] * w).sum(axis=1, min_count=1) / w.sum()
-        out[role + "_rank"] = out[role].rank(ascending=False, method="min")
+# Two role scores closer than this aren't clearly different here: between alternate halves of each player's
+# matches, the gap between two of his roles moved by ~19 points (median), i.e. a full-sample SD of ~16 (16 Nov).
+ROLE_TIE = 16.0
+RELIABILITY_FLOOR = 0.1   # a metric that doesn't repeat at all still keeps a sliver of its role weight
+
+
+def metric_reliability(pm: pd.DataFrame, min_half: float = 90) -> dict[str, float]:
+    """How well each metric repeats for the same player, in this data: split every player's matches into alternate
+    halves (by date), z-score each half within position, correlate the halves over all players with `min_half`
+    minutes in both, and step the half-sample correlation up to the full sample (Spearman-Brown, 2r / (1 + r)).
+    Clipped to [RELIABILITY_FLOOR, 1].
+
+    Why (16 Nov, Ben: "ensure role scoring is effective"): role scores built on equal weights agreed on the best-fit
+    role in only 33-75% of players between alternate matches, because some inputs barely repeat at 3-4 matches a
+    half (runs in behind r = 0.04, passes into the box 0.07, completion vs expected 0.13, against 0.55-0.65 for
+    runs, carries and high-speed running). Role weights are multiplied by these, so noise can't decide a role."""
+    pm = pm.sort_values("date").copy()
+    pm["half"] = pm.groupby("player_id").cumcount() % 2
+    a = aggregate(pm[pm.half == 0]).set_index("player_id")
+    b = aggregate(pm[pm.half == 1]).set_index("player_id")
+    ids = a.index[a.minutes >= min_half].intersection(b.index[b.minutes >= min_half])
+    pos = a.loc[ids, "position"]
+    out = {}
+    for m in PLAYER_METRICS:
+        za, zb = [], []
+        for ps in pos.unique():
+            ii = pos.index[pos == ps]
+            if len(ii) < 5 or ps == "Other":
+                continue
+            x, y = a.loc[ii, m.key].astype(float), b.loc[ii, m.key].astype(float)
+            if x.std() and y.std():
+                za += list((x - x.mean()) / x.std())
+                zb += list((y - y.mean()) / y.std())
+        za, zb = np.asarray(za), np.asarray(zb)
+        ok = np.isfinite(za) & np.isfinite(zb)
+        r = float(np.corrcoef(za[ok], zb[ok])[0, 1]) if ok.sum() >= 10 else np.nan
+        full = 2 * r / (1 + r) if np.isfinite(r) and r > -1 else np.nan
+        out[m.key] = float(np.clip(full, RELIABILITY_FLOOR, 1.0)) if np.isfinite(full) else 1.0
     return out
+
+
+def role_weights(role: str, reliability: dict[str, float] | None = None) -> dict[str, float]:
+    """The role's weights times each metric's reliability (the plain weights when none is given)."""
+    return {k: w * ((reliability or {}).get(k, 1.0)) for k, w in ALL_ROLES[role].items()}
+
+
+def role_scores_all(pct: pd.DataFrame, reliability: dict[str, float] | None = None) -> pd.DataFrame:
+    """Every role of every position (labelled 'Role (POS)') for every player in `pct`, with ranks within `pct`:
+    the mean of his percentiles on the role's metrics, weighted by role weight x reliability."""
+    cols = {}
+    for role in ALL_ROLES:
+        w = pd.Series(role_weights(role, reliability), dtype=float)
+        cols[role] = (pct[list(w.index)] * w).sum(axis=1, min_count=1) / w.sum()
+        cols[role + "_rank"] = cols[role].rank(ascending=False, method="min")
+    return pd.concat([pct[["player_id", "short_name"]], pd.DataFrame(cols, index=pct.index)], axis=1)
 
 
 def role_category(role: str) -> str:

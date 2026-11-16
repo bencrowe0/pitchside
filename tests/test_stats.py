@@ -141,3 +141,28 @@ def test_player_actions_frames(db):
     A = FR.player_actions(db, pid)
     assert len(A["passes"]) and A["passes"][["x0", "y0", "x1", "y1"]].notna().all().all()
     assert A["passes"].number.notna().all()
+
+
+def test_metric_reliability_and_role_weights(cup):
+    """Reliability-weighted role scores (16 Nov): every metric gets a reliability in [floor, 1]; role weights scale
+    by it; ties within ROLE_TIE are flagged by the chart."""
+    from pitchside.football import stats as S
+    _, db = cup
+    rel = S.metric_reliability(S.player_match(db))
+    assert set(rel) == {m.key for m in S.PLAYER_METRICS}
+    assert all(S.RELIABILITY_FLOOR <= v <= 1 for v in rel.values())
+    assert rel["hsr"] > rel["runs_behind"]   # running repeats; runs in behind barely do at 3-4 matches a half
+    w = S.role_weights("Runner in behind (CF)", rel)
+    assert w["runs_behind"] < S.ALL_ROLES["Runner in behind (CF)"]["runs_behind"]
+
+
+def test_player_actions_carry_line_breaks(cup):
+    from pitchside.football import frames as FR
+    from pitchside.football import stats as S
+    _, db = cup
+    P = S.players(db, 0)
+    pid = int(P.sort_values("minutes").player_id.iloc[-1])
+    p = FR.player_actions(db, pid)["passes"]
+    row = P[P.player_id == pid].iloc[0]
+    # completed line-breaking passes on his map = the line-breaks metric (per 90 x minutes / 90)
+    assert int((p.line_break & p.complete).sum()) == round(row.line_breaks * row.minutes / 90)

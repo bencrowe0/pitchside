@@ -40,6 +40,7 @@ def formation(roles: list[str]) -> str:
     return "-".join(str(x) for x in lines if x)
 
 
+@R._memo
 def team_formations(db, team_id: int) -> pd.DataFrame:
     """Per match: the team's starting formation and its slots."""
     d = db.df(f"""
@@ -53,7 +54,13 @@ def team_formations(db, team_id: int) -> pd.DataFrame:
     return d.sort_values("date")
 
 
-def shape_by_slot(db, team_id: int, mids: list[int], state: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+def shape_by_slot(db, team_id: int, mids, state: str):
+    """See `_shape_by_slot`; `mids` may be any iterable (memoised on a sorted tuple)."""
+    return _shape_by_slot(db, int(team_id), tuple(sorted(int(m) for m in mids)), state)
+
+
+@R._memo
+def _shape_by_slot(db, team_id: int, mids: tuple, state: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Average position per slot over `mids`, in ('in') or out of ('out') possession, attacking frame, with spread;
     and who filled each slot: minutes share per player (sums to 100% per slot).
 

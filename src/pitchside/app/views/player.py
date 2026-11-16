@@ -152,20 +152,21 @@ if sec == "Overview":
     with left, UI.card():
         pz_metrics = [S.METRIC[k] for k in PF.PIZZA_KEYS]
         cmp = (P[P.player_id == compare[0]].iloc[0], pct_rows.loc[compare[0]]) if compare else None
-        rel = (f"player/v{R.VERSION}-{S.STATS_VERSION}-pz5/{pid}_{min_minutes:.0f}_{grp}_"
+        rel = (f"player/v{R.VERSION}-{S.STATS_VERSION}-pz7/{pid}_{min_minutes:.0f}_{grp}_"
                f"{compare[0] if compare else 0}_pizza.png")
         st.image(state.figure(name, rel, lambda: PF.pizza_png(me, pr, pz_metrics, len(group), group_label, cmp)),
                  width="stretch")
         if len(compare) > 1:
-            st.caption("The pizza outlines the first compared player only; the other sections show all of them.")
+            st.caption("The pizza splits each slice with the first compared player only; the other charts show all of them.")
     with right:
         pct_group = S.percentiles(group, group, min_minutes=min_minutes)
-        rs_group = S.role_scores_all(pct_group)
-        rs_me = S.role_scores_all(pct_rows.reset_index()).set_index("player_id").loc[pid]
+        rel = T["reliability"]
+        rs_group = S.role_scores_all(pct_group, rel)
+        rs_me = S.role_scores_all(pct_rows.reset_index(), rel).set_index("player_id").loc[pid].copy()
         for role in S.ALL_ROLES:
             rs_me[role + "_rank"] = 1 + int((rs_group[role] > rs_me[role]).sum())
         positions = S.positions_played(mine.groupby("role_acronym").minutes.sum().to_dict())
-        chart(RC.role_rows(rs_me, S.roles_for(positions), len(group), ", ".join(positions)), "roles")
+        chart(RC.role_rows(rs_me, S.roles_for(positions), len(group), ", ".join(positions), rel), "roles")
         chart(RC.group_rows(S.group_summary(pr)), "groups")
     c1, c2 = st.columns([5, 5], gap="medium")
     with c1, UI.card():

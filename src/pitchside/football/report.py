@@ -499,6 +499,9 @@ def player_events(db, player_id: int, mids: tuple | None = None) -> pd.DataFrame
     return db.df(f"""
         SELECT p.match_id, p.event_id, p.type, p.subtype, p.minute_start AS minute, p.start_type, p.end_type,
                p.pass_outcome, p.carry, p.targeted, p.received, p.dangerous, p.player_targeted_xthreat AS xthreat,
+               p.player_targeted_id AS target_id,
+               (coalesce(p.first_line_break, false) OR coalesce(p.second_last_line_break, false)
+                OR coalesce(p.last_line_break, false)) AS line_break,
                p.start_x * {d} AS x0, p.start_y * {d} AS y0,
                CASE WHEN p.end_type = 'pass' THEN coalesce(p.player_targeted_x_reception, p.player_targeted_x_pass)
                     ELSE p.end_x * {d} END AS x1,
