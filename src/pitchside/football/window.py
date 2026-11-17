@@ -407,3 +407,61 @@ def moment(db, mid: int, frame: int) -> dict:
     if len(row):
         out.update(usual_back_line=float(row.back_line.iloc[0]), usual_key=key)
     return out
+
+
+@R._memo   # asked on every rerun of Playback while a moment from a chart is showing
+def event_moment(db, mid: int, event_id: str) -> dict | None:
+    """One event as a moment to play (the ways in: "Play this moment" on a report chart): its half, `start` and `end`
+    frames (`frame_start`, `frame_end`), the frame its arrow turns solid (`f`: the release for a pass or shot, the
+    start for a run, carry or engagement), the last frame it's drawn (`f1`), the arrow in the tracking frame (`a`:
+    x0, y0, x1, y1, or None), the team (0 home, 1 away) and a label ('#9 Name, run in behind, 34:12').
+    None when the match has no such event or no SkillCorner-style events, or the event falls outside a half."""
+    if not R.supported(db):
+        return None
+    e = db.df("""SELECT event_id, type, subtype, end_type, start_type, frame_start, frame_end, team_id, player_id,
+                        start_x, start_y, end_x, end_y, carry, game_interruption_after,
+                        coalesce(player_targeted_x_reception, player_targeted_x_pass) AS tx,
+                        coalesce(player_targeted_y_reception, player_targeted_y_pass) AS ty,
+                        coalesce(first_line_break, false) OR coalesce(second_last_line_break, false)
+                          OR coalesce(last_line_break, false) AS line_break
+                 FROM events WHERE match_id = ? AND event_id = ?""", [int(mid), str(event_id)])
+    if e.empty:
+        return None
+    r = e.iloc[0]
+    h = half_of(db, mid, int(r.frame_start))
+    if h is None:
+        return None
+    m = R.info(db, mid)
+    team = 0 if int(r.team_id) == m.home_id else 1
+    d = h.team_dir(team)
+    start, end = int(r.frame_start), int(r.frame_end)
+    pt = lambda x, y: None if pd.isna(x) or pd.isna(y) else (float(x), float(y))   # noqa: E731
+    a, f = None, start
+    if r.type == "player_possession" and r.end_type == "pass":
+        what = "line-breaking pass" if r.line_break else "pass"
+        p0, p1 = pt(r.end_x, r.end_y), pt(*to_tracking(r.tx, r.ty, d)) if pd.notna(r.tx) else None
+        a, f = (p0, p1), end
+    elif r.type == "player_possession" and r.end_type == "shot":
+        goal = int(event_id in set(R.goals(db, mid).event_id.dropna()))
+        what = "goal" if goal else "shot"
+        a, f = (pt(r.end_x, r.end_y), to_tracking(m.length / 2, 0.0, d)), end
+    elif r.type == "player_possession":
+        what = ("regain" if r.start_type in R.REGAIN_STARTS else "carry" if bool(r.carry) else "possession")
+        a = (pt(r.start_x, r.start_y), pt(r.end_x, r.end_y))
+    elif r.type == "off_ball_run":
+        what = "run in behind" if r.subtype == "behind" else f"run ({str(r.subtype).replace('_', ' ')})"
+        a = (pt(r.start_x, r.start_y), pt(r.end_x, r.end_y))
+    elif r.type == "on_ball_engagement":
+        what = str(r.subtype).replace("_", " ") if pd.notna(r.subtype) else "engagement"
+        a = (pt(r.start_x, r.start_y), pt(r.end_x, r.end_y))
+    else:
+        what = str(r.type).replace("_", " ")
+    arrow = None
+    if a and a[0] is not None and a[1] is not None and a[0] != a[1]:
+        arrow = [round(a[0][0], 2), round(a[0][1], 2), round(float(a[1][0]), 2), round(float(a[1][1]), 2)]
+    name = dict(zip(FR.lineup(db, mid).player_id, FR.lineup(db, mid).label)).get(int(r.player_id), "unknown") \
+        if pd.notna(r.player_id) else "unknown"
+    hold = int(ARROW_HOLD_S * h.fps)
+    return {"event_id": str(event_id), "period": h.period, "start": start, "end": end, "f": min(f, h.last),
+            "f1": min(max(end, f) + hold, h.last), "a": arrow, "team": team,
+            "label": f"{name}, {what}, {h.clock(start)}"}

@@ -86,8 +86,11 @@ PHASES = [
         "focus moments.",
         "Plays on through the whole half from any moment: frames arrive in 30 s chunks, the next one already loaded, "
         "so a match is never sent to the browser at once.",
-        "Play any moment the reports point at: 'Play this moment' on shots, goals, threatening and line-breaking "
-        "passes, runs in behind, entries and regains; or find one with the event finder; or from player focus.",
+        "Built 17 Nov: 'Play this moment' when you click an event on a report chart (shots, goals, threatening "
+        "passes, entries, carries, runs, engagements) in the match, player and team reports. It opens Playback a "
+        "lead-in before the action, stops where it ends and draws its arrow; Back returns to the chart. Next: an "
+        "event finder under the pitch (filter by type, team, player, half) whose list becomes a playlist for "
+        "previous/next, then 'His moments in this match' in player focus.",
         "Pitch in a card, like the reports: shirt numbers in the dots, team colours as in the match report, "
         "estimated players hollow and fading, ball, camera view, event arrow; hover with name, role and time unseen.",
         "Play at real speed with a 0.1x-10x slider, scrub, pause; click a player for his report or focus; takeaways "

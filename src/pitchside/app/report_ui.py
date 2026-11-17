@@ -30,11 +30,14 @@ def chart(fig, key: str, source: str, *, compare_key: str | None = None, labels:
     with (card() if boxed else st.container()):
         ev = st.plotly_chart(fig, width="stretch", key=key, on_select="rerun", selection_mode="points",
                              config=PLOT_CONFIG)
-        hit = nav.clicked(ev)
+        hit, moment = nav.clicked(ev), nav.moment_of(ev)
         if hit:
             kind, ident = hit
             nav.action_bar(kind, ident, (labels or {}).get((kind, ident), f"{kind} {ident}"), source,
-                           compare_key=compare_key, match_view=match_view, focus_match=focus_match, key=key)
+                           compare_key=compare_key, match_view=match_view, focus_match=focus_match, key=key,
+                           moment=moment)
+        elif moment is not None:          # an event with no player (a goal not credited to anyone)
+            nav.play_button(moment, source, key)
         bullets(notes or [])
         if caption:
             st.caption(caption)

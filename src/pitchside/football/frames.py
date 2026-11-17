@@ -24,9 +24,10 @@ CONTRACTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
               ("xg", "end_y", "end_z", "body_part", "situation", "match_id")),
     "goals": (("team_id", "minute", "own_goal"), ("player_id", "number", "player")),
     "passes": (("team_id", "player_id", "number", "player", "minute", "x0", "y0", "x1", "y1", "complete"),
-               ("target_id", "target_number", "target", "xthreat", "into_final_third", "into_box", "line_break")),
+               ("target_id", "target_number", "target", "xthreat", "into_final_third", "into_box", "line_break",
+                "match_id", "event_id")),
     "carries": (("team_id", "player_id", "number", "player", "minute", "x0", "y0", "x1", "y1"),
-                ("into_final_third", "into_box")),
+                ("into_final_third", "into_box", "match_id", "event_id")),
     "nodes": (("player_id", "number", "player", "x", "y"), ("touches", "made", "received", "role", "seen_share")),
     "links": (("a", "b", "n"), ("n_ab", "n_ba", "xthreat")),
     "shape": (("player_id", "number", "player", "x", "y"), ("sd_x", "sd_y", "role", "minutes", "seen_share")),
@@ -148,18 +149,21 @@ def passes(db, mid: int) -> pd.DataFrame:
     p = _names(p, lu)
     p = _names(p, lu, "target_id", "target_")
     p["line_break"] = p.first_line_break | p.second_last_line_break | p.last_line_break
+    p["match_id"] = int(mid)       # every event frame says its match, so a chart's "Play this moment" knows it
     return check(p, "passes")
 
 
 @R._memo   # same frames asked for by several charts and on every rerun (caching, 16 Nov)
 def carries(db, mid: int) -> pd.DataFrame:
     c = R.carries(db, mid).copy()
+    c["match_id"] = int(mid)
     return check(_names(c, lineup(db, mid)), "carries")
 
 
 @R._memo   # same frames asked for by several charts and on every rerun (caching, 16 Nov)
 def engagements(db, mid: int) -> pd.DataFrame:
     e = R.engagements(db, mid).copy()
+    e["match_id"] = int(mid)
     return check(_names(e, lineup(db, mid)), "engagements")
 
 

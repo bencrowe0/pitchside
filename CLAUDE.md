@@ -365,6 +365,24 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   section takes the frame out of the URL, so its bookmark opens that section. Other pages open a moment with
   `nav.play(source, match, frame)` (tested in `test_nav`). Checked in the browser: bookmark, Overview and back.
   Reverse: restore the page from git history before this change and point `nav.play` at it.
+- 2026-11-17, **ways in, step 1: "Play this moment"** (Ben agreed the design, PLAN.md phase 2 "Ways in"):
+  - a moment is (match, event id), not a frame: `window.event_moment` reads the event's frames, half, arrow (tracking
+    frame) and label. Lead-in counts back from `frame_start`, the stop is `frame_end`, the arrow turns solid at the
+    release (pass, shot) or the start (run, carry, engagement). A goal with no event uses its frame (`nav.play(at=)`);
+  - chart points carry `["player", id, "event", match, event id]` (`match_charts.moments`; "none" when there's no
+    player), so the player still clicks through and `nav.moment_of` reads the rest; hover ends "click to play this
+    moment"; the action bar's first button is "Play this moment";
+  - the match comes from each row's `match_id`, so the player and team reports got it with no extra work once
+    passes, carries and engagements frames always carry `match_id` (the team report's pooled passes didn't);
+  - Playback's seek can carry a one-off arrow (`seek.event`, drawn from the lead-in before the action starts); the
+    URL gets `&event=`, and a bookmark with it brings the arrow back (no stop); another section drops both params;
+  - guards: `tests/test_moments.py` builds every match report event chart from real data and fails if an event trace
+    lacks a playable moment, checks the arrows against SkillCorner's own tracking-frame coordinates, and that every
+    event frame says its match; `test_nav` (moment_of, play), `test_pages` (event flow, bookmark, unknown event);
+  - checked in the browser: a shot click shows "Play this moment", Playback opens on the 2nd half 30 s before the
+    move with the stop on the shot, the arrow and "Moment: #18 J. Brazete, shot, 87:20"; Back returns to Shots.
+    In the browser pane the first scripted click on a chart point didn't select it and the second did (probably the
+    automation clicking without moving the pointer there first; not checked against the old click-through).
 - Gotcha (17 Nov): Cup `unseen_s` is NULL for estimated rows not seen since a broadcast cut (61,778 of 409,367
   estimated rows in match 1874553). Never infer seen from `unseen_s`; use `detected` (the player's `seen` array).
   Defaulting NULL to 0 drew 12% of a window's player-frames as seen.

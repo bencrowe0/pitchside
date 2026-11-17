@@ -73,3 +73,24 @@ def test_play_opens_the_match_report_on_playback_at_a_frame():
     assert st.session_state["rp_match_cup"] == 7 and st.session_state["rp_view_cup"] == "Playback"
     assert st.session_state["nav__goto_cup"] == 12345
     assert st.session_state[nav.STACK][-1]["page"] == "views/player.py"      # Back returns to where it came from
+
+
+def test_moment_of_reads_the_clicked_event():
+    pick = lambda *cd: {"selection": {"points": [{"x": 1}, {"customdata": list(cd)}]}}   # noqa: E731
+    assert nav.moment_of(pick("player", 9, "event", 5, "8_12")) == ("event", 5, "8_12")
+    assert nav.moment_of(pick("none", 0, "frame", 5, 29381)) == ("frame", 5, 29381)
+    assert nav.moment_of(pick("player", 9)) is None                      # click-through only: no moment
+    assert nav.moment_of(pick("player", 9, "zone", 5, 1)) is None
+    assert nav.moment_of({"selection": {"points": []}}) is None and nav.moment_of(None) is None
+    assert nav.clicked(pick("player", 9, "event", 5, "8_12")) == ("player", 9)     # the player still clicks through
+    assert nav.clicked(pick("none", 0, "frame", 5, 29381)) is None
+
+
+def test_play_an_event_or_a_moment_at_a_frame():
+    _reset()
+    nav.here("views/team.py", "Team report")
+    nav.play("cup", 7, event="8_12")
+    assert st.session_state["nav__goto_cup"] == {"event": "8_12"}
+    assert st.session_state[nav.PENDING] == ("views/report.py", {"match": "7"})
+    nav.play("cup", 7, at=29381)
+    assert st.session_state["nav__goto_cup"] == {"at": 29381}

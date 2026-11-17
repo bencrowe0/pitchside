@@ -87,6 +87,11 @@ export function markerRef(markers, active, frame) {
   return active !== null && active >= 0 && frame <= markers[active].f1 ? markers[active].f : frame;
 }
 
+// The arrow to draw: the strip event last jumped to, else a one-off event a chart asked to play (seek.event).
+export function currentArrow(markers, active, oneoff) {
+  return active !== null && active >= 0 ? markers[active] ?? null : oneoff ?? null;
+}
+
 export function stepPreset(speed, dir) {
   if (dir > 0) return PRESETS.find((p) => p > speed + 1e-9) ?? speed;
   return [...PRESETS].reverse().find((p) => p < speed - 1e-9) ?? speed;
@@ -202,6 +207,7 @@ export default function (component) {
     s.token = data.seek.token; s.pos = Math.min(data.last, Math.max(data.first, data.seek.frame));
     s.playing = false; s.last = null; s.reqK = null;
     s.stopAt = data.seek.stop ?? null;
+    s.oneoff = data.seek.event ?? null;
     const mi = data.seek.marker == null ? -1
       : data.strip.markers.findIndex((m) => m.f === data.seek.marker && m.p === data.period);
     s.active = mi >= 0 ? mi : null;
@@ -367,6 +373,7 @@ function seek(s, el, frame) {
 
 function jumpTo(s, el, i) {
   const d = s.data, m = d.strip.markers[i];
+  s.oneoff = null;
   if (m.p !== d.period) {                                  // an event in another half: Python switches half
     const h = d.strip.halves.find((x) => x.period === m.p);
     sendGoto(s, leadIn(m.f, s.opts.lead, d.fps, h.first), s.opts.stop ? m.f : null, m.f);
@@ -548,9 +555,9 @@ function message(ctx, st, L, line1, line2) {
 
 // The event last jumped to, as a dashed arrow, from its lead-in until its arrow's end frame (faint until it happens).
 function drawArrow(s, ctx, st, L, fr) {
-  if (s.active === null) return;
-  const d = s.data, m = d.strip.markers[s.active];
-  if (!m || !m.a || fr < leadIn(m.f, s.opts.lead, d.fps, d.first) || fr > m.f1) return;
+  const d = s.data, m = currentArrow(d.strip.markers, s.active, s.oneoff);
+  // drawn from the lead-in before the action starts (`s`; strip markers start at their frame) to its end frame
+  if (!m || !m.a || fr < leadIn(m.s ?? m.f, s.opts.lead, d.fps, d.first) || fr > m.f1) return;
   const [x0, y0, x1, y1] = [L.px(m.a[0]), L.py(m.a[1]), L.px(m.a[2]), L.py(m.a[3])];
   const colour = st.teams[m.team], ang = Math.atan2(y1 - y0, x1 - x0), hd = 9;
   ctx.save();

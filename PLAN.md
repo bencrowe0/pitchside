@@ -454,15 +454,55 @@ first and the player supports its EDA. Ben decides.
     - the defending team's back line height at that frame against its average in this phase of play (the same
       definition as the Formations strips);
     - how many defenders are goal-side of the ball.
-- **Ways in:**
-  1. **"Play this moment"** in the action bar for every event point on the report charts: shots and goals (including
-     the ⚽ on game control and xThreat flow), most threatening passes, line-breaking passes, runs in behind, entries,
-     regains, receptions. Points carry `("moment", event id)`; `nav` resolves the match and frames and switches pages
-     in `run_pending()`;
-  2. **an event finder section** on the pitch view: `pick_many` filters on type, subtype, team, player and flags (line
-     breaks, runs in behind, targeted/received), from the cached event index, with a results table (key `ch_`) where
-     picking a row opens it;
-  3. **player focus:** "his moments in this match" as a short list that opens each one.
+- **Ways in** (designed 17 Nov after Ben's first look; Playback is the match report's section, so every way in ends
+  there through `nav.play`, and Back returns to where the click came from):
+  - **One idea of a moment: an event.** Every event row the charts draw already carries its SkillCorner `event_id`
+    (passes, carries, shots, goals, engagements, regains, runs; ids are never empty and unique within a match: 94,361
+    Cup events checked). So a moment is (match, event id), not a frame: from the id, `window.event_moment(db, match,
+    event)` reads its frames, period, type and coordinates, and Playback works out the rest. Goals not credited to an
+    event (no id) fall back to (match, frame).
+  - **What playing a moment does,** the same from every way in:
+    - start a lead-in before the action begins (the event's `frame_start`: when he got the ball, started the run or
+      engaged), using the lead-in chosen in the player (5, 10 or 30 s, default 30);
+    - stop where the action ends (`frame_end`: the pass or shot leaving his foot, the end of the run, carry or
+      engagement), when "Stop at the event" is on;
+    - draw the action's arrow (start to end, in the tracking frame, team colour, faint until it happens), whether or
+      not the event is one of the strip's five marker types; the seek carries it as a one-off marker;
+    - put the moment in the URL (`?match=&frame=&event=`), so a bookmark redraws the arrow too.
+  1. **"Play this moment" on the report charts.** Each event point's `customdata` grows from `("player", id)` to
+     `("player", id, "event", match, event id)`: the player stays first, so clicking still opens his report or
+     comparison, and `nav.moment_of(click)` reads the rest. `nav.action_bar` then adds a **Play this moment** button
+     (`nav.play`). Hover text ends "click to play". The charts:
+     - **match report:** shots; goals (⚽ on game control and xThreat flow); most threatening passes; entries into the
+       final third and box (passes and carries, which carry no click-through today); engagements; and the same charts
+       in player focus;
+     - **player report** (across matches, so the moment's match comes from each row's `match_id`): pass map, entries,
+       most threatening passes, shots, off-ball runs, engagements; the heatmaps stay areas, not events;
+     - **team report:** most threatening passes, shots for and against.
+
+     Data: the player report's events gain `frame_start`/`frame_end` (`report.player_events`); match-report frames
+     already have `event_id`. A test builds every event chart from real frames and fails if an event trace lacks the
+     moment, so a new chart can't miss it.
+  2. **An event finder in Playback**, under the pitch, in its own card:
+     - a cached index per match (`window.event_index`): its ~2,300 events (936 possessions, 872 engagements, 495 runs
+       per match on average; the 2,415 passing options, passes not made, are left out), each with clock, half, team,
+       "#9 Name", a plain type (shot, goal, pass, line-breaking pass, into the box, into the final third, carry, run in
+       behind and the other run kinds, engagement by outcome, regain) and its detail (outcome, xThreat, target);
+     - filters with `pick_many` (type, team, player, half) and a results table (key `ch_`, newest choices kept as
+       `rp_pb_` keys); picking a row plays it;
+     - **playlist:** the filtered list becomes the strip's previous/next, as a sixth marker type "Finder" (ticked on
+       when the finder has a filter), so "all of Goodwin's runs in behind" steps through with `[` `]` and stops on each.
+  3. **Player focus: "His moments in this match"**, a card in the match report's player focus: his shots, line-breaking
+     passes, entries, runs in behind and regains in time order (top 12 by default), each row playing it; a button
+     "All in Playback" opens Playback with the finder set to him, so the playlist is his.
+  - **Order:** charts in the match report first (one session, then Ben looks), then the player and team reports, then
+    the finder with the playlist, then player focus.
+  - **Status (17 Nov):** step 1 built. Every match report event chart (shots, goals on game control and xThreat
+    flow, most threatening passes, entries, engagements, and the same in player focus) offers "Play this moment".
+    Because a moment is looked up by event id, the player report's pass map, runs, entries, threatening passes,
+    shots and engagements, and the team report's threatening passes and shots, got it too (their rows carry
+    `match_id`; passes, carries and engagements frames now always do). Left: the finder with the playlist, then
+    player focus.
 - **Credit:** SkillCorner's tracking viewer (MIT, © 2020 SkillCorner; its notice stays in any file borrowed from) and
   d3 / d3-delaunay (vendored with their licences) go in the README's "Credits and sources".
 - **Tests:**
@@ -470,6 +510,11 @@ first and the player supports its EDA. Ben decides.
   - a cap on the payload's size (600 KB for three chunks) and on a chunk's build time;
   - the timing rule mirrored in Python: 1× → 10 data frames a second, 0.1× → 1, 10× → 100 shown at ≤ 60 fps;
   - a moment's URL round-trips through `nav`;
+  - ways in: every event chart's event traces carry ("player", id, "event", match, event id); `nav.moment_of` reads
+    it and ignores two-item click-through; `event_moment` gives frames inside the event's half, and its arrow agrees
+    with SkillCorner's tracking-frame event columns; the finder's filters and playlist follow the index (e.g. its
+    runs in behind = the strip's); a played moment lands lead-in seconds before `frame_start` and stops on
+    `frame_end`;
   - navigation under node, like the timing: the lead-in lands on the right frame; next and previous follow the ticked
     types; skipping stretches with no tracking lands on the first tracked frame; keys don't fire while a text box has
     focus;

@@ -117,9 +117,9 @@ if sec == "Overview":
               notes=[f"{m.name(t)}: {(TK.xthreat(p[p.team_id == t], None, m.length, m.width) or ['no xThreat'])[0]}"
                      for t in (m.home_id, m.away_id)])
     with right:
-        chart(MC.game_control(t, g, m.home_id, m.away_id, m.home, m.away, col), "control",
+        chart(MC.game_control(t, g, m.home_id, m.away_id, m.home, m.away, col, match_id=mid), "control",
               notes=TK.control(t, m.home_id, m.away_id, m.home, m.away))
-        chart(MC.xthreat_flow(t, g, m.home_id, m.away_id, m.home, m.away, col, FR.shots(db, mid)), "flow",
+        chart(MC.xthreat_flow(t, g, m.home_id, m.away_id, m.home, m.away, col, FR.shots(db, mid), match_id=mid), "flow",
               notes=TK.flow(t, m.home_id, m.away_id, m.home, m.away, g))
     with st.expander("All numbers and definitions"):
         table = summary.rename(columns={"measure": "Measure", "home": m.home, "away": m.away,
@@ -153,11 +153,12 @@ elif sec == "In possession":
     UI.heading("Into the final third and box", "passes and carries")
     P, C = FR.passes(db, mid), FR.carries(db, mid)
     two_teams(lambda tid: MC.entries(P[P.team_id == tid], C[C.team_id == tid], col[tid], m.name(tid), m.length,
-                                     m.width),
+                                     m.width, match_id=mid),
               lambda tid: TK.entries(P[P.team_id == tid], C[C.team_id == tid], m.width), "entries",
               ("final_third", "box_passes"))
     UI.heading("Most threatening passes", "the passes that added the most xThreat")
-    two_teams(lambda tid: MC.threat_passes(P[P.team_id == tid], col[tid], m.name(tid), m.length, m.width),
+    two_teams(lambda tid: MC.threat_passes(P[P.team_id == tid], col[tid], m.name(tid), m.length, m.width,
+                                           match_id=mid),
               lambda tid: TK.xthreat(P[P.team_id == tid], None, m.length, m.width), "xthreat", ("xthreat_for",))
 
 elif sec == "Out of possession":
@@ -168,7 +169,7 @@ elif sec == "Out of possession":
     UI.heading("On-ball engagements", "pressure, pressing and counter-press")
     E = FR.engagements(db, mid)
     two_teams(lambda tid: MC.engagements(E[E.team_id == tid], col[tid], m.name(tid), m.length, m.width,
-                                         R.HIGH_REGAIN_M),
+                                         R.HIGH_REGAIN_M, match_id=mid),
               lambda tid: TK.engagements(E[E.team_id == tid], m.length), "engagements",
               ("ppda", "high_regains", "counter_press_regains"))
 
@@ -194,7 +195,8 @@ elif sec == "Shots":
     cols = st.columns(2, gap="medium")
     for c, tid in zip(cols, (m.home_id, m.away_id)):
         with c:
-            chart(MC.shots(s[s.team_id == tid], col[tid], m.name(tid), m.length, m.width), f"shots_{tid}",
+            chart(MC.shots(s[s.team_id == tid], col[tid], m.name(tid), m.length, m.width, match_id=mid),
+                  f"shots_{tid}",
                   notes=TK.shots(s[s.team_id == tid], length=m.length)[:3] + vs_match(tid, "shots_for", "goals_for"))
     st.caption("No xG or shot end location in this data. Outcome comes from the restart after the shot: a goal kick "
                "means off target, a corner saved or deflected out; with no stoppage the shot was blocked, saved and "
@@ -353,11 +355,11 @@ elif sec == "Player focus":
     c1, c2 = st.columns(2, gap="medium")
     with c1:
         chart(MC.entries(P_[P_.team_id == tid], C_[C_.team_id == tid], colour, m.name(tid), m.length, m.width,
-                         highlight=pid), f"ent_{pid}",
+                         highlight=pid, match_id=mid), f"ent_{pid}",
               notes=TK.focus_entries(P_, C_, pid) + vs("final_third", "box_passes", "carries"))
     with c2:
         chart(MC.engagements(E_[E_.team_id == tid], colour, r.short_name, m.length, m.width, R.HIGH_REGAIN_M,
-                             highlight=pid), f"eng_{pid}",
+                             highlight=pid, match_id=mid), f"eng_{pid}",
               notes=TK.focus_engagements(E_, pid, m.length, R.HIGH_REGAIN_M)
               + vs("pressures", "eng_regains", "regains"))
     c1, c2 = st.columns(2, gap="medium")
@@ -370,7 +372,8 @@ elif sec == "Player focus":
                 st.caption(f"No shots by {r.short_name} in this match.")
                 UI.bullets(vs("shots"))
         else:
-            chart(MC.shots(s[s.team_id == tid], colour, r.short_name, m.length, m.width, highlight=pid),
+            chart(MC.shots(s[s.team_id == tid], colour, r.short_name, m.length, m.width, highlight=pid,
+                           match_id=mid),
                   f"shot_{pid}", notes=TK.focus_shots(s, pid) + vs("shots"))
 
 # ---------------------------------------------------------------------------------------------------------------------

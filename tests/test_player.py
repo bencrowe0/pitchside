@@ -72,6 +72,12 @@ def test_a_good_payload_passes():
     (lambda p: p.update(seek={"frame": 99, "token": 2}), "inside the half"),
     (lambda p: p.update(seek={"frame": 101, "token": 2, "stop": 201}), "inside the half"),
     (lambda p: _edit_chunk(p, 0, ball=[[0.0, 0.0, 0.0]] * 3), "ball rows need"),
+    (lambda p: p.update(seek={"frame": 101, "token": 2, "event": {"s": 100, "f": 101, "f1": 500, "a": None,
+                                                                  "team": 0}}), "seek event"),
+    (lambda p: p.update(seek={"frame": 101, "token": 2, "event": {"s": 100, "f": 101, "f1": 102, "a": [1, 2],
+                                                                  "team": 0}}), "seek event"),
+    (lambda p: p.update(seek={"frame": 101, "token": 2, "event": {"f": 101, "f1": 102, "a": None, "team": 0}}),
+     "seek event"),
     (lambda p: _edit_chunk(p, 0, ball=[[0.0, 0.0, 0.0, 2]] * 3), "ball rows need"),
     (lambda p: p["opts"].update(lead=7), "lead in"),
     (lambda p: p["opts"].update(types=["corner"]), "known marker types"),
@@ -279,6 +285,17 @@ console.log(JSON.stringify({
     assert r["toEmpty"]["ball"] == [5, 5, 0, 1]                                 # next frame empty: no glide
     assert [(p["x"], p["y"]) for p in r["missingChunk"]["players"]] == [(4, 2), (10, 0)]
     assert r["none"] is None
+
+
+def test_javascript_draws_the_right_arrow():
+    """The strip event last jumped to wins; else the one-off event a chart asked to play; else none."""
+    r = _node("""
+const mk = [{f: 10, f1: 30, a: [0, 0, 1, 1], team: 0}, {f: 50, f1: 70, a: [2, 2, 3, 3], team: 1}];
+const one = {f: 90, f1: 110, a: [4, 4, 5, 5], team: 1};
+console.log(JSON.stringify([m.currentArrow(mk, 1, one), m.currentArrow(mk, null, one), m.currentArrow(mk, null, null),
+                            m.currentArrow(mk, 0, null)]));
+""")
+    assert [x and x["f"] for x in r] == [50, 90, None, 10]
 
 
 def test_javascript_keys_and_speed_presets():

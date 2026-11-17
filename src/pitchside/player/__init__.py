@@ -52,8 +52,10 @@ PAYLOAD_KEYS = {
               "speed, ball, cam}; ball rows are [x, y, z, seen] or null",
     "strip": "the whole match: {halves: [{period, first, last, clock0}], runs: [[f0, f1, kind]] covering each half, "
              "markers: [{f, t, team, label, a, f1, p}]}",
-    "seek": "{frame, token, stop?, marker?} to show, or null; a new token moves the player there (paused), with "
-            "`stop` the frame to stop on and `marker` the frame of the event it was a jump to",
+    "seek": "{frame, token, stop?, marker?, event?} to show, or null; a new token moves the player there (paused), "
+            "with `stop` the frame to stop on, `marker` the frame of the strip event it was a jump to, and `event` an "
+            "arrow for an event from a chart: {s (start: the lead-in counts from it), f (solid from), f1 (drawn "
+            "until), a (x0, y0, x1, y1 or null), team}",
     "opts": "the viewer's options: see DEFAULT_OPTS",
     "style": "colours and font: see STYLE_KEYS",
 }
@@ -143,6 +145,12 @@ def check_payload(p: dict[str, Any]) -> None:
                                and all(sk.get(k) is None or p["first"] <= sk[k] <= p["last"]
                                        for k in ("stop", "marker"))):
         _fail(f"seek {sk!r} needs an int token and frame, stop and marker inside the half")
+    ev = (sk or {}).get("event")
+    if ev is not None and not (isinstance(ev, dict)
+                               and all(p["first"] <= ev.get(k, -1) <= p["last"] for k in ("s", "f", "f1"))
+                               and ev.get("team") in (0, 1)
+                               and (ev.get("a") is None or (isinstance(ev["a"], list) and len(ev["a"]) == 4))):
+        _fail(f"seek event {ev!r} needs s, f and f1 inside the half, team 0 or 1, and an arrow of 4 numbers or null")
     o = p["opts"]
     if (o.get("lead") not in LEADS or not all(isinstance(o.get(b), bool) for b in ("stop", "skip", "flip"))
             or not set(o.get("types", [])) <= set(MARKER_TYPES)):

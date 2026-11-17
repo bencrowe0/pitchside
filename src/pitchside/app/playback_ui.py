@@ -6,8 +6,9 @@ chunk holding the playhead and one either side. Python reruns only the fragment 
 chunks, stops (to update the URL and the takeaways) or a player is clicked.
 
 The URL holds the match and the frame (`?match=&frame=`), so the browser's back button and bookmarks return to a
-moment; a bookmark with a frame opens the match report on this section (`bookmarked`). Other pages open a moment with
-`nav.play(source, match_id, frame)`.
+moment; a bookmark with a frame opens the match report on this section (`bookmarked`). Other pages open a frame
+with `nav.play(source, match_id, frame)`, and an event with `nav.play(source, match_id, event=id)` (the charts' "Play
+this moment"): a lead-in before the action, a stop where it ends, its arrow drawn, and `&event=` in the URL.
 """
 from __future__ import annotations
 
@@ -37,7 +38,8 @@ def keys(name: str) -> dict:
                                           "flip", "types")}
     k.update(match=f"rp_match_{name}", goto=f"nav__goto_{name}", clicked=f"nav__pb_clicked_{name}",
              gotoseen=f"nav__pb_gotoseen_{name}", seekstop=f"nav__pb_seekstop_{name}",
-             seekmark=f"nav__pb_seekmark_{name}", player=f"ch_player_{name}")
+             seekmark=f"nav__pb_seekmark_{name}", seekevent=f"nav__pb_seekevent_{name}",
+             player=f"ch_player_{name}")
     return k
 
 
@@ -50,9 +52,42 @@ def bookmarked(db, mid: int) -> bool:
 
 
 def leave() -> None:
-    """Another section is showing: take the frame out of the URL, so a bookmark of that section opens that section."""
-    if "frame" in st.query_params:
-        del st.query_params["frame"]
+    """Another section is showing: take the moment out of the URL, so a bookmark of that section opens that section."""
+    for k in ("frame", "event"):
+        if k in st.query_params:
+            del st.query_params[k]
+
+
+def lead_in(db, mid: int, frame: int, lead_s: float) -> int:
+    """`lead_s` seconds before `frame`, not before its half starts."""
+    h = W.half_of(db, mid, frame)
+    return frame if h is None else max(h.first, int(frame - lead_s * h.fps))
+
+
+def resolve(db, mid: int, goto, lead_s: float, stop_on: bool):
+    """A moment asked for, as (frame, stop, marker, event moment): an exact frame (int); a jump the player asked
+    for in another half ({frame, stop, marker}); an event ({event: id}: a lead-in before its start, a stop at its
+    end, its arrow); a moment at a frame ({at: frame}: a goal with no event). Strings ("bad", "outside", "no event")
+    are passed through for the page to explain; None when nothing was asked."""
+    if isinstance(goto, int) or goto is None or isinstance(goto, str):
+        return goto, None, None, None
+    if "event" in goto:
+        em = W.event_moment(db, mid, str(goto["event"]))
+        if em is None:
+            return "no event", None, None, None
+        return lead_in(db, mid, em["start"], lead_s), em["end"] if stop_on else None, None, em
+    if "at" in goto and isinstance(goto["at"], int):
+        f = goto["at"]
+        return lead_in(db, mid, f, lead_s), f if stop_on else None, None, None
+    frame = goto.get("frame")
+    return (frame if isinstance(frame, int) else None,
+            *(goto.get(k) if isinstance(goto.get(k), int) else None for k in ("stop", "marker")), None)
+
+
+def _event_arrow(em: dict | None) -> dict | None:
+    """The player's one-off arrow for an event moment: {s (the action's start: its lead-in counts from here), f
+    (solid from), f1 (drawn until), a, team}."""
+    return None if not em else {"s": em["start"], **{k: em[k] for k in ("f", "f1", "a", "team")}}
 
 
 def _parse_time(text: str) -> int | None:
@@ -69,12 +104,14 @@ def render(name: str, db, src, mid: int) -> None:
         st.info("This source has no tracking data, so there's nothing to play.")
         return
 
-    def seek(frame: int, stop: int | None = None, marker: int | None = None) -> None:
-        """Move the player to `frame` (paused): a new token, which the player obeys once. `stop` and `marker` come
-        with a jump to an event: the frame to stop on, and the event's frame (its arrow is drawn)."""
+    def seek(frame: int, stop: int | None = None, marker: int | None = None, event: dict | None = None) -> None:
+        """Move the player to `frame` (paused): a new token, which the player obeys once. `stop`, `marker` and
+        `event` come with a jump to an event: the frame to stop on, a strip marker's frame (its arrow is drawn), or
+        an event moment from a chart (`window.event_moment`, its arrow drawn)."""
         st.session_state[K["frame"]] = int(frame)
         st.session_state[K["token"]] = st.session_state.get(K["token"], 0) + 1
         st.session_state[K["seekstop"]], st.session_state[K["seekmark"]] = stop, marker
+        st.session_state[K["seekevent"]] = event
 
     def go_to_time() -> None:
         """Callback of the "Go to" box: the half holding that match time, at that second."""
@@ -93,16 +130,16 @@ def render(name: str, db, src, mid: int) -> None:
     # A URL frame the page didn't write (back/forward, a bookmark) wins; then a moment asked for (another page, the
     # Go to box, the player's jump to the other half); then a new match or half starts at its first frame.
     halves = W.halves(db, mid)
-    goto = st.session_state.pop(K["goto"], None)
-    extra = {}
-    if isinstance(goto, dict):          # a jump the player asked for in another half: {frame, stop, marker}
-        extra = {k: goto.get(k) if isinstance(goto.get(k), int) else None for k in ("stop", "marker")}
-        goto = goto.get("frame") if isinstance(goto.get("frame"), int) else None
+    goto, stop, marker, event = resolve(db, mid, st.session_state.pop(K["goto"], None),
+                                        st.session_state.get(K["lead"], DEFAULT_OPTS["lead"]),
+                                        st.session_state.get(K["stop"], DEFAULT_OPTS["stop"]))
     if bookmarked(db, mid):
         # used once, then it's the page's own URL (17 Nov: unrecorded, a fresh load's URL frame won again on the next
-        # full run and undid a jump to the other half)
-        goto = int(st.query_params["frame"])
+        # full run and undid a jump to the other half). A bookmarked event brings its arrow back, with no stop.
+        goto, stop, marker = int(st.query_params["frame"]), None, None
         st.session_state[URL_FRAME] = goto
+        eid = st.query_params.get("event")
+        event = W.event_moment(db, mid, eid) if eid else None
     if isinstance(goto, int) and (hg := W.half_of(db, mid, goto)):
         st.session_state[K["half"]] = hg.period
     c1, c2 = st.columns([3, 1.4])
@@ -115,9 +152,12 @@ def render(name: str, db, src, mid: int) -> None:
         st.warning("Go to takes a match time such as 63:20 or 63.")
     elif goto == "outside":
         st.warning("That time isn't inside a half of this match.")
+    elif goto == "no event":
+        st.warning("That event isn't in this match's data, so there's no moment to play.")
     h = halves[int(period)]
     if isinstance(goto, int) and h.first <= goto <= h.last:
-        seek(goto, **{k: v for k, v in extra.items() if v is not None and h.first <= v <= h.last})
+        inside = lambda v: v if v is not None and h.first <= v <= h.last else None   # noqa: E731
+        seek(goto, inside(stop), inside(marker), event if event and event["period"] == h.period else None)
     elif (st.session_state.get(K["loaded"]) != [mid, h.period]
           or not h.first <= st.session_state.get(K["frame"], -1) <= h.last):
         seek(h.first)
@@ -162,20 +202,27 @@ def render(name: str, db, src, mid: int) -> None:
         if st.query_params.get("frame") != str(frame):
             st.session_state[URL_FRAME] = frame
             st.query_params["frame"] = str(frame)
+        ev = st.session_state.get(K["seekevent"])
+        if ev and st.query_params.get("event") != ev["event_id"]:
+            st.query_params["event"] = ev["event_id"]
+        elif not ev and "event" in st.query_params:
+            del st.query_params["event"]
 
         f = W.moment(db, mid, frame)
         goals = R.goals(db, mid)
         before = goals[goals.frame <= frame]
         hs, as_ = int((before.team_id == m.home_id).sum()), int((before.team_id == m.away_id).sum())
         phase = f.get("phase_out")
+        moment = [f"Moment: {ev['label']}"] if ev and ev["start"] - 60 * h.fps <= frame <= ev["f1"] else []
         UI.hero(f"{m.home} {hs}-{as_} {m.away}",
-                [m.date.strftime("%d %b %Y"), f"{HALVES[h.period]}, {f['clock']}"]
+                [m.date.strftime("%d %b %Y"), f"{HALVES[h.period]}, {f['clock']}"] + moment
                 + ([f"Defending: {phase.replace('_', ' ')}"] if phase else []))
         with UI.card():
             payload = W.payload(db, mid, h.period, around, version=src.cache.fp,
                                 seek={"frame": int(frame), "token": int(token),
                                       "stop": st.session_state.get(K["seekstop"]),
-                                      "marker": st.session_state.get(K["seekmark"])}, opts=opts(),
+                                      "marker": st.session_state.get(K["seekmark"]),
+                                      "event": _event_arrow(st.session_state.get(K["seekevent"]))}, opts=opts(),
                                 style=style.player_style())
             out = pitch_player(payload, key=K["player"])
             if out.get("clicked") is not None:

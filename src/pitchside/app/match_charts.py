@@ -1,7 +1,10 @@
 """Interactive match charts (plotly), drawn from frames that meet `football/frames.py` contracts. No data queries.
 
 Each function returns a plotly figure; hover text names players as "#9 Name"; player-bearing traces carry
-("player", id) customdata for click-through. `highlight` (a player id) fades everyone else, for the player focus.
+("player", id) customdata for click-through. Event points (shots, goals, passes, carries, runs, engagements) carry
+("player", id, "event", match, event id) instead (`moments`), so a click also offers "Play this moment"
+(`nav.moment_of`); the match comes from the frame's `match_id` column, else the chart's `match_id` argument.
+`highlight` (a player id) fades everyone else, for the player focus.
 """
 from __future__ import annotations
 
@@ -20,6 +23,29 @@ BOX_DEPTH, BOX_HALF = 16.5, 20.16
 
 def _lab(df: pd.DataFrame, num="number", name="player") -> list[str]:
     return [label(n, p) for n, p in zip(df[num], df[name])]
+
+
+PLAY_HINT = f"<br><span style='color:{MUTED}'>click to play this moment</span>"
+
+
+def moments(df: pd.DataFrame, match_id: int | None = None) -> list[list]:
+    """Click-through customdata per row: ["player", id], plus ["event", match, event id] when the row is an event of
+    a known match (its `match_id` column, else `match_id`). Rows without a player get "none" in the player's place,
+    so `nav.clicked` skips them while `nav.moment_of` still reads the moment."""
+    mids = df["match_id"] if "match_id" in df.columns else pd.Series(match_id, index=df.index)
+    eids = df["event_id"] if "event_id" in df.columns else pd.Series(None, index=df.index)
+    out = []
+    for pid, mid, eid in zip(df["player_id"], mids, eids):
+        row = ["player", int(pid)] if pd.notna(pid) else ["none", 0]
+        if mid is not None and pd.notna(mid) and isinstance(eid, str) and eid:
+            row += ["event", int(mid), eid]
+        out.append(row)
+    return out
+
+
+def _hinted(hover: list[str], custom: list[list]) -> list[str]:
+    """Hover text with "click to play this moment" where the point carries a moment."""
+    return [h + (PLAY_HINT if len(c) >= 5 else "") for h, c in zip(hover, custom)]
 
 
 def _fade(pids: pd.Series, highlight: int | None, on: float = 1.0, off: float = 0.25) -> list[float]:
@@ -155,7 +181,7 @@ def shape(s: pd.DataFrame, state: str, colour: str, team: str, length: float, wi
 
 # -- entries into the final third / box -----------------------------------------------------------------------------
 def entries(passes: pd.DataFrame, carries: pd.DataFrame, colour: str, team: str, length: float, width: float,
-            highlight: int | None = None) -> go.Figure:
+            highlight: int | None = None, match_id: int | None = None) -> go.Figure:
     p = Pitch(length, width)
     third = length / 2 - length / 3
     p.line(third, -width / 2, third, width / 2, label="final third")
@@ -169,12 +195,13 @@ def entries(passes: pd.DataFrame, carries: pd.DataFrame, colour: str, team: str,
                zip(df.get("target_number", [None] * len(df)), df.get("target", [None] * len(df)))]
         return [f"<b>{lb}</b> {int(mn)}'<br>{what}{tg}" for lb, mn, tg in zip(_lab(df), df.minute, tgt)]
     good, bad = ps[ps.complete], ps[~ps.complete]
+    mb, mg, mc = moments(bad, match_id), moments(good, match_id), moments(cs, match_id)
     p.arrows(bad.x0, bad.y0, bad.x1, bad.y1, INCOMPLETE, width=2, dash="dot", opacity=0.85,
-             hover=hov(bad, "pass, incomplete"), name=f"Pass, incomplete ({len(bad)})")
-    p.arrows(good.x0, good.y0, good.x1, good.y1, colour, width=2.6, hover=hov(good, "pass, completed"),
-             name=f"Pass, completed ({len(good)})")
-    p.arrows(cs.x0, cs.y0, cs.x1, cs.y1, TEXT, width=1.8, opacity=0.8, hover=hov(cs, "carry"),  # solid (Ben)
-             name=f"Carry ({len(cs)})")
+             hover=_hinted(hov(bad, "pass, incomplete"), mb), name=f"Pass, incomplete ({len(bad)})", custom=mb)
+    p.arrows(good.x0, good.y0, good.x1, good.y1, colour, width=2.6, hover=_hinted(hov(good, "pass, completed"), mg),
+             name=f"Pass, completed ({len(good)})", custom=mg)
+    p.arrows(cs.x0, cs.y0, cs.x1, cs.y1, TEXT, width=1.8, opacity=0.8, hover=_hinted(hov(cs, "carry"), mc),
+             name=f"Carry ({len(cs)})", custom=mc)  # solid (Ben)
     who = f"{team}" if highlight is None else (_lab(ps)[0] if len(ps) else _lab(cs)[0] if len(cs) else team)
     return p.finish(f"{who}: into the final third and box",
                     "Passes and carries that entered the final third or the box | click the legend to hide a kind",
@@ -183,7 +210,7 @@ def entries(passes: pd.DataFrame, carries: pd.DataFrame, colour: str, team: str,
 
 # -- xThreat zones --------------------------------------------------------------------------------------------------
 def threat_passes(passes: pd.DataFrame, colour: str, team: str, length: float, width: float,
-                  highlight: int | None = None, top: int = 12) -> go.Figure:
+                  highlight: int | None = None, top: int = 12, match_id: int | None = None) -> go.Figure:
     """The completed passes that added the most xThreat, as arrows (width: xThreat), passer's number at the start.
     Replaced a zone grid of summed xThreat that Ben found hard to read (16 Nov)."""
     p = Pitch(length, width)
@@ -195,13 +222,14 @@ def threat_passes(passes: pd.DataFrame, colour: str, team: str, length: float, w
     if len(best):
         w = best.xthreat.to_numpy()
         widths = 1.5 + 4 * (w - w.min()) / ((w.max() - w.min()) or 1)
-        for (_, r), wd in zip(best.iterrows(), widths):
+        moms = moments(best, match_id)
+        for (_, r), wd, mo in zip(best.iterrows(), widths, moms):
             tgt = r.get("target")
             hov = [f"<b>{label(r.get('number'), r.player)}</b>"
                    + (f" → {label(r.get('target_number'), tgt)}" if isinstance(tgt, str) else "")
                    + f" {int(r.minute)}'<br>xThreat {r.xthreat:.3f}"]
-            p.arrows([r.x0], [r.y0], [r.x1], [r.y1], colour, width=float(wd), opacity=0.9, hover=hov, legend=False,
-                     head=8 + wd, custom=[["player", int(r.player_id)]])
+            p.arrows([r.x0], [r.y0], [r.x1], [r.y1], colour, width=float(wd), opacity=0.9, hover=_hinted(hov, [mo]),
+                     legend=False, head=8 + wd, custom=[mo])
         X, Y = p.xy(best.x0, best.y0)
         shown: list[tuple[float, float]] = []   # one numbered circle per spot: a start within 4 m of a bigger one
         keep = []                               # is drawn as a small dot, its number on hover
@@ -213,17 +241,18 @@ def threat_passes(passes: pd.DataFrame, colour: str, team: str, length: float, w
         nums = best.get("number", pd.Series([None] * len(best)))
         p.fig.add_trace(go.Scatter(x=X[~np.array(keep)], y=Y[~np.array(keep)], mode="markers",
                                    marker=dict(size=8, color=colour, line=dict(color=TEXT, width=1)),
-                                   hovertext=[lb for lb, k in zip(_lab(best), keep) if not k], hoverinfo="text",
-                                   showlegend=False,
-                                   customdata=[["player", int(i)] for i, k in zip(best.player_id, keep) if not k]))
+                                   hovertext=_hinted([lb for lb, k in zip(_lab(best), keep) if not k],
+                                                     [mo for mo, k in zip(moms, keep) if not k]), hoverinfo="text",
+                                   showlegend=False, customdata=[mo for mo, k in zip(moms, keep) if not k]))
         X, Y = X[np.array(keep)], Y[np.array(keep)]
         lead = best[np.array(keep)]
         p.fig.add_trace(go.Scatter(x=X, y=Y, mode="markers+text", text=[str(int(n)) if pd.notna(n) else ""
                                                                         for n in nums[np.array(keep)]],
                                    textfont=dict(size=11, color=BG), marker=dict(size=19, color=colour,
                                                                                  line=dict(color=TEXT, width=1)),
-                                   hovertext=_lab(lead), hoverinfo="text", showlegend=False,
-                                   customdata=[["player", int(i)] for i in lead.player_id]))
+                                   hovertext=_hinted(_lab(lead), [mo for mo, k in zip(moms, keep) if k]),
+                                   hoverinfo="text", showlegend=False,
+                                   customdata=[mo for mo, k in zip(moms, keep) if k]))
     share = 100 * best.xthreat.sum() / total if total else 0
     return p.finish(f"{team}: most threatening passes",
                     f"The {len(best)} completed passes that added the most xThreat (SkillCorner's estimate of how much "
@@ -237,7 +266,7 @@ ENG = {"none": ("No change", GREY, "circle", 8, True), "disruption": ("Disrupted
 
 
 def engagements(e: pd.DataFrame, colour: str, team: str, length: float, width: float, high_m: float = 40.0,
-                highlight: int | None = None) -> go.Figure:
+                highlight: int | None = None, match_id: int | None = None) -> go.Figure:
     p = Pitch(length, width)
     if highlight is not None:
         e = e[e.player_id == highlight]
@@ -247,9 +276,10 @@ def engagements(e: pd.DataFrame, colour: str, team: str, length: float, width: f
         q = e[e.outcome == key]
         hover = [f"<b>{lb}</b> {int(mn)}'<br>{str(st).replace('_', ' ')}: {name.lower()}"
                  for lb, mn, st in zip(_lab(q), q.minute, q.subtype)]
-        p.points(q.x, q.y, c or colour, size=size, symbol=sym, hover=hover, name=f"{name} ({len(q)})",
+        mo = moments(q, match_id)
+        p.points(q.x, q.y, c or colour, size=size, symbol=sym, hover=_hinted(hover, mo), name=f"{name} ({len(q)})",
                  line_colour=TEXT if key == "regain" else None, line_width=1 if key == "regain" else 0,
-                 opacity=0.75 if key == "none" else 1, custom=[["player", int(i)] for i in q.player_id])
+                 opacity=0.75 if key == "none" else 1, custom=mo)
     return p.finish(f"{team}: on-ball engagements", f"{len(e)} engagements | pressure, pressing and "
                     "counter-press, by outcome", legend=True)
 
@@ -264,7 +294,8 @@ SHOT_STYLE = {  # outcome -> (symbol, filled, size factor)
 
 
 def shots(s: pd.DataFrame, colour: str, team: str, length: float, width: float,
-          highlight: int | None = None, title: str | None = None, label_goals: bool = True) -> go.Figure:
+          highlight: int | None = None, title: str | None = None, label_goals: bool = True,
+          match_id: int | None = None) -> go.Figure:
     """Half pitch, attacking upwards. `label_goals=False` (team page, many matches): goals unlabelled. Size: xG when the frame has it, else one size. Outcome by fill: goals filled
     with a white ring and labelled, saved/deflected filled, blocked or play-on hollow, off target a cross."""
     lo = float(np.nanmin(s.x)) - 4 if len(s) and np.isfinite(s.x).any() else 0.0
@@ -287,10 +318,10 @@ def shots(s: pd.DataFrame, colour: str, team: str, length: float, width: float,
                  + (f"<br>xG {xg:.2f}" if has_xg and pd.notna(xg) else "")
                  for lb, mn, d, xg in zip(_lab(q), q.minute, q.distance, q.xg)]
         c = colour if key != "blocked_or_play_on" else faded(colour, 0.9)
-        p.points(q.x, q.y, c, size=size, symbol=sym, fill=filled or sym.startswith("x"), hover=hover,
+        mo = moments(q, match_id)
+        p.points(q.x, q.y, c, size=size, symbol=sym, fill=filled or sym.startswith("x"), hover=_hinted(hover, mo),
                  name=f"{OUTCOMES[key]} ({len(q)})", line_colour=TEXT if key == "goal" else c,
-                 line_width=2.5 if key == "goal" else (2 if not filled else 0),
-                 custom=[["player", int(i)] for i in q.player_id])
+                 line_width=2.5 if key == "goal" else (2 if not filled else 0), custom=mo)
         if key == "goal" and len(q) and label_goals:
             X, Y = p.xy(q.x, q.y)
             taken: list[tuple[float, float]] = []   # label centres already used (data units, metres)
@@ -335,14 +366,20 @@ def place_labels(items: list[dict], x_per_char: float, height: float, clear=None
     return out
 
 
-def _goal_items(goals: pd.DataFrame, home_id: int, base, up_for_home=True) -> list[dict]:
+def _goal_items(goals: pd.DataFrame, home_id: int, base, up_for_home=True, match_id: int | None = None) -> list[dict]:
     items = []
     for g in goals.itertuples():
         who = "own goal" if g.own_goal else label(g.number, g.player) if isinstance(g.player, str) else "goal"
         home = int(g.team_id) == home_id
         d = 1 if (home or not up_for_home) else -1
+        # the goal's moment: its event (the shot it's credited to), else its frame (no event found for it)
+        mo = (["player", int(g.player_id)] if pd.notna(g.player_id) else ["none", 0])
+        if match_id is not None:
+            eid = getattr(g, "event_id", None)
+            mo += ["event", int(match_id), eid] if isinstance(eid, str) and eid else \
+                ["frame", int(match_id), int(g.frame)] if pd.notna(getattr(g, "frame", None)) else []
         items.append({"x": float(g.minute), "y": base(g, d), "dir": d, "text": f"{who} {int(g.minute)}'",
-                      "team_id": int(g.team_id), "pid": g.player_id})
+                      "team_id": int(g.team_id), "pid": g.player_id, "custom": mo})
     return items
 
 
@@ -358,8 +395,7 @@ def _draw_goals(fig: go.Figure, placed: list[dict], colours: dict, stem_from: fl
                                      line=dict(color=faded(c, 0.75), width=1.2), showlegend=False))
         fig.add_trace(go.Scatter(
             x=[it["x"]], y=[it["y"]], mode="text", text=["⚽"], textfont=dict(size=11), showlegend=False,
-            hovertext=[it["text"]], hoverinfo="text",
-            customdata=[["player", int(it["pid"])]] if pd.notna(it["pid"]) else None))
+            hovertext=_hinted([it["text"]], [it["custom"]]), hoverinfo="text", customdata=[it["custom"]]))
         fig.add_annotation(x=it["x"], y=it["ly"], text=it["text"], showarrow=False, xanchor="left", xshift=12,
                            font=dict(size=13, color=c), bgcolor="rgba(20,24,33,0.85)")
 
@@ -371,7 +407,7 @@ def _minute_axis(fig: go.Figure, top_min: float) -> None:
 
 
 def game_control(t: pd.DataFrame, goals: pd.DataFrame, home_id: int, away_id: int, home: str, away: str,
-                 colours: dict) -> go.Figure:
+                 colours: dict, match_id: int | None = None) -> go.Figure:
     h = t[t.team_id == home_id].set_index("minute")["rolling"]
     a = t[t.team_id == away_id].set_index("minute")["rolling"]
     d = (h - a).fillna(0)
@@ -391,7 +427,7 @@ def game_control(t: pd.DataFrame, goals: pd.DataFrame, home_id: int, away_id: in
         win = d.loc[(d.index >= lo) & (d.index <= hi)]
         peak = (win.clip(lower=0).max() if direction > 0 else win.clip(upper=0).min()) if len(win) else 0
         return peak + direction * gap
-    items = _goal_items(goals, home_id, base)
+    items = _goal_items(goals, home_id, base, match_id=match_id)
 
     def clear(x0, x1, direction):
         win = d.loc[(d.index >= x0 - 1) & (d.index <= x1)]
@@ -411,7 +447,7 @@ def game_control(t: pd.DataFrame, goals: pd.DataFrame, home_id: int, away_id: in
 
 
 def xthreat_flow(t: pd.DataFrame, goals: pd.DataFrame, home_id: int, away_id: int, home: str, away: str,
-                 colours: dict, shots: pd.DataFrame | None = None) -> go.Figure:
+                 colours: dict, shots: pd.DataFrame | None = None, match_id: int | None = None) -> go.Figure:
     """Ben's xG flow chart on xThreat (no xG here): cumulative steps, filled beneath, goals as ⚽ just above the
     scoring team's line. With an `xg` column in `shots`, xG lines are added (dashed)."""
     fig = go.Figure()
@@ -435,7 +471,7 @@ def xthreat_flow(t: pd.DataFrame, goals: pd.DataFrame, home_id: int, away_id: in
         s = cum.get(int(g.team_id))
         v = float(s.loc[:int(g.minute)].iloc[-1]) if s is not None and len(s.loc[:int(g.minute)]) else 0.0
         return v + gap
-    items = _goal_items(goals, home_id, base, up_for_home=False)
+    items = _goal_items(goals, home_id, base, up_for_home=False, match_id=match_id)
     both = pd.concat(cum.values(), axis=1).ffill().fillna(0).max(axis=1)
 
     def clear(x0, x1, direction):
@@ -493,10 +529,11 @@ def pass_map(passes: pd.DataFrame, colour: str, title: str, length: float, width
                 + (f"<br>xThreat {x:.3f}" if pd.notna(x) else "")
                 for mn, n, t, x in zip(df.minute, df.get("target_number", [None] * len(df)),
                                        df.get("target", [None] * len(df)), df.xthreat)]
+    mb, mg = moments(bad), moments(good)
     p.arrows(bad.x0, bad.y0, bad.x1, bad.y1, INCOMPLETE, width=1.6, dash="dot", opacity=0.75,
-             hover=hov(bad, "incomplete"), name=f"Incomplete ({len(bad)})", head=7)
-    p.arrows(good.x0, good.y0, good.x1, good.y1, colour, width=2, opacity=0.85, hover=hov(good, "completed"),
-             name=f"Completed ({len(good)})", head=7)
+             hover=_hinted(hov(bad, "incomplete"), mb), name=f"Incomplete ({len(bad)})", head=7, custom=mb)
+    p.arrows(good.x0, good.y0, good.x1, good.y1, colour, width=2, opacity=0.85,
+             hover=_hinted(hov(good, "completed"), mg), name=f"Completed ({len(good)})", head=7, custom=mg)
     pct = 100 * len(good) / len(q) if len(q) else 0
     return p.finish(title, f"{len(q)} passes, {pct:.0f}% completed | filter: {only} | click the legend to hide a kind",
                     legend=True)
@@ -511,7 +548,9 @@ def runs_map(runs: pd.DataFrame, title: str, length: float, width: float) -> go.
                for mn, t, r, d in zip(g.minute, g.targeted.fillna(False), g.received.fillna(False),
                                       g.dangerous.fillna(False))]
         nm = f"{str(sub).replace('_', ' ')} ({len(g)})"
-        p.arrows(g.x0, g.y0, g.x1, g.y1, c, width=1.8, opacity=0.85, hover=hov, head=7, name=nm)
+        mo = moments(g)
+        p.arrows(g.x0, g.y0, g.x1, g.y1, c, width=1.8, opacity=0.85, hover=_hinted(hov, mo), head=7, name=nm,
+                 custom=mo)
         rec = g[g.received.fillna(False)]
         # same legend group as the arrows, so hiding or isolating a run type hides its dots too (Ben, 16 Nov)
         p.points(rec.x1, rec.y1, c, size=9, line_colour=TEXT, line_width=1, legend=False, group=nm,

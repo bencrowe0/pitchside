@@ -122,3 +122,40 @@ def test_a_bookmarked_moment_opens_playback_and_a_jump_beats_it(cup, monkeypatch
     assert at.session_state["nav__pb_seekstop_cup"] == h2.first + 800
     at.run()
     assert at.session_state["rp_pb_frame_cup"] == h2.first + 700 and at.session_state["rp_pb_half_cup"] == 2
+
+
+@pytest.mark.slow
+def test_playing_an_event_from_a_chart(cup, monkeypatch, tmp_path):
+    """"Play this moment" (nav.play(event=...)) opens Playback a lead-in before the action, stops where it ends,
+    draws its arrow and puts &event= in the URL; a bookmark with that event brings the arrow back; an unknown event
+    warns; another section takes the moment out of the URL."""
+    from pitchside.football import window as W
+    at = _app(monkeypatch, tmp_path)
+    at.run()
+    mid = at.session_state["rp_match_cup"]
+    run = cup[1].df(f"SELECT event_id FROM events WHERE match_id = {mid} AND type = 'off_ball_run' "
+                    "AND subtype = 'behind' ORDER BY frame_start LIMIT 1 OFFSET 5").event_id.iloc[0]
+    em = W.event_moment(cup[1], mid, run)
+    at.session_state["rp_view_cup"] = "Playback"
+    at.session_state["rp_pb_lead_cup"] = 10
+    at.session_state["nav__goto_cup"] = {"event": run}
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    h = W.halves(cup[1], mid)[em["period"]]
+    assert at.session_state["rp_pb_frame_cup"] == max(h.first, em["start"] - 10 * int(h.fps))
+    assert at.session_state["nav__pb_seekstop_cup"] == em["end"]
+    assert at.session_state["nav__pb_seekevent_cup"]["event_id"] == run
+    assert at.query_params["event"] == run
+    # a fresh session opening that URL: the arrow comes back with the bookmark
+    at2 = _app(monkeypatch, tmp_path)
+    at2.query_params["match"], at2.query_params["frame"], at2.query_params["event"] = str(mid), str(em["end"]), run
+    at2.run()
+    assert not at2.exception, [e.value for e in at2.exception]
+    assert at2.session_state["rp_view_cup"] == "Playback" and at2.session_state["rp_pb_frame_cup"] == em["end"]
+    assert at2.session_state["nav__pb_seekevent_cup"]["event_id"] == run
+    at2.session_state["nav__goto_cup"] = {"event": "no-such-event"}
+    at2.run()
+    assert any("isn't in this match" in w.value for w in at2.warning)
+    at2.session_state["rp_view_cup"] = "Overview"
+    at2.run()
+    assert "frame" not in at2.query_params and "event" not in at2.query_params

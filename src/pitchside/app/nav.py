@@ -58,11 +58,45 @@ def _params(page: str, state: dict) -> dict:
     return {}
 
 
-def play(source: str, match_id: int, frame: int) -> None:
-    """Button callback: open match `match_id` on the match report's Playback section at `frame` (app/playback_ui.py
-    turns `nav__goto_<source>` into a seek)."""
-    go("match", {f"rp_match_{source}": int(match_id), f"rp_view_{source}": "Playback",
-                 f"nav__goto_{source}": int(frame)})
+def play(source: str, match_id: int, frame: int | None = None, *, event: str | None = None,
+         at: int | None = None) -> None:
+    """Button callback: open match `match_id` on the match report's Playback section: exactly at `frame`; or at event
+    `event` or a moment at frame `at` (a goal with no event), each with a lead-in before it, stopping on it, an
+    event's arrow drawn. app/playback_ui.py turns `nav__goto_<source>` into the seek."""
+    goto = ({"event": str(event)} if event is not None else {"at": int(at)} if at is not None
+            else int(frame) if frame is not None else None)
+    state = {f"rp_match_{source}": int(match_id), f"rp_view_{source}": "Playback"}
+    if goto is not None:
+        state[f"nav__goto_{source}"] = goto
+    go("match", state)
+
+
+def moment_of(event) -> tuple[str, int, str | int] | None:
+    """The moment a clicked chart point carries, or None: ("event", match, event id) or ("frame", match, frame), from
+    customdata ("player"|"none", id, kind, match, value) (app/match_charts.py `moments`)."""
+    try:
+        points = event.selection.points if hasattr(event, "selection") else event["selection"]["points"]
+    except (KeyError, TypeError, AttributeError):
+        return None
+    for p in points or []:
+        cd = p.get("customdata") if isinstance(p, dict) else None
+        if isinstance(cd, (list, tuple)) and len(cd) >= 5 and cd[2] in ("event", "frame"):
+            try:
+                return str(cd[2]), int(cd[3]), (str(cd[4]) if cd[2] == "event" else int(cd[4]))
+            except (TypeError, ValueError):
+                continue
+    return None
+
+
+def _play_moment(source: str, moment: tuple) -> None:
+    kind, match_id, value = moment
+    play(source, match_id, **({"event": value} if kind == "event" else {"at": value}))
+
+
+def play_button(moment: tuple, source: str, key: str) -> None:
+    """The "Play this moment" button for a clicked event (opens the match report's Playback on it)."""
+    st.button("Play this moment", icon=":material/play_circle:", key=f"nav_play_{key}_{moment[1]}_{moment[2]}",
+              on_click=_play_moment, args=(source, moment), width="content")
 
 
 def back() -> None:
@@ -150,12 +184,15 @@ def _focus(source: str, match_id: int, player_id: int) -> None:
 
 
 def action_bar(kind: str, ident: int, label: str, source: str, *, compare_key: str | None = None,
-               match_view: str | None = None, focus_match: int | None = None, key: str = "") -> None:
+               match_view: str | None = None, focus_match: int | None = None, key: str = "",
+               moment: tuple | None = None) -> None:
     """Buttons for a clicked player/match/team, in one row sized to their labels (Ben, 16 Nov: fixed columns cut
     them to "Op..."): open its report; for players also the match's player focus (charts on a match report) and
-    add to the comparison."""
+    add to the comparison. A clicked event (`moment`, from `moment_of`) comes first: "Play this moment"."""
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.markdown(f"<span class='ps-pick'>{label}</span>", unsafe_allow_html=True, width="content")
+        if moment is not None:
+            play_button(moment, source, key)
         if kind == "player":
             st.button("Player report", icon=":material/person:", key=f"nav_open_{key}_{ident}", on_click=go,
                       args=("player", {f"pl_player_{source}": ident}), width="content")
