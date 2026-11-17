@@ -26,8 +26,8 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** task #7, takeaways for the drawn back line and block
-- **Last done:** task #6: draw time with all 9 layers median 0.9 ms; prefs saved from the fragment (30aac06)
+- **Now:** task #8, full suite, browser look, docs
+- **Last done:** task #7: layer_facts + takeaways for drawn back line and block (cff2e5e)
 - **Next:** task #6 (re-time with halo), #7 takeaways, #8 browser + docs
 - **Uncommitted:** none
 - **Running / locks:** background pitchside server on port 8601 (`pitchside restart` after module edits)
@@ -45,8 +45,8 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 4 | Draw the round A layers in player.js | 60 min | done | 072768f |
 | 5 | Estimated positions shown honestly | 35 min | done | 036baa7 |
 | 6 | Agreement and speed checks (node, browser) | 30 min | done | 30aac06 |
-| 7 | Takeaways follow the layers | 20 min | doing | |
-| 8 | Browser look, docs, full suite, commit (C2) | 30 min | todo | |
+| 7 | Takeaways follow the layers | 20 min | done | cff2e5e |
+| 8 | Browser look, docs, full suite, commit (C2) | 30 min | doing | |
 | 9 | Round B: space control (detailed when it starts) | 120 min | todo | |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
@@ -231,6 +231,11 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 
 ## Decision log
 
+- 2026-11-17 · takeaway with the back line on · the "Back line" takeaway gives both teams' drawn back lines (the
+  chosen definition) instead of the frame's deepest `match_lines` line, and drops the "usually" comparison then · a
+  number beside the pitch that isn't the line drawn on it would read as a bug; the usual height comes from a third
+  definition · reverse: keep `moment_base`'s line and add the drawn one after it.
+
 - 2026-11-17 · velocity source · JS central difference, not new vx/vy arrays · keeps the payload under its cap; A1
   checks the two agree · reverse: add `vx`/`vy` to `chunk_json`.
 - 2026-11-17 · formation lines in round A · in/out of possession shapes · per-phase shapes need phase runs and the
@@ -266,6 +271,8 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-17 17:07 · #5 started
 - 2026-11-17 17:10 · #5 finished — halo, seen only, incomplete, legend notes; 61 tests pass
 - 2026-11-17 17:10 · #6 started
+- 2026-11-17 17:14 · #6 finished — draw median 0.9 ms all layers; prefs save fix; ghost style
+- 2026-11-17 17:14 · #7 started
 
 ## Findings
 
