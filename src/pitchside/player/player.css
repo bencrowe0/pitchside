@@ -20,3 +20,5 @@
 .ps-clock { min-width: 150px; }
 .ps-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; padding: 2px 2px 0; }
 .ps-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ps-notes { flex-direction: column; gap: 2px; }
+.ps-notes:empty { display: none; }

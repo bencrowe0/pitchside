@@ -281,6 +281,40 @@ export function teamLines(dPlayers, players, team, hasBall, d) {
   return [...by.keys()].sort((a, b) => a - b).map((k) => by.get(k).sort((a, b) => a.y * d - b.y * d));
 }
 
+// A team's outfield players at one frame for the team layers, and how many "seen only" hides: with any hidden, the
+// team layers aren't drawn (a partial team draws a false shape) and say "incomplete" instead.
+export function teamOutfield(players, dPlayers, team, seenOnly) {
+  const out = players.filter((pl) => dPlayers[pl.j].team === team && !dPlayers[pl.j].gk);
+  return { out, hidden: seenOnly ? out.filter((pl) => !pl.seen).length : 0 };
+}
+
+// The uncertainty halo's radius in metres for a player unseen `unseen` seconds: an assumption, 1 m per second, capped
+// at HALO_MAX; `dashed` when the time unseen isn't known (unseen since a broadcast cut). The nearest published figure:
+// Penn, Donnelly & Bhatt (2023, arXiv 2311.14642), whose own method's mean error stays under 10 m with up to 10 s to
+// the nearest sighting (before or after). No figure exists for SkillCorner's estimates.
+export const HALO_MAX = 20;
+export function haloRadius(unseen) {
+  if (unseen === null || unseen === undefined) return { r: HALO_MAX, dashed: true };
+  return { r: Math.min(HALO_MAX, Math.max(0, unseen)), dashed: false };
+}
+
+// What each layer shows, for the legend under the player (one line per layer that's on).
+export const LAYER_NOTES = {
+  trails: (o) => `Trails: the last ${o.trail} s of each player's movement, fading with age.`,
+  velocity: () => 'Velocity: where each player would be in 1 s at his current speed (none under 0.5 m/s).',
+  hull: () => 'Block outline: the area the ten outfield players of each team cover; dashed through an estimated player.',
+  lines: () => 'Formation lines: each line of the team\'s shape in this match (with or without the ball), as the ' +
+    'Formations section reads it.',
+  backline: (o) => (o.bl === 'deepest' ? 'Back line: the four deepest outfield players'
+    : 'Back line: the players in the back line of the team\'s shape') + ', height in metres from halfway.',
+  ghost: (o) => `Earlier: hollow rings where the players were ${o.ghost} s ago.`,
+  halo: () => `Uncertainty (an assumption): a ring around an estimated player growing 1 m per second unseen, up to ` +
+    `${HALO_MAX} m; dashed when the time unseen is unknown. SkillCorner publishes no error figure; one published ` +
+    'method stays under 10 m on average with up to 10 s to the nearest sighting (Penn, Donnelly & Bhatt 2023).',
+  score: () => 'Scoreboard: score, clock and the moment being played.',
+  camera: () => 'Camera view: the part of the pitch the broadcast shows; players outside it are estimated.',
+};
+
 // Goals scored by each team up to frame f (the strip's goal markers carry the scoring team).
 export function scoreAt(markers, f) {
   const s = [0, 0];
@@ -410,9 +444,10 @@ function build(host, cur) {
     `<span class="ps-dir"></span>` +
     `<span>Keys (click the pitch first): Space, ← →, Shift+← →, comma and full stop for a frame, [ ] events, ` +
     `&lt; &gt; speed, R replay</span>`;
-  host.replaceChildren(canvas, strip, bar, optsRow, layersRow, legend);
+  const notes = mk('div', 'ps-legend ps-notes');          // a line per layer that's on: what it shows
+  host.replaceChildren(canvas, strip, bar, optsRow, layersRow, legend, notes);
   const el = { host, canvas, ctx: canvas.getContext('2d'), strip, sctx: strip.getContext('2d'), play, prev, next,
-    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, seen, legend,
+    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, seen, legend, notes,
     layout: null, mouse: null, stripMouse: null };
 
   const act = (a) => { const s = cur(); if (s) doAction(s, el, cur, a); };
@@ -430,7 +465,7 @@ function build(host, cur) {
   const optChanged = () => {
     const s = cur(); s.opts.lead = Number(lead.value); s.opts.stop = stop.checked; s.opts.skip = skip.checked;
     s.opts.flip = flip.checked; s.opts.trail = Number(trail.value); s.opts.ghost = Number(ghost.value);
-    s.opts.bl = bl.value; s.opts.seen_only = seen.checked; sendOpts(s); draw(s, el);
+    s.opts.bl = bl.value; s.opts.seen_only = seen.checked; sendOpts(s); styleControls(s, el); draw(s, el);
   };
   for (const c of [lead, stop, skip, flip, trail, ghost, bl, seen]) c.addEventListener('change', optChanged);
   chips.addEventListener('click', (e) => {
@@ -508,6 +543,11 @@ function styleControls(s, el) {
     chip(b, s.opts.types.includes(b.dataset.t));
   }
   for (const b of el.lchips.children) chip(b, has(b.dataset.t));
+  const lines = LAYER_KEYS.filter(has).map((t) => LAYER_NOTES[t](s.opts));
+  if (s.opts.seen_only) lines.push('Seen only: players out of the camera\'s view are hidden; team layers wait for ' +
+    'the whole team to be seen.');
+  el.notes.innerHTML = lines.map((t) => `<span>${esc(t)}</span>`).join('');
+  el.notes.style.color = st.muted;
   el.speed.value = String(Math.round(sliderFrom(s.speed) * 1000));
   el.legend.style.color = st.muted;
   el.legend.querySelectorAll('circle').forEach((c) => c.setAttribute('stroke', st.muted));
@@ -724,8 +764,7 @@ function drawLayers(s, ctx, st, L, fd, fr) {
   const incomplete = [];
   for (const team of [0, 1]) {
     const colour = st.teams[team], dir = dirOf(team);
-    const out = fd.players.filter((pl) => P[pl.j].team === team && !P[pl.j].gk);
-    const hidden = out.filter((pl) => !shown(pl)).length;
+    const { out, hidden } = teamOutfield(fd.players, P, team, s.opts.seen_only);
     if (!out.length || !(on('hull') || on('lines') || on('backline'))) continue;
     if (hidden) { incomplete.push([team, hidden]); continue; }
     if (on('hull')) {
@@ -801,6 +840,17 @@ function drawLayers(s, ctx, st, L, fd, fr) {
       ctx.strokeStyle = ctx.fillStyle = st.teams[P[pl.j].team];
       arrow(ctx, L.px(pl.x), L.py(pl.y), L.px(pl.x + v[0]), L.py(pl.y + v[1]), 6);
     }
+  }
+  if (on('halo')) {
+    ctx.lineWidth = 1.5;
+    for (const pl of players) {
+      if (pl.seen) continue;
+      const { r, dashed } = haloRadius(pl.unseen);
+      if (r * L.k <= L.r) continue;                     // inside the dot: nothing to add
+      ctx.strokeStyle = st.teams[P[pl.j].team]; ctx.globalAlpha = 0.4; ctx.setLineDash(dashed ? [4, 4] : []);
+      ctx.beginPath(); ctx.arc(L.px(pl.x), L.py(pl.y), r * L.k, 0, 2 * Math.PI); ctx.stroke();
+    }
+    ctx.setLineDash([]);
   }
   ctx.restore();
   ctx.save();

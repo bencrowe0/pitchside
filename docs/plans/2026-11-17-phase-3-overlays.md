@@ -26,9 +26,9 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** task #4, JS geometry + drawLayers
-- **Last done:** task #3: opts layers/trail/ghost/bl/seen_only, chips row, camera patch is a layer (f8dbb40)
-- **Next:** task #4: JS geometry (hull, back line, velocity) under node first, then drawing; A5 baseline draw time
+- **Now:** task #5, halo, legend notes, incomplete rule
+- **Last done:** task #4: layers drawn, agreement test on 50 frames, draw 0.7 ms (072768f)
+- **Next:** task #6 (re-time with halo), #7 takeaways, #8 browser + docs
 - **Uncommitted:** none
 - **Running / locks:** background pitchside server on port 8601 (`pitchside restart` after module edits)
 - **Waiting on:** nothing
@@ -42,8 +42,8 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 1 | Check assumptions A1-A6 | 20 min | done | 56e319b |
 | 2 | Python: geometry.py and the payload's overlay data | 40 min | done | 8eb0710 |
 | 3 | Layer options: opts schema and the chips row | 25 min | done | f8dbb40 |
-| 4 | Draw the round A layers in player.js | 60 min | todo | |
-| 5 | Estimated positions shown honestly | 35 min | todo | |
+| 4 | Draw the round A layers in player.js | 60 min | done | 072768f |
+| 5 | Estimated positions shown honestly | 35 min | doing | |
 | 6 | Agreement and speed checks (node, browser) | 30 min | todo | |
 | 7 | Takeaways follow the layers | 20 min | todo | |
 | 8 | Browser look, docs, full suite, commit (C2) | 30 min | todo | |
@@ -262,8 +262,17 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-17 16:58 · #3 started
 - 2026-11-17 17:00 · #3 finished — opts schema + chips row + persistence guard; 57 tests pass
 - 2026-11-17 17:00 · #4 started
+- 2026-11-17 17:07 · #4 finished — 7 layers drawn, agreement 50 frames pass, draw median 0.7 ms all layers
+- 2026-11-17 17:07 · #5 started
 
 ## Findings
+
+- 17 Nov, task 5: the halo's source. The Cup's QC docs cite "Penn et al. 2025" for "mean error passes ~10 m beyond
+  10 s unseen". The paper found is Penn, Donnelly & Bhatt, arXiv 2311.14642 (Nov 2023; a 2025 journal version not
+  confirmed, Oxford BDI page 403). Its Fig. 2: *their* method's mean error stays under 10 m with up to 10 s to the
+  *nearest* sighting (before or after), 97.5th percentile under 25 m. Not SkillCorner's method, and not time since last
+  seen. The halo stays an assumption with that caveat in its legend line and the README credits; the Cup's citation
+  date is worth checking there (not changed from here).
 
 - 17 Nov, A1 (3 matches, 300 frames each, 9,467 seen player-frames): the ±0.2 s central difference of `x_s`/`y_s`
   differs from the cleaned `vx`/`vy` by a median 0.01 m/s (p90 0.023): the cleaned velocity *is* that difference.

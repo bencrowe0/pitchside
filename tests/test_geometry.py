@@ -231,3 +231,28 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(s).map(([k, v]) => 
         m = R.info(db, mid)
         g = R.goals(db, mid)
         assert r[str(mid)] == [int((g.team_id == m.home_id).sum()), int((g.team_id == m.away_id).sum())], mid
+
+
+def test_javascript_keeps_estimated_positions_honest():
+    """"Seen only" hides estimated players, and a team with anyone hidden draws no team layers (it says
+    "incomplete"); the halo is the stated assumption (1 m per second unseen, capped, dashed when unknown); every layer
+    has a legend line saying what it shows."""
+    from test_player import _node
+    r = _node("""
+const P = [{team: 0, gk: true}, {team: 0}, {team: 0}, {team: 1}];
+const F = [{j: 0, seen: 0}, {j: 1, seen: 1}, {j: 2, seen: 0}, {j: 3, seen: 0}];
+const opts = {trail: 3, ghost: 2, bl: 'roles'};
+console.log(JSON.stringify({
+  all: m.teamOutfield(F, P, 0, false), only: m.teamOutfield(F, P, 0, true), away: m.teamOutfield(F, P, 1, true),
+  halo: [0, 3.5, 10, 45, null].map(m.haloRadius), max: m.HALO_MAX,
+  notes: Object.fromEntries(m.LAYER_KEYS.map((k) => [k, typeof m.LAYER_NOTES[k] === 'function'
+                                                         ? m.LAYER_NOTES[k](opts) : null])),
+}));
+""")
+    assert [p["j"] for p in r["all"]["out"]] == [1, 2] and r["all"]["hidden"] == 0      # keeper never in team layers
+    assert r["only"]["hidden"] == 1 and r["away"]["hidden"] == 1
+    assert r["halo"] == [{"r": 0, "dashed": False}, {"r": 3.5, "dashed": False}, {"r": 10, "dashed": False},
+                         {"r": r["max"], "dashed": False}, {"r": r["max"], "dashed": True}]
+    assert all(isinstance(t, str) and len(t) > 20 for t in r["notes"].values()), r["notes"]
+    assert "Penn, Donnelly & Bhatt 2023" in r["notes"]["halo"] and "assumption" in r["notes"]["halo"]
+    assert "3 s" in r["notes"]["trails"] and "back line of the team's shape" in r["notes"]["backline"]

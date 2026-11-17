@@ -128,6 +128,12 @@ Everything pitchside draws on, directly or indirectly. Anything shown publicly f
   1910; Brown 1910).
 - **Intervals**: exact Poisson (Garwood 1936) and Wilson score (Wilson 1927) intervals, Student's t.
 - **Hellinger distance** (Hellinger 1909), **Hungarian algorithm** (Kuhn 1955) via scipy.
+- **Convex hull** (Playback's block outline): Andrew's monotone chain (Andrew 1979), in `football/geometry.py` and
+  the player.
+- **Uncertainty halo around estimated players** (an assumption, 1 m per second unseen): the nearest published figure
+  is Penn, Donnelly & Bhatt 2023, "Continuous football player tracking from discrete broadcast data"
+  (arXiv 2311.14642, CC BY 4.0): their method's mean error stays under 10 m with up to 10 s to the nearest sighting.
+  It's a different method from SkillCorner's, which publishes no error figure.
 
 **Design references**
 - Ben Griffis' player report and match dashboard (@BeGriffis): the player and match report layouts, pizza chart,
