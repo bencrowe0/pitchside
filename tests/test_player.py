@@ -81,6 +81,11 @@ def test_a_good_payload_passes():
     (lambda p: _edit_chunk(p, 0, ball=[[0.0, 0.0, 0.0, 2]] * 3), "ball rows need"),
     (lambda p: p["opts"].update(lead=7), "lead in"),
     (lambda p: p["opts"].update(types=["corner"]), "known marker types"),
+    (lambda p: p["opts"].update(layers=["hull", "fog"]), "known layers"),
+    (lambda p: p["opts"].update(trail=4), "trail in"),
+    (lambda p: p["opts"].update(ghost=0), "ghost in"),
+    (lambda p: p["opts"].update(bl="widest"), "bl in"),
+    (lambda p: p["opts"].update(seen_only="no"), "seen_only"),
 ])
 def test_a_bad_payload_says_what_is_wrong(change, message):
     p = copy.deepcopy(_payload())
@@ -93,6 +98,11 @@ def test_clean_opts_keeps_good_values_and_defaults_the_rest():
     assert P.clean_opts(None) == P.DEFAULT_OPTS
     o = P.clean_opts({"lead": 10, "stop": False, "skip": "yes", "types": ["regain", "corner", "goal"]})
     assert o == {**P.DEFAULT_OPTS, "lead": 10, "stop": False, "types": ["goal", "regain"]}
+    # phase 3 layers: known ones kept in the player's order, settings only from their allowed values
+    o = P.clean_opts({"layers": ["hull", "fog", "trails"], "trail": 5, "ghost": 7, "bl": "roles", "seen_only": True})
+    assert o == {**P.DEFAULT_OPTS, "layers": ["trails", "hull"], "trail": 5, "bl": "roles", "seen_only": True}
+    assert P.DEFAULT_OPTS["layers"] == ["camera"]          # layers start off, but the camera patch drawn since phase 2
+    assert set(P.DEFAULT_OPTS["layers"]) <= set(P.LAYERS)
 
 
 def test_timing_rule_matches_the_plan():
@@ -354,3 +364,23 @@ console.log(JSON.stringify({
     assert r["next"] == [1, 3, 1]                  # 160 -> the list's 170, 170 -> 220 (list), back from 220 -> 170
     assert r["seek"] == [3, 2, -1, 0]              # the list's marker at 220 when the list is in use, else the first
     assert r["remap"] == [4, None, None]
+
+
+def test_every_option_is_kept_by_the_match_report():
+    """Playback keeps each player option as an `rp_pb_` key (saved with the report's choices, restored by Back): a new
+    option in DEFAULT_OPTS gets one without another list to update."""
+    from pitchside.app import playback_ui as PB
+    K = PB.keys("cup")
+    assert all(K[k] == f"rp_pb_{k}_cup" for k in P.DEFAULT_OPTS)
+
+
+def test_javascript_offers_the_python_layers():
+    r = _node("console.log(JSON.stringify(m.LAYER_KEYS));")
+    assert r == list(P.LAYERS)
+
+
+def test_a_payload_without_the_layer_options_is_refused():
+    p = copy.deepcopy(_payload())
+    del p["opts"]["layers"]
+    with pytest.raises(ValueError, match="known layers"):
+        P.check_payload(p)

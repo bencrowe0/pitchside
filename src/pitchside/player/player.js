@@ -24,6 +24,10 @@ const HALF_GAP = 8;               // px between the halves on the match strip
 const HOVER_ID = 'ps-player-hover';
 const TYPES = { goal: 'Goals', shot: 'Shots', line_break: 'Line-breaking passes', run_behind: 'Runs in behind',
   regain: 'Regains', finder: 'Finder list' };
+// layers drawn on the pitch (PLAN.md phase 3), in __init__.py's LAYERS order (a test checks the two agree)
+const LAYERS = { trails: 'Trails', velocity: 'Velocity', hull: 'Block outline', lines: 'Formation lines',
+  backline: 'Back line', ghost: 'Earlier', halo: 'Uncertainty', score: 'Scoreboard', camera: 'Camera view' };
+export const LAYER_KEYS = Object.keys(LAYERS);
 
 // -- rules (exported for the tests) -----------------------------------------------------------------------------------
 
@@ -220,7 +224,8 @@ export default function (component) {
   let s = parentElement.__psPlayer;
   if (!s || s.id !== data.id) {
     s = { id: data.id, pos: data.first, playing: false, speed: 1, last: null, raf: null, token: null, stopAt: null,
-      active: null, reqK: null, waiting: false, store: new Map(), opts: { ...data.opts, types: [...data.opts.types] },
+      active: null, reqK: null, waiting: false, store: new Map(),
+      opts: { ...data.opts, types: [...data.opts.types], layers: [...data.opts.layers] },
       // the list size the viewer has already seen: a half switch with the same list mustn't re-tick a chip unticked
       finderN: data.strip.markers.filter((m) => m.t === 'finder').length };
     parentElement.__psPlayer = s;
@@ -297,6 +302,25 @@ function build(host, cur) {
   }
   optsRow.append(mk('span', 'ps-label', 'Jump to'), lead, stopL, skipL, flipL, chips);
 
+  // layers (PLAN.md phase 3): a chip each; a layer's setting shows beside the chips while the layer is on
+  const layersRow = mk('div', 'ps-opts');
+  const lchips = mk('span', 'ps-chips');
+  for (const t of LAYER_KEYS) {
+    const b = btn(LAYERS[t], `Draw ${LAYERS[t].toLowerCase()} on the pitch`); b.dataset.t = t; b.className = 'ps-chip';
+    lchips.append(b);
+  }
+  const select = (title, values, label) => {
+    const e = mk('select'); e.title = title;
+    for (const v of values) { const o = mk('option', null, label(v)); o.value = String(v); e.append(o); }
+    return e;
+  };
+  const trail = select('Length of the trails', [2, 3, 5], (v) => `trails ${v} s`);
+  const ghost = select('How far back the earlier positions are', [1, 2, 3], (v) => `${v} s earlier`);
+  const bl = select('Which players make the back line', ['deepest', 'roles'],
+    (v) => (v === 'deepest' ? 'back line: four deepest' : 'back line: back-line roles'));
+  const [seenL, seen] = check('Seen only', 'Hide players out of the camera\'s view (estimated positions)');
+  layersRow.append(mk('span', 'ps-label', 'Layers'), lchips, trail, ghost, bl, seenL);
+
   const legend = mk('div', 'ps-legend');
   const dot = (cls, fill) => `<svg width="12" height="12" viewBox="0 0 12 12"><circle class="${cls}" cx="6" cy="6" ` +
     `r="4.5" fill="${fill}" stroke-width="1.5"/></svg>`;
@@ -305,10 +329,10 @@ function build(host, cur) {
     `<span class="ps-dir"></span>` +
     `<span>Keys (click the pitch first): Space, ← →, Shift+← →, comma and full stop for a frame, [ ] events, ` +
     `&lt; &gt; speed, R replay</span>`;
-  host.replaceChildren(canvas, strip, bar, optsRow, legend);
+  host.replaceChildren(canvas, strip, bar, optsRow, layersRow, legend);
   const el = { host, canvas, ctx: canvas.getContext('2d'), strip, sctx: strip.getContext('2d'), play, prev, next,
-    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, legend, layout: null, mouse: null,
-    stripMouse: null };
+    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, seen, legend,
+    layout: null, mouse: null, stripMouse: null };
 
   const act = (a) => { const s = cur(); if (s) doAction(s, el, cur, a); };
   play.addEventListener('click', () => act('play'));
@@ -324,13 +348,20 @@ function build(host, cur) {
   });
   const optChanged = () => {
     const s = cur(); s.opts.lead = Number(lead.value); s.opts.stop = stop.checked; s.opts.skip = skip.checked;
-    s.opts.flip = flip.checked; sendOpts(s); draw(s, el);
+    s.opts.flip = flip.checked; s.opts.trail = Number(trail.value); s.opts.ghost = Number(ghost.value);
+    s.opts.bl = bl.value; s.opts.seen_only = seen.checked; sendOpts(s); draw(s, el);
   };
-  for (const c of [lead, stop, skip, flip]) c.addEventListener('change', optChanged);
+  for (const c of [lead, stop, skip, flip, trail, ghost, bl, seen]) c.addEventListener('change', optChanged);
   chips.addEventListener('click', (e) => {
     const t = e.target.dataset && e.target.dataset.t; if (!t) return;
     const s = cur();
     s.opts.types = Object.keys(TYPES).filter((x) => (x === t) !== s.opts.types.includes(x));
+    sendOpts(s); styleControls(s, el); draw(s, el);
+  });
+  lchips.addEventListener('click', (e) => {
+    const t = e.target.dataset && e.target.dataset.t; if (!t) return;
+    const s = cur();
+    s.opts.layers = LAYER_KEYS.filter((x) => (x === t) !== s.opts.layers.includes(x));
     sendOpts(s); styleControls(s, el); draw(s, el);
   });
   host.addEventListener('keydown', (e) => {
@@ -377,17 +408,25 @@ function styleControls(s, el) {
   el.host.style.setProperty('--ps-accent', st.accent);
   el.host.style.fontFamily = `"${st.font}", "Arial Narrow", sans-serif`;
   el.host.style.color = st.text;
-  for (const b of [el.play, el.prev, el.next, el.back, el.fwd, el.lead]) {
+  for (const b of [el.play, el.prev, el.next, el.back, el.fwd, el.lead, el.trail, el.ghost, el.bl]) {
     b.style.background = st.panel; b.style.color = st.text; b.style.border = `1px solid ${st.border}`;
   }
   el.lead.value = String(s.opts.lead); el.stop.checked = s.opts.stop; el.skip.checked = s.opts.skip;
-  el.flip.checked = s.opts.flip;
-  for (const b of el.chips.children) {
-    const on = s.opts.types.includes(b.dataset.t);
-    if (b.dataset.t === 'finder') b.style.display = s.finderN ? '' : 'none';    // only when the finder has a list
+  el.flip.checked = s.opts.flip; el.seen.checked = s.opts.seen_only;
+  el.trail.value = String(s.opts.trail); el.ghost.value = String(s.opts.ghost); el.bl.value = s.opts.bl;
+  const has = (t) => s.opts.layers.includes(t);
+  el.trail.style.display = has('trails') ? '' : 'none';
+  el.ghost.style.display = has('ghost') ? '' : 'none';
+  el.bl.style.display = has('backline') ? '' : 'none';
+  const chip = (b, on) => {
     b.style.background = on ? st.panel : 'transparent'; b.style.color = on ? st.text : st.muted;
     b.style.border = `1px solid ${on ? st.accent : st.border}`;
+  };
+  for (const b of el.chips.children) {
+    if (b.dataset.t === 'finder') b.style.display = s.finderN ? '' : 'none';    // only when the finder has a list
+    chip(b, s.opts.types.includes(b.dataset.t));
   }
+  for (const b of el.lchips.children) chip(b, has(b.dataset.t));
   el.speed.value = String(Math.round(sliderFrom(s.speed) * 1000));
   el.legend.style.color = st.muted;
   el.legend.querySelectorAll('circle').forEach((c) => c.setAttribute('stroke', st.muted));
@@ -482,7 +521,9 @@ function sendGoto(s, frame, stop, marker) {
   s.playing = false;
   s.send.setStateValue('goto', { frame, stop, marker, n: Date.now() });
 }
-function sendOpts(s) { s.send.setStateValue('opts', { ...s.opts, types: [...s.opts.types] }); }
+function sendOpts(s) {
+  s.send.setStateValue('opts', { ...s.opts, types: [...s.opts.types], layers: [...s.opts.layers] });
+}
 
 // -- drawing --------------------------------------------------------------------------------------------------------
 
@@ -519,7 +560,7 @@ function draw(s, el) {
     message(ctx, st, L, 'Loading…', 'This part of the half is on its way');
   } else {
     const cam = fd.cam;
-    if (cam) {                                  // the camera's view: a light patch
+    if (cam && s.opts.layers.includes('camera')) {    // the camera's view: a light patch
       ctx.beginPath();
       for (let j = 0; j < 4; j++) {
         const X = L.px(cam[2 * j]), Y = L.py(cam[2 * j + 1]); if (j) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);

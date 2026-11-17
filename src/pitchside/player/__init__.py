@@ -35,7 +35,13 @@ LEADS = (5, 10, 30)                       # seconds of lead-in before a key even
 MARKER_TYPES = ("goal", "shot", "line_break", "run_behind", "regain", "finder")   # finder: the event finder's list
 RUN_KINDS = (0, 1, 2, 3)                  # home ball, away ball, nobody's ball, no tracking (football/window.py)
 MAX_LINES = 5                             # lines in a team's shape (formation_detect.FORMATIONS: up to 4-1-2-2-1)
-DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": list(MARKER_TYPES)}
+# Layers drawn on the pitch (PLAN.md phase 3), in the order the player offers them. Off by default, except the camera's
+# view, drawn since phase 2. Their settings: trail and earlier-ghost seconds, the back line's definition ("deepest":
+# the four deepest outfielders; "roles": line 1 of the team's shape), and "seen only" (hide estimated players).
+LAYERS = ("trails", "velocity", "hull", "lines", "backline", "ghost", "halo", "score", "camera")
+TRAILS, GHOSTS, BACK_LINES = (2, 3, 5), (1, 2, 3), ("deepest", "roles")
+DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": list(MARKER_TYPES),
+                "layers": ["camera"], "trail": 3, "ghost": 2, "bl": "deepest", "seen_only": False}
 
 # payload keys -> what they hold (p = players)
 PAYLOAD_KEYS = {
@@ -171,6 +177,13 @@ def check_payload(p: dict[str, Any]) -> None:
     if (o.get("lead") not in LEADS or not all(isinstance(o.get(b), bool) for b in ("stop", "skip", "flip"))
             or not set(o.get("types", [])) <= set(MARKER_TYPES)):
         _fail(f"opts {o!r} need lead in {LEADS}, stop/skip/flip booleans and known marker types")
+    if not isinstance(o.get("layers"), list) or not set(o["layers"]) <= set(LAYERS):
+        _fail(f"opts layers {o.get('layers')!r} must be a list of known layers {LAYERS}")
+    for k, allowed in (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES)):
+        if o.get(k) not in allowed:
+            _fail(f"opts {k} in {allowed}, got {o.get(k)!r}")
+    if not isinstance(o.get("seen_only"), bool):
+        _fail(f"opts seen_only must be true/false, got {o.get('seen_only')!r}")
     style_missing = [k for k in STYLE_KEYS if k not in p["style"]]
     if style_missing or len(p["style"]["teams"]) != 2:
         _fail(f"style needs {STYLE_KEYS} with two team colours (missing {style_missing})")
@@ -187,6 +200,13 @@ def clean_opts(o: Any) -> dict:
             out[b] = o[b]
     if isinstance(o.get("types"), list):
         out["types"] = [t for t in MARKER_TYPES if t in o["types"]]
+    if isinstance(o.get("layers"), list):
+        out["layers"] = [t for t in LAYERS if t in o["layers"]]
+    for k, allowed in (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES)):
+        if o.get(k) in allowed:
+            out[k] = o[k]
+    if isinstance(o.get("seen_only"), bool):
+        out["seen_only"] = o["seen_only"]
     return out
 
 

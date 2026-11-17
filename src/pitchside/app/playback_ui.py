@@ -41,8 +41,8 @@ HALVES = {1: "1st half", 2: "2nd half", 3: "Extra time, 1st", 4: "Extra time, 2n
 def keys(name: str) -> dict:
     """Session keys for source `name`. `rp_pb_` keys are the match report's (saved with its choices and restored by
     Back); `nav__` ones are one-run requests, never saved (prefs skips them)."""
-    k = {x: f"rp_pb_{x}_{name}" for x in ("half", "frame", "token", "time", "loaded", "seen", "lead", "stop", "skip",
-                                          "flip", "types")}
+    # every player option (DEFAULT_OPTS: lead-in, marker types, layers...) is kept under its own name
+    k = {x: f"rp_pb_{x}_{name}" for x in ("half", "frame", "token", "time", "loaded", "seen", *DEFAULT_OPTS)}
     k.update(match=f"rp_match_{name}", goto=f"nav__goto_{name}", clicked=f"nav__pb_clicked_{name}",
              gotoseen=f"nav__pb_gotoseen_{name}", seekstop=f"nav__pb_seekstop_{name}",
              seekmark=f"nav__pb_seekmark_{name}", seekevent=f"nav__pb_seekevent_{name}",
