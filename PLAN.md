@@ -31,6 +31,10 @@ Analysis-checklist items that shape it:
 Toolkit "Don't rebuild these": ligafooty for animating tracking; databallpy, accessible-space and PitchAura for pitch
 control. Checked in phase 0.
 
+**Revised 17 Nov:** after phase 1, the match, player and team reports and the positions and formations work were built
+(13–17 Nov, six rounds of Ben's feedback). What they settled became the "House protocol" below, and phases 2–5 were
+rewritten to follow it ("Phases 2–5, rewritten 17 Nov"). Ben asked for this.
+
 ## Library research (13 Nov) and one change to the spec
 
 - **streamlit-soccer: not used.**
@@ -106,6 +110,16 @@ src/pitchside/
 tests/  docs/adapters.md
 ```
 
+As built by 17 Nov (differences from the tree above):
+- Page scripts live in `app/views/` (a `pages/` folder broke cold starts).
+- The reports added these modules:
+  - `football/`: `frames.py` (chart contracts), `stats.py`, `takeaways.py`, `report*.py`, `positions.py`,
+    `formations.py`, `formation_detect.py`;
+  - `app/`: `pitch.py` (plotly pitch kit), `report_ui.py`, `nav.py`, `prefs.py`, `saved.py`, `widgets.py`,
+    `*_charts.py`.
+- `geometry.py`, `measures.py`, `window.py` and `player/` are still to come (phases 2–4).
+- Phase 2 adds `pitchside/style.py` for the theme tokens.
+
 How this makes it reusable:
 - **Three layers, one direction of dependency:** app → football → core.
   - `core` works on any tables: a later non-tracking project gets the table and explore pages from config alone.
@@ -162,6 +176,102 @@ Targets (checked in verification):
 - loading a ±5 s window: under 200 ms;
 - table and explore pages on all 20 matches' positions (about 19 M rows): DuckDB aggregates only, never the full table
   in pandas.
+
+## House protocol for every new feature (from phase 1 and the report rounds, 13–17 Nov)
+
+Six rounds of Ben's feedback on the reports, then positions and formations, settled how pitchside looks, behaves and
+is built. Every feature from phase 2 on follows this, so a new page feels like the old ones and Ben doesn't have to ask
+for the same fixes again. Where a phase below departs from it, the phase says why. The detail behind each rule is in
+CLAUDE.md "Decisions".
+
+**Look**
+- **One theme.** Colours and font come from the theme tokens (`BG`, `PANEL`, `CARD`, `LINE`, `TEXT`, `MUTED`,
+  `ACCENT`, Barlow Semi Condensed). Phase 2 moves the tokens out of `app/theme.py` into a Streamlit-free
+  `pitchside/style.py`, so the player's canvas and exported clips read the same values without breaking the layering.
+- **Colours keep one meaning everywhere** (all colour-blind safe):
+  - the chosen subject is cyan (`MAIN`) and the compared ones orange, pink, yellow and teal (`COMPARE`), in that order;
+  - the two teams use the match report's pair, not kit colours (kits clash on navy and with each other);
+  - metric categories have one colour each (`report_charts.CATEGORY`, `TEAM_CATEGORY`);
+  - formations get Paul Tol's light set, assigned per chart with the most frequent first;
+  - heat uses one scale (`pitch.HEAT`);
+  - comparisons are green, yellow and red (`report_ui.CMP`), with ▲ ▼ ≈ ("about level" = within a quarter of the
+    group's standard deviation, `takeaways.LEVEL_SD`).
+- **Players are "#9 Name"** (`frames.label`), with the shirt number inside every player dot. Circles are nudged apart
+  where they would overlap (`pitch.spread`), and hover keeps the true spot.
+- **Hover:** one floating hover layer above the page (`theme.HOVER_JS`); long texts are wrapped (`pitch.wrap_hover`).
+  Anything not drawn by plotly (the player) uses the same box style.
+- **Pages:**
+  - the subject goes in a header strip with chips (`report_ui.hero`);
+  - pages are split into sections (`report_ui.section`), and only the chosen one is computed;
+  - each chart sits in a card with its takeaways under it (`report_ui.chart`, `card`, `heading`).
+- **Titles say what's drawn and on what sample** (`pitch.base_layout` title and subtitle lines; checklist §6).
+  Pitches are drawn to scale (`scaleanchor`) and never stretched.
+- **No clutter:** add only what a section lacks (Ben, 16 Nov). Captions say what was left out and why (e.g. minutes are
+  in-play only).
+
+**Interaction**
+- **Choices:**
+  - several choices: `widgets.pick_many`, never Streamlit's tag multiselect;
+  - defaults are set through `widgets.init`;
+  - choices survive page switches (`keep_state`) and closing the browser (`prefs`);
+  - changing a default means a new key suffix (e.g. `_labels2`), so an old saved value can't override it.
+- **Keys:**
+  - each page's persisted widgets share one prefix (`rp_`, `pl_`, `tm_`; new: `pv_` for the pitch view);
+  - selectable charts and tables start `ch_`, and buttons `btn_`, so `keep_state` doesn't swallow them.
+- **The subject is in the URL** (`nav.url_subject` before the selector, `nav.url_write` after it), so the browser's
+  back button steps through what was opened and a bookmark reopens it.
+- **Click-through:**
+  - points carry `(kind, id)` customdata;
+  - `nav.clicked` reads a click and `nav.action_bar` offers the next step;
+  - every page calls `nav.here()` first;
+  - pages switch only in `nav.run_pending()`, never by calling `st.switch_page` directly.
+- **Saved things** go in a JSON file beside `pitchside.toml` (gitignored), like `saved.py`'s charts.
+
+**Data and code**
+- **Layering:** `app` → `football` → `core`; pages stay thin; nothing branches on the provider.
+- **Every chart takes a contract frame** from `football/frames.py` (`frames.check`), never a database. Optional columns
+  switch features on, so another source plugs in by filling them.
+- **Takeaways come from the same frame** (`football/takeaways.py`):
+  - two to four items, one per line, each with a number;
+  - the last compares with a median (`vs_group` for players, `vs_league` for teams), shown as a table with a rank or
+    percentile.
+- **Caching** (measure first, with the `tests/test_pages.py` harness):
+  - frame builders are memoised per (database, match);
+  - derived tables go under `.cache/<source>/<fingerprint>/<name>/`;
+  - figures are cached with `pitch.cache_figures`, and callers never change a returned figure;
+  - a `VERSION` constant is bumped when a definition changes.
+- **Honest numbers** (checklist §3 and §5):
+  - before a reading is shown, check it repeats (odd vs even matches or instances, alternate matches, split-half
+    reliability). Readings that didn't repeat were dropped: per-instance shapes, and unweighted role scores;
+  - show intervals and mark noise (grey ⚠, hatching);
+  - where two definitions compete, the default is the one that repeats better (the SkillCorner label stays the role
+    default);
+  - SkillCorner's role labels are tagged by hand: use them as a check, not the truth;
+  - estimated positions always look estimated.
+- **Library first, then credit:**
+  - check the toolkit's "Don't rebuild these" before writing a method by hand, and update the toolkit row;
+  - every borrowed method, code, design or data source goes in the README's "Credits and sources" and the module
+    docstring.
+
+**Process**
+- **Plans:**
+  - each phase gets a `plan-v2` plan in `docs/plans/` (status board, handover, logs);
+  - confer points: C1 = the plan; C2 = an early look at the first page in a new style, before it's copied elsewhere;
+    C3 = the end;
+  - parked items go in `docs/plans/PARKED.md`; ideas that need more data in `docs/report-ideas.md`; ideas worth a Cup
+    question in the Cup repo's `ideas/` (as idea O was).
+- **Feedback rounds are part of the phase.** Each area so far took 4–6 rounds. A phase is done when Ben has tried it
+  and the round's fixes are in, with each round logged in CLAUDE.md ("all built") and on the Roadmap page.
+- **Checks:**
+  - `pytest` after each task; `tests/test_layout.py` compile-checks every view; `tests/test_pages.py` runs the real app
+    (point `prefs._path` at a temp file);
+  - an agreement test wherever two implementations draw the same thing (Python and JavaScript, browser and clip);
+  - a look in the browser pane: the background server is on port 8601, so use `preview_start` with the URL, and run
+    `pitchside restart` after editing a module.
+- **Committing:**
+  - one commit per round, staged by name, with LF line endings (`newline="\n"`);
+  - push only on Ben's yes;
+  - at the checkpoint, update the README status table, the Roadmap page and tracker item F3.
 
 ## Phases (Ben tries each before the next)
 
@@ -242,149 +352,225 @@ shots are unweighted (`xshot` is only on engagements, so not used).
 - **Caveats on the page:** estimated positions shape tracking averages (seen share shown); SkillCorner's pass events
   come from player possessions, so passes without a recorded possession are missing.
 
-**Phase 2: playback component and pitch view** (feature 5 without overlays)
-- **Spike first, at most half a day:** a minimal v2 component playing 100 frames of 23 dots with play/pause and
-  speed. If v2 doesn't hold up, fall back to the v1 iframe API (same JavaScript), and only then to plotly frames with
-  fixed speed buttons. Report which before going on.
-- **Event finder:** filters on type, subtype, team and flags (line breaks, runs in behind, targeted/received), from
-  the cached event index.
-- **Pitch at the event:**
-  - 22 players in kit colours (fallback blue/red), estimated players hollow;
-  - hover: name, role, number, seconds unseen;
-  - the ball (height on hover), the camera's view as a light patch, the event arrow, attacking direction.
-- **Window:** ±5 s, widening to ±30 s.
-- **Speed slider:** 0.1×–10× on a log scale, 1× in the middle, driven by the real clock. At speed s the player shows
-  the data frame at elapsed time × fps × s, so 1× is real time, slow speeds hold frames and fast speeds skip them.
-  Drawing is capped at the screen's refresh rate.
-- **Pause** reports the current frame to Python.
-- Tests:
-  - `window.py` output (frame count, 22 on-pitch players, metres);
-  - the timing rule mirrored in Python and tested: 1× → 10 data frames a second, 0.1× → 1, 10× → 100 shown at
-    ≤ 60 fps.
-- **Ben tries:** runs in behind at 1×, 0.5× and 4×; hover; estimated players.
+### Phases 2–5, rewritten 17 Nov
 
-**Phase 3: overlays** (rest of feature 5), drawn per frame in the browser. A multiselect of layers, all off by
-default, modelled on mplsoccer's new animation gallery (the unreleased `animate` branch; see "Clip export"):
+The reports, positions and formations were built between phase 1 and phase 2 (13–17 Nov). That changed the phases
+that follow:
+- **Way in:** the reports become the main route into playback, through "Play this moment" on any event they draw.
+- **House protocol:** the pitch view follows it (above), so it looks, clicks and bookmarks like the reports.
+- **Phase 4 shrinks.** The team page, back line and length against the league, block shares and formations per phase
+  exist already. The typical-shape ghost is mostly `formation_detect`'s role shapes, so it moves up to phase 3.
+- **Phase 5 shrinks:** credits, portfolio tags and the README status are already kept current.
+
+When: Claude's suggestion (17 Nov) is to start phase 2 once the Cup question is picked (~20 Nov), because the Cup comes
+first and the player supports its EDA. Ben decides.
+
+**Phase 2: pitch view and playback** (feature 5 without overlays)
+- **Spike first, at most half a day:** a minimal `st.components.v2` component playing 100 frames of 23 dots with
+  play/pause and speed. The spike must also show three things:
+  1. the component takes the style tokens and the shared hover style;
+  2. a rerun elsewhere on the page doesn't restart playback;
+  3. it can report a click on a dot back to Python.
+
+  If v2 doesn't hold up, fall back to the v1 iframe API (same JavaScript), and only then to plotly frames with fixed
+  speed buttons. Report which before going on.
+- **Style tokens:** move them into `pitchside/style.py` (no Streamlit); `app/theme.py` imports them. The player and
+  phase 4b's export read the same values.
+- **Data:** a `window` contract in `football/frames.py`, built by `frames.window(db, mid, f0, f1)`:
+  - required columns: frame, time, period, player id, team id, shirt number, `x_s`/`y_s`, `unseen_s`, and the ball's
+    x, y, z and detected flag;
+  - optional columns: speed, facing;
+  - `football/window.py` packs it into the JSON payload as compact arrays. It reads the frame-sorted cache from phase 1
+    and is memoised per fingerprint. Target: under 200 ms for ±5 s.
+- **Page `views/pitch.py`, "Pitch view"** (widget prefix `pv_`):
+  - the URL holds `?match=&frame=&span=` (and `&event=` when opened from one), so back and bookmarks work;
+  - `report_ui.hero` shows the match, the score at that moment, the clock and the phase of play as chips;
+  - **the player sits in a card:**
+    - dots in the team pair with the shirt number inside;
+    - estimated players hollow, fading as `unseen_s` grows;
+    - the ball, with its height on hover;
+    - the camera's view as a light patch, the event arrow, and the attacking direction;
+    - a "same attacking direction" switch, as on Explore;
+  - **hover:** "#9 Name", the match role (`formation_detect.match_roles`) with the SkillCorner label beside it, speed,
+    and seconds unseen;
+  - **controls:** play/pause, a scrubber, and the speed slider (0.1×–10× on a log scale, 1× in the middle, driven by
+    the real clock: at speed s the player shows the data frame at elapsed time × fps × s, with drawing capped at the
+    screen's refresh rate). The window is ±5 s and widens to ±30 s;
+  - **pausing** reports the frame to Python and updates the URL. Clicking a dot reports `("player", id)`, which opens
+    `nav.action_bar` (player report, "player focus, this match", compare);
+  - **takeaways** under the card (`takeaways.moment`), each with a number:
+    - who has the ball and how long since possession changed;
+    - the defending team's back line height at that frame against its average in this phase of play (the same
+      definition as the Formations strips);
+    - how many defenders are goal-side of the ball.
+- **Ways in:**
+  1. **"Play this moment"** in the action bar for every event point on the report charts: shots and goals (including
+     the ⚽ on game control and xThreat flow), most threatening passes, line-breaking passes, runs in behind, entries,
+     regains, receptions. Points carry `("moment", event id)`; `nav` resolves the match and frames and switches pages
+     in `run_pending()`;
+  2. **an event finder section** on the pitch view: `pick_many` filters on type, subtype, team, player and flags (line
+     breaks, runs in behind, targeted/received), from the cached event index, with a results table (key `ch_`) where
+     picking a row opens it;
+  3. **player focus:** "his moments in this match" as a short list that opens each one.
+- **Credit:** SkillCorner's tracking viewer (MIT, © 2020 SkillCorner; its notice stays in any file borrowed from) and
+  d3 / d3-delaunay (vendored with their licences) go in the README's "Credits and sources".
+- **Tests:**
+  - the window contract: frame count, 22 on-pitch players, metres, `unseen_s` ≥ 0;
+  - a cap on the payload's size;
+  - the timing rule mirrored in Python: 1× → 10 data frames a second, 0.1× → 1, 10× → 100 shown at ≤ 60 fps;
+  - a moment's URL round-trips through `nav`;
+  - the new view in `test_layout`, and opening a moment in `test_pages`.
+- **Confer:** C2 is Ben's first look at the pitch view (style and controls) before the ways in are wired into all
+  three reports.
+- **Ben tries:**
+  - a run in behind opened from a player report, at 1×, 0.5× and 4×;
+  - a goal opened from game control;
+  - back and bookmark;
+  - hovering over estimated players.
+
+  Then a feedback round.
+
+**Phase 3: overlays and ghosts** (rest of feature 5), drawn per frame in the browser
+- **Library check first:**
+  - PitchAura (vision cones, Voronoi, pitch control; one release, closed source);
+  - `ssac26_visual_exploratory_behavior` (vision maps from pose, fits the two pose matches);
+  - mplsoccer's `animate` layer set (the list to match).
+
+  Use one, or record in the toolkit why not. Pitch-control *models* (databallpy, accessible-space) stay out of the
+  viewer.
+- **Layers** come from one `pick_many` (key `pv_layers`), all off by default and kept between visits:
 
 | Layer | What |
 |---|---|
 | Trails | Fading tail of each player's last 2–5 s |
-| Formation lines | Each unit joined: back line, midfield, attack. Units from lineup roles, or grouped by depth (switch) |
-| Back line | The four deepest outfielders joined; switch to named defenders |
+| Formation lines | Each line joined, cut by `formation_detect.match_lines` from the match roles, so the lines on the pitch view match the Formations pitches (not the hand-tagged labels) |
+| Back line | Both definitions, by a switch: the four deepest outfielders, or the match's back-line roles (as on the Formations strip) |
 | Block outline | Convex hull of the 10 outfielders |
 | Velocity arrows | 1 s ahead |
 | Facing | Half-circle marker. Real on the 2 pose matches; estimated elsewhere, drawn lighter and labelled |
 | Vision cones | Field of view around facing, blurred by facing uncertainty (below) |
 | Camera footprint | The patch of pitch the broadcast camera shows |
-| Voronoi / pitch control | Blue/white/red, as below |
-| Ghost | Phase 3: the same players 1–3 s earlier (adjustable); phase 4 adds the typical shape |
+| Space control | Voronoi or smooth, as below |
+| Ghost: earlier | The same players 1–3 s earlier (adjustable) |
+| Ghost: typical shape | The team's usual role spots for the current phase of play (and ball third), from `formation_detect` role shapes over its matches, or the league's (a switch; teams have 1–7 matches). Drawn faded with role names; hover says how far each player is from his usual spot. Moved up from phase 4. |
 | Scoreboard | Clock, score, phase of play, event |
 
-Display options (not layers): camera follow (zoom and pan with the ball or a chosen player), vertical pitch.
+  Display options (not layers): camera follow (zoom and pan with the ball or a chosen player), vertical pitch.
+- **Typical-shape ghost, honesty first:** use the same odd vs even check as the Formations section. Where a team's
+  shape for a phase didn't repeat (build-up and the high block agreed only 30–40%), the ghost falls back to the league
+  shape and says so, or isn't drawn. Le et al. 2017 (data-driven ghosting) goes in the credits. A model-based "where
+  he should be" ghost stays an idea.
+- **Estimated positions, shown honestly** (always on, adjustable):
+  - estimated players are hollow, fading as `unseen_s` grows; hover says "estimated, unseen for N s";
+  - an optional "uncertainty halo" widens with time unseen, labelled as an assumption (published error growth, Penn et
+    al. 2025; no SkillCorner figure exists);
+  - a "seen only" switch hides estimated players, and team overlays (back line, hull, Voronoi, ghost) then say
+    "incomplete" rather than drawing from a partial team;
+  - the 522 flagged one-frame jumps are drawn interpolated and marked (display only; the data isn't changed).
+- **Vision cones and estimated facing:**
+  - facing comes from the `facing` table where the source has it;
+  - elsewhere it's "movement above 2 m/s, else face the ball", with uncertainty from the miss distribution on the
+    pose matches (by speed band and whether the ball is behind), calibrated once and cached;
+  - cones are a field of view (default ±60°, up to ±90°) convolved with that uncertainty, 30 m long by default and
+    narrower with speed;
+  - when tracker item F1's facing model exists, its intervals replace the interim table through the same interface.
+- **Space control:**
+  - **Voronoi:** d3-delaunay cells clipped to the pitch with white boundaries;
+  - **Smooth:** the logistic of the difference in each team's nearest-player distance on a 1 m grid (display scale
+    2 m, adjustable; optional 0.5 s projection by velocity). Drawn on a canvas under the players, white at 50/50; a
+    visual aid with nothing fitted on data;
+  - **Colours:** Ben picks at the try, between the team pair fading to white (matches the dots) and the spec's
+    blue/white/red (Ben Griffis reference).
+- **Facing arrows** where the source has `facing`, plus a side panel with the selected player's skeleton from
+  `pose_joints` at the nearest pose frame.
+- **Shared geometry** in `football/geometry.py` (Voronoi, smooth control, back lines, hull, ghost), and the JavaScript
+  mirrors it. One frame is computed both ways and must agree, so phase 4b's clips can reuse the Python side.
+- **Takeaways follow the layers:** with the back line or ghost on, the takeaways add its height or the biggest
+  departure from the typical shape, with numbers.
+- **Tests:**
+  - Voronoi cells cover the pitch exactly once;
+  - control is 0.5 on the bisector of two players;
+  - Python and JavaScript agree on one frame;
+  - the typical ghost on a synthetic team equals its mean shape;
+  - "seen only" marks team layers incomplete.
+- **Ben tries:** the overlays on a few moments from the reports; ghost against what he sees; the colour choice. Then a
+  feedback round.
 
-**Estimated positions, shown honestly** (always on, adjustable):
-- Estimated players are hollow, with opacity fading as `unseen_s` grows, so long-unseen estimates look less certain.
-- Hover shows "estimated, unseen for N s".
-- An optional "uncertainty halo" widens with time unseen, labelled as an assumption. It uses published error growth
-  (Penn et al. 2025): no SkillCorner figure exists.
-- A "seen only" switch hides estimated players. Team overlays (back line, hull, Voronoi) then show "incomplete" rather
-  than drawing from a partial team.
-- Drawing uses smoothed positions; the 522 flagged one-frame jumps are drawn interpolated across the flagged frames
-  and marked. This is display only: the data isn't changed.
-
-**Vision cones and estimated facing:**
-- Facing comes from the `facing` table where the source has it (crisp).
-- Elsewhere it's estimated with "movement above 2 m/s, else face the ball", plus an uncertainty interval. The
-  intervals come from the miss distribution measured on the 2 pose matches, by speed band and by whether the ball is
-  behind the player. A calibration table is built once from any source with pose, and cached.
-- The cone is a field of view (default ±60° attentive, up to ±90°, adjustable) convolved with the facing
-  distribution. Each direction is shaded by its chance of being in view, so uncertain facing shows as a blurred cone.
-  Length defaults to 30 m and narrows with speed.
-- When idea L's facing model (tracker F1) exists, its prediction intervals replace the interim table through the same
-  interface.
-- **Space control, blue/white/red:**
-  - **Voronoi:** d3-delaunay cells clipped to the pitch, tinted by team, with white boundaries.
-  - **Smooth:**
-    - On a 1 m grid, take each team's nearest-player distance; control is the logistic of the difference, with a
-      display scale (default 2 m, adjustable).
-    - Optionally, project positions 0.5 s ahead by velocity.
-    - Drawn on a canvas under the players; white means 50/50.
-    - It's a visual aid with no parameters fitted on data.
-  - The paused plotly view computes the same layers in Python (scipy plus the same formula), and a test checks the two
-    agree.
-- **Facing arrows** where the source has `facing` (the Cup's two pose matches), plus a side panel showing the
-  selected player's skeleton from `pose_joints` at the nearest pose frame.
-- Tests: Voronoi cells cover the pitch area exactly once; control is 0.5 on the bisector of two players; Python and
-  JavaScript agree on one frame.
-- **Ben tries:** the overlays on a few moments; colours against the Ben Griffis reference.
-
-**Phase 4: team page, match timeline, saved moments** (features 6–8)
-- **Measures** (`measures.py`, disk-cached): at 2 fps, for the team out of possession, oriented to defend
-  x = −length/2 (from `home_team_side`):
-  - last-line height (deepest four; named defenders);
-  - block length and width;
-  - line flatness;
-  - the seen share of the players used.
-
-  The logic of the Cup's `scripts/explore_shape.py` and `diagnose.py` `backline()` is rewritten against the standard
-  model, with no kloppy.
-- **Team page:**
-  - distributions by out-of-possession phase;
-  - matches and seen share shown on each chart;
-  - channels opponents progress through;
-  - both back-line definitions side by side.
-- **Match timeline:**
-  - line height and block width through the match per team, with events marked;
-  - clicking a marker (`on_select`, event id in `customdata`) goes through `st.session_state` and `st.switch_page` to
-    the pitch view.
+**Phase 4: match timeline, team page gaps, saved moments**
+- **Already built (not redone):**
+  - the team page's Formations section: shapes per phase and ball third, back line and length against the league as
+    ranked strips, progressions;
+  - time without the ball by phase (block shares);
+  - average shape and pass flow;
+  - the match report's Formations section.
+- **Measures** (`football/measures.py`, disk-cached, 2 fps, from the defending team's view):
+  - back line height (both definitions), block length and width, line flatness, and the share of seen players;
+  - the back-line roles are the same set as `formation_detect`. A test checks that the timeline's mean per match and
+    phase equals the Formations strip value for the role-based definition (both are means of the same positions).
+- **Match timeline:** a "Timeline" section in the match report (not a new page):
+  - each team's line height and block width over match time, phases of play shaded, goals as ⚽, key events marked;
+  - clicking a point offers "Play this moment" (`("moment", …)` through `nav`);
+  - takeaways against the league's per-match median.
+- **Team page gaps:**
+  - both back-line definitions side by side (a switch on the Formations strip);
+  - "channels opponents progress through" (lanes by thirds of opponents' entries) in Out of possession;
+  - the plan's "distributions by out-of-possession phase" is already covered by block shares and the per-phase strips.
 - **Saved moments:**
-  - the pitch view's save button writes match, frame (the player's last reported frame), event, window and a note to
-    `moments/<source>.csv`, committed (Ben's notes, no data);
-  - a page lists the moments and reopens one.
-- **Typical-shape ghost:** the average position of each role, given the ball's zone (a 6×4 grid) and the team's
-  out-of-possession phase. It's computed across the team's matches, with a switch to the league average because
-  teams have only 1–7 matches. It's cached with the measures and drawn faded, so whoever is out of their usual spot
-  stands out. This follows the data-driven ghosting idea (Le et al. 2017) using averages. A model-based "ideal
-  positions" ghost is logged as an idea, not built.
-- Tests: orientation flips with the period; measures on a synthetic frame; moments round-trip; the ghost on a
-  synthetic team equals its mean shape.
-- **Ben tries:** compare teams, open a timeline, save and reopen moments, toggle the ghosts.
+  - a ☆ button on the pitch view saves {match, frame, span, layers, note} with `saved.py` (page "moments"), and the
+    URL is the moment's bookmark;
+  - the Home page lists them to reopen or delete;
+  - "Export" writes `moments/<source>.csv` (Ben's notes, no data), which can be committed if Ben wants them in git.
+- **Tests:**
+  - orientation flips with the period;
+  - measures on a synthetic frame;
+  - the timeline–Formations agreement;
+  - moments round-trip.
+- **Ben tries:** a timeline for a match he knows; click through to a moment; save and reopen one; compare two teams'
+  back lines both ways. Then a feedback round.
 
 **Phase 4b: clip export** (Ben, 13 Nov: yes)
-- An "Export clip" button renders the current window, with the ticked layers and display options, using mplsoccer's
-  `animate` and its layer classes (AnimationScatter, Trail, Hull, Lines, Arrows, Surface, Polygon, Scoreboard,
-  Follow).
-- Output goes to `output/clips/<source>_<match>_<frame>_<layers>.mp4`, with a sidecar `.json`: source, match, frames,
-  layers, mplsoccer commit, pitchside commit.
-- **MP4 by default:** H.264 at the data's 10 fps (option: 25 fps with interpolated positions, for smoother video).
-  Small, smooth, and what X, YouTube and video editors take; this is the format for the Cup video.
-- **GIF as an option** for README and GitHub loops: at most 10 s, at most 10 fps, smaller pitch. Gradients (pitch
-  control) band in GIF's 256 colours.
-- ffmpeg comes from the `imageio-ffmpeg` package (a bundled binary, set as matplotlib's `animation.ffmpeg_path`), so
-  nothing needs installing system-wide.
-- Rendering runs in the background with a progress bar; a 30 s clip is expected to take 20–60 s.
-- **Guards, because the branch isn't released:**
-  - Pinned to the exact commit SHA (`git+https://github.com/andrewRowlinson/mplsoccer@<sha>`), never the branch
-    name.
-  - A wheel built from that commit is kept in `vendor/wheels/` (MIT, licence included), so a reinstall works even if
-    the branch is rebased or deleted.
-  - An optional extra (`pip install -e .[export]`). The viewer runs without it; the button is disabled with a reason
-    if the import fails.
-  - Every mplsoccer call goes through one module (`pitchside/export.py`), so an API change touches one file.
-  - A slow-marked pytest renders a 10-frame clip with every layer, to catch breakage when the pin moves.
-  - The tracker holds an item to switch to the PyPI release once one ships, then rerun that test.
-  - Never added to the Cup entry's requirements (it's unreleased); the entry uses released mplsoccer only.
-- Each layer is drawn twice (browser and export). Shared geometry code in `football/geometry.py` and agreement tests
-  keep them the same.
+- **First, re-check mplsoccer:** if `animate` is now on PyPI, use the release and drop the vendored wheel. Otherwise
+  keep the guards below.
+- An "Export clip" button in the pitch view's card renders the current window with the ticked layers and display
+  options, through mplsoccer's `animate` and its layer classes (AnimationScatter, Trail, Hull, Lines, Arrows, Surface,
+  Polygon, Scoreboard, Follow).
+- **The clip looks like the app:**
+  - style tokens from `pitchside/style.py` (navy, Barlow, the team pair, numbers in the dots);
+  - a title and subtitle like `pitch.base_layout`: what's shown, match, minute, and "Data: SkillCorner";
+  - the layers from `football/geometry.py`, so the clip, the player and the paused frame agree (agreement test).
+- **Output:** `output/clips/<source>_<match>_<frame>_<layers>.mp4`, with a sidecar `.json` (source, match, frames,
+  layers, mplsoccer commit, pitchside commit).
+- **MP4 by default:** H.264 at the data's 10 fps (option: 25 fps with interpolated positions). It's the format for X,
+  YouTube and the Cup video.
+- **GIF as an option** for README loops: at most 10 s and 10 fps, on a smaller pitch. Gradients band in 256 colours.
+- **ffmpeg** comes from `imageio-ffmpeg` (a bundled binary); nothing is installed system-wide.
+- Rendering runs in the background with a progress bar (a 30 s clip: 20–60 s expected).
+- **Guards while unreleased:**
+  - pinned to a commit SHA, never the branch name;
+  - a wheel kept in `vendor/wheels/` (MIT, licence included);
+  - an optional extra (`pip install -e .[export]`); the button is disabled with a reason if the import fails;
+  - every mplsoccer call goes through `pitchside/export.py`;
+  - a slow pytest renders a 10-frame clip with every layer;
+  - a tracker item to switch to the PyPI release;
+  - never in the Cup entry's requirements.
+- Checklist §6 ("back every claim with a visual and an example clip") is the point of this phase. A report takeaway
+  could later link its example moment.
 
 **Phase 5: finish**
-- **Docs:** README (what it is, how to run, config, caching, adapters, screenshots, tools, practices applied),
-  CLAUDE.md, `docs/adapters.md`.
-- **Portfolio:** `PORTFOLIO.md` tags, then `python tools/skills_matrix.py` and commit `SKILLS.md`.
-- **Toolkit:** rows for Streamlit, plotly and DuckDB SQL now ✅ (pitchside); the football-analytics README row.
-- **Cup:** `SPEC.md` points to the repo.
-- **Tracker:** items for the kloppy adapter and for switching mplsoccer to its PyPI release (and anything left).
-- **Ideas:** a model-based ghost (where defenders "should" be), linked to A, H and D.
+- README: screenshots of the pitch view and each report, how to run, config, caching, adapters. Most of the README
+  (credits, tools, practices, status) is already kept current per round.
+- `docs/adapters.md`: the adapter contract plus the `frames.py` contracts (what a new source fills, and which optional
+  columns switch on what).
+- **Generalising, recorded for later:** the next tracking source comes through a kloppy adapter, or fast-forward,
+  which keeps SkillCorner's detected flag that kloppy drops (kloppy issue #639). Pick by whether the source needs
+  seen/estimated. Add a tracker item.
+- **Toolkit rows:** Streamlit components v2, d3 and d3-delaunay, mplsoccer `animate`, and anything phase 3's library
+  check picks.
+- **Portfolio:** `PORTFOLIO.md` tags, then `python tools/skills_matrix.py` and commit `SKILLS.md`; the football-analytics
+  README row; the Cup's `SPEC.md` points to the repo.
+- **CLAUDE.md:** fold the per-round decision log into standing rules (it's long), keeping the gotchas.
+- **Tracker:** items for the kloppy/fast-forward adapter and the mplsoccer PyPI switch. **Ideas:** a model-based ghost,
+  linked to Cup ideas A, H, D and O.
 
 ## Critical files
 

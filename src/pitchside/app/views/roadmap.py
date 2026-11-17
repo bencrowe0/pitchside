@@ -79,26 +79,46 @@ PHASES = [
         "Not yet: zone-to-zone pass flows, line height and block length per phase (phase 4's measures).",
     ]),
     ("Phase 2: pitch view and playback", "Next", [
-        "Find a moment (filters on event type, line breaks, runs in behind...), see it on a pitch: 22 players, "
-        "estimated ones hollow, ball, camera view, event arrow.",
-        "Play it at real speed with a 0.1x-10x slider, scrub, pause.",
+        "Play any moment the reports point at: 'Play this moment' on shots, goals, threatening and line-breaking "
+        "passes, runs in behind, entries and regains; or find one with the event finder; or from player focus.",
+        "Pitch in a card, like the reports: shirt numbers in the dots, team colours as in the match report, "
+        "estimated players hollow and fading, ball, camera view, event arrow; hover with name, role and time unseen.",
+        "Play at real speed with a 0.1x-10x slider, scrub, pause; click a player for his report or focus; takeaways "
+        "under the pitch (back line height vs usual, defenders goal-side).",
+        "The URL holds the moment, so the back button and bookmarks work.",
     ]),
-    ("Phase 3: overlays", "Planned", [
-        "Tick any of: trails, formation lines, back line, block outline, velocity arrows, facing, vision cones, "
-        "camera footprint, Voronoi, pitch control (blue/white/red), ghost (1-3 s earlier), scoreboard; camera "
-        "follow; vertical pitch. Skeleton panel for the 2 body pose matches.",
+    ("Phase 3: overlays and ghosts", "Planned", [
+        "Tick any of: trails, formation lines (the same lines as the Formations pitches), back line (two "
+        "definitions), block outline, velocity arrows, facing, vision cones, camera footprint, Voronoi or smooth "
+        "space control, scoreboard; camera follow; vertical pitch. Skeleton panel for the 2 body pose matches.",
+        "Ghosts: the same players 1-3 s earlier, and the team's typical shape for that phase of play (or the "
+        "league's), with how far each player is from his usual spot. Only where the shape repeats from match to "
+        "match.",
     ]),
-    ("Phase 4: team page, match timeline, saved moments", "Planned", [
-        "Team shape measures (line height, block length/width, flatness) by phase; both back-line definitions.",
-        "Match timeline of line height and width with events; click to open a moment.",
-        "Save moments with a note; typical-shape ghost.",
+    ("Phase 4: match timeline, team page gaps, saved moments", "Planned", [
+        "Match report Timeline section: each team's line height and block width through the match, goals and "
+        "phases marked; click to play a moment.",
+        "Team report: both back-line definitions side by side; channels opponents progress through.",
+        "Save moments with a note, list them on Home, export them to CSV.",
+        "Already built in the reports: formations and shape per phase, back line and length vs the league, time "
+        "without the ball by phase.",
     ]),
-    ("Phase 4b: clip export", "Planned", ["MP4 (default) or GIF of any window with the ticked layers."]),
-    ("Phase 5: docs and portfolio", "Planned", ["README with screenshots, portfolio tags, toolkit rows."]),
+    ("Phase 4b: clip export", "Planned", [
+        "MP4 (default) or GIF of any moment with the ticked layers, in the app's look, titled with what's shown "
+        "and the source.",
+    ]),
+    ("Phase 5: finish", "Planned", [
+        "README screenshots, adapter guide, toolkit rows, portfolio tags; notes on the next data source "
+        "(kloppy or fast-forward).",
+    ]),
 ]
 
+st.caption("Phases 2-5 were rewritten on 17 Nov to follow what the reports settled (look, clicks, bookmarks, "
+           "takeaways, noise checks): PLAN.md, 'House protocol'. Each phase ends with Ben trying it and a feedback "
+           "round.")
+
 for title, status, items in PHASES:
-    colour = {"Built (13 Nov)": "green", "Built (16 Nov)": "green", "Next": "orange"}.get(status, "gray")
+    colour = "green" if status.startswith("Built") else {"Next": "orange"}.get(status, "gray")
     st.markdown(f"#### {title}  :{colour}-badge[{status}]")
     for it in items:
         st.markdown(f"- {it}")
@@ -112,5 +132,7 @@ st.markdown("""
 - **Player and team reports:** pick players and teams you know; compare a few; click players and matches in the
   charts and come back. Are the pre-chosen plots per section the right ones? Are the role weights
   (football/stats.py ROLES) roughly right? Does the formation view of the team shape read well?
-- Anything slow, confusing or missing: say so before phase 2.
+- **Positions and formations:** a player you know in the Position section; a team's Formations by phase.
+- Anything slow, confusing or missing: say so before phase 2. Phase 2 copies the reports' look and clicks, so
+  anything you'd change there is cheaper to change now.
 """)
