@@ -26,8 +26,8 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** task #6, re-time draw with the halo; seen-only in the browser
-- **Last done:** task #5: halo, seen only, legend notes, Penn citation checked (036baa7)
+- **Now:** task #7, takeaways for the drawn back line and block
+- **Last done:** task #6: draw time with all 9 layers median 0.9 ms; prefs saved from the fragment (30aac06)
 - **Next:** task #6 (re-time with halo), #7 takeaways, #8 browser + docs
 - **Uncommitted:** none
 - **Running / locks:** background pitchside server on port 8601 (`pitchside restart` after module edits)
@@ -44,8 +44,8 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 3 | Layer options: opts schema and the chips row | 25 min | done | f8dbb40 |
 | 4 | Draw the round A layers in player.js | 60 min | done | 072768f |
 | 5 | Estimated positions shown honestly | 35 min | done | 036baa7 |
-| 6 | Agreement and speed checks (node, browser) | 30 min | doing | |
-| 7 | Takeaways follow the layers | 20 min | todo | |
+| 6 | Agreement and speed checks (node, browser) | 30 min | done | 30aac06 |
+| 7 | Takeaways follow the layers | 20 min | doing | |
 | 8 | Browser look, docs, full suite, commit (C2) | 30 min | todo | |
 | 9 | Round B: space control (detailed when it starts) | 120 min | todo | |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
@@ -264,8 +264,18 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-17 17:00 · #4 started
 - 2026-11-17 17:07 · #4 finished — 7 layers drawn, agreement 50 frames pass, draw median 0.7 ms all layers
 - 2026-11-17 17:07 · #5 started
+- 2026-11-17 17:10 · #5 finished — halo, seen only, incomplete, legend notes; 61 tests pass
+- 2026-11-17 17:10 · #6 started
 
 ## Findings
+
+- 17 Nov, task 6: draw time with all nine layers (halo in) on match 1874553 at 69:35, 60 draws driven through the speed
+  slider's input event (it calls `draw()` and sends nothing to Python; the pane was hidden, so animation frames
+  didn't run): median 0.9 ms, p90 1.4, max 3.1; camera only 0.6 ms. Bar (≤ 8 ms) met.
+- 17 Nov, task 6, found in the browser: the player's options (phase 2's too: lead-in, marker types) were saved only on
+  the next full run (`prefs.save()` is in main.py); a reload before one lost them. The fragment now saves when the
+  player reports options; `test_nav` checks it. Checked: nine layers ticked, reloaded at once, all nine back.
+- 17 Nov, task 6: earlier-position rings looked like estimated players (both hollow team rings); now faint discs.
 
 - 17 Nov, task 5: the halo's source. The Cup's QC docs cite "Penn et al. 2025" for "mean error passes ~10 m beyond
   10 s unseen". The paper found is Penn, Donnelly & Bhatt, arXiv 2311.14642 (Nov 2023; a 2025 journal version not
