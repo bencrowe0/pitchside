@@ -19,5 +19,6 @@ or DuckDB file, a standard tracking model that provider adapters convert into (S
 adapter contract), a frame-sorted on-disk cache, table/explore/SQL pages with linked filters and pitch charts.
 Match, player and team reports (interactive pitch charts with click-through, takeaways against the league,
 positions and formations read from tracking), and playback in the match report: a custom canvas component fed in
-30 s chunks, with a strip of the whole match and "Play this moment" from any report chart. Overlays, team measures
+30 s chunks, with a strip of the whole match, "Play this moment" from any report chart, and an event finder whose
+filtered list becomes a playlist. Overlays, team measures
 over time and clip export are planned (PLAN.md).
