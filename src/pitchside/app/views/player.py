@@ -39,11 +39,18 @@ labels = {int(r.player_id): f"{r.label} ({r.team}, {r.roles}, {r.minutes:.0f} mi
 by_name = sorted(labels, key=lambda p: P.loc[P.player_id == p, "short_name"].iloc[0])
 top = int(P.sort_values("minutes").player_id.iloc[-1])
 
-c1, c2, c3, c4 = st.columns([3, 2.2, 1, 2.6])
+c1, c2, c3, c5, c4 = st.columns([3, 2.2, 1, 1.4, 2.6])
 nav.url_subject("player", f"pl_player_{name}", by_name)
 pid = int(c1.selectbox("Player", by_name, format_func=labels.get, key=init(f"pl_player_{name}", top, by_name),
                        help="Outfield players; goalkeepers aren't covered by these metrics."))
 nav.url_write("player", pid)
+pos_src = c5.selectbox(
+    "Positions from", S.POSITION_SOURCES, key=init(f"pl_possrc_{name}", "SkillCorner label", S.POSITION_SOURCES),
+    help="Which position puts each player in a comparison group and picks his roles: SkillCorner's role label "
+         "(tagged by hand from video by the video supplier, not measured), "
+         "or the role his tracking looks like (Position section). Checked 16 Nov: tracking groups didn't make role "
+         "scores steadier between alternate matches (best fit agreed 49% vs 55%), so the label stays the default.")
+P = S.use_positions(P, pos_src)
 me = P[P.player_id == pid].iloc[0]
 groups = S.group_options(me.main_role)
 gkey = f"pl_group_{name}"
@@ -100,7 +107,7 @@ def chart(fig, key: str, **kw) -> None:
     UI.chart(fig, f"ch_pl_{key}_{pid}", name, compare_key=CMP, labels=plabels, **kw)
 
 
-SECTIONS = ["Overview", "Passing and progression", "Chance creation and shots", "Movement", "Defending",
+SECTIONS = ["Overview", "Position", "Passing and progression", "Chance creation and shots", "Movement", "Defending",
             "Physical", "Match by match", "Your charts"]
 sec = UI.section("Section", SECTIONS, f"pl_section_{name}")
 GROUPS_OF = {"Passing and progression": ["Passing", "Progression", "Ball security"],
@@ -149,25 +156,64 @@ def topic(sec_: str) -> None:
 if sec == "Overview":
     from pitchside.football import player_fig as PF  # noqa: E402
     left, right = st.columns([5, 5], gap="medium")
-    with left, UI.card():
-        pz_metrics = [S.METRIC[k] for k in PF.PIZZA_KEYS]
-        cmp = (P[P.player_id == compare[0]].iloc[0], pct_rows.loc[compare[0]]) if compare else None
-        rel = (f"player/v{R.VERSION}-{S.STATS_VERSION}-pz7/{pid}_{min_minutes:.0f}_{grp}_"
-               f"{compare[0] if compare else 0}_pizza.png")
-        st.image(state.figure(name, rel, lambda: PF.pizza_png(me, pr, pz_metrics, len(group), group_label, cmp)),
-                 width="stretch")
-        if len(compare) > 1:
-            st.caption("The pizza splits each slice with the first compared player only; the other charts show all of them.")
+    with left:
+        with UI.card():
+            pz_metrics = [S.METRIC[k] for k in PF.PIZZA_KEYS]
+            cmp = (P[P.player_id == compare[0]].iloc[0], pct_rows.loc[compare[0]]) if compare else None
+            rel = (f"player/v{R.VERSION}-{S.STATS_VERSION}-pz7/{pid}_{min_minutes:.0f}_{grp}_"
+                   f"{compare[0] if compare else 0}_pizza.png")
+            st.image(state.figure(name, rel, lambda: PF.pizza_png(me, pr, pz_metrics, len(group), group_label,
+                                                                  cmp)), width="stretch")
+            if len(compare) > 1:
+                st.caption("The pizza splits each slice with the first compared player only; the other charts show "
+                           "all of them.")
+        chart(RC.group_rows(S.group_summary(pr)), "groups")   # under the pizza (Ben, 16 Nov)
     with right:
+        # where he plays first, then his role scores (Ben, 16 Nov); the Position section has more
+        from pitchside.app import position_charts as PC
+        from pitchside.football import formations as FM
+        from pitchside.football import positions as PS
+        pm_ = PS.player_maps(db, pid)
+        wins_o, wfr_o = PS.player_windows(db, pid)
+        played_o = PS.positions_played(wins_o) if len(wins_o) else pd.DataFrame()
+        main_o = played_o[~played_o.minor] if len(played_o) else played_o
+        if len(pm_) and (pm_.state == "all").any():
+            r_ = pm_.set_index("state").loc["all"]
+            if isinstance(r_.best, str):
+                with UI.card():
+                    # every position he played, not one label (Ben, 16 Nov: Halloran showed only RW); 5-minute
+                    # windows matched to the role templates, as in the Position section
+                    gopts = ["All positions"] + (list(main_o.role) if len(main_o) > 1 else [])
+                    gpick = st.segmented_control("Grid", gopts, key=init(f"pl_ovgrid_{name}", gopts[0], gopts),
+                                                 label_visibility="collapsed") or gopts[0] if len(gopts) > 1 \
+                        else gopts[0]
+                    plist = ", ".join(f"{q.role} {100 * q.share:.0f}%" for q in main_o.itertuples()) \
+                        if len(main_o) else FM.SLOT_LABEL.get(r_.best, r_.best)
+                    if gpick == "All positions":
+                        counts = r_[PS.CELLS]
+                        sub = (f"Positions (share of his play): {plist} | each cell: share of his frames in that "
+                               f"place in his team's shape | {r_.n / 600:.0f} min of play")
+                        head = "Where he plays: " + (", ".join(main_o.role) if len(main_o) > 1 else
+                                                     FM.SLOT_LABEL.get(r_.best, r_.best))
+                    else:
+                        q_ = wfr_o[wfr_o.role == gpick]
+                        counts = q_.cell.value_counts()
+                        sub = (f"Only the 5-minute windows read as {gpick}: {len(q_) * 5 / 600:.0f} min of play | "
+                               f"all positions: {plist}")
+                        head = f"Where he plays as {gpick}"
+                    chart(PC.position_grid(counts, head, sub, height=380), f"posgrid_overview_{gpick}", boxed=False,
+                          caption="More in the Position section: through each match, with and without the ball, "
+                                  "by phase. Method after Hadi Sotudeh.")
         pct_group = S.percentiles(group, group, min_minutes=min_minutes)
         rel = T["reliability"]
         rs_group = S.role_scores_all(pct_group, rel)
         rs_me = S.role_scores_all(pct_rows.reset_index(), rel).set_index("player_id").loc[pid].copy()
         for role in S.ALL_ROLES:
             rs_me[role + "_rank"] = 1 + int((rs_group[role] > rs_me[role]).sum())
-        positions = S.positions_played(mine.groupby("role_acronym").minutes.sum().to_dict())
+        positions = S.positions_played(
+            S.tracked_minutes_by_role(T["positions_match"], pid) if pos_src == "Tracking"
+            else mine.groupby("role_acronym").minutes.sum().to_dict())
         chart(RC.role_rows(rs_me, S.roles_for(positions), len(group), ", ".join(positions), rel), "roles")
-        chart(RC.group_rows(S.group_summary(pr)), "groups")
     c1, c2 = st.columns([5, 5], gap="medium")
     with c1, UI.card():
         UI.heading("Most similar players", "tick a row to open his report or compare")
@@ -190,12 +236,136 @@ if sec == "Overview":
                    "minutes each, treat it as a lead, not a finding.")
     with c2, UI.card():
         pos = R.player_positions(db, pid)
-        hs = st.segmented_control("Heatmap", ["All", "In possession", "Out of possession"],
-                                  key=init(f"pl_heat_{name}", "All"), label_visibility="collapsed") or "All"
+        hcol1, hcol2 = st.columns([3, 2])
+        hs = hcol1.segmented_control("Heatmap", ["All", "In possession", "Out of possession"],
+                                     key=init(f"pl_heat_{name}", "All"), label_visibility="collapsed") or "All"
+        # by position too: his time in each role (Position section, positions over time; Ben, 16 Nov)
+        from pitchside.football import positions as PS
+        wins_, wfr_ = PS.player_windows(db, pid)
+        roles_ = list(PS.positions_played(wins_).query("not minor").role) if len(wins_) else []
+        popts = ["Any position"] + (roles_ if len(roles_) > 1 else [])
+        ppick = hcol2.selectbox("Position", popts, key=init(f"pl_heatpos_{name}", popts[0], popts),
+                                label_visibility="collapsed", disabled=len(popts) == 1,
+                                help="Only his time in one role (5-minute windows read from his position map).")
+        if ppick != "Any position":
+            pos = wfr_[wfr_.role == ppick].rename(columns={"in_poss": "in_possession"}).assign(no_possession=False)
         q = pos if hs == "All" else pos[pos.in_possession.fillna(False)] if hs == "In possession" else \
             pos[~pos.in_possession.fillna(True) & ~pos.no_possession]
-        chart(MC.heatmap(q.x, q.y, RC.MAIN, f"{me.short_name}: heatmap, {hs.lower()}",
-                         f"all {me.matches} matches | ring: average position", length, width), "heat", boxed=False)
+        chart(MC.heatmap(q.x, q.y, RC.MAIN, f"{me.short_name}: heatmap, {hs.lower()}"
+                         + ("" if ppick == "Any position" else f", as {ppick}"),
+                         f"all {me.matches} matches" + ("" if ppick == "Any position" else ", in-play time in "
+                                                        f"that role") + " | ring: average position", length, width),
+              "heat", boxed=False)
+
+elif sec == "Position":
+    # Position maps after Hadi Sotudeh (Analytics Cup 1.0 research track): football/positions.py has the method
+    from pitchside.app import position_charts as PC
+    from pitchside.football import formations as FM
+    from pitchside.football import positions as PS
+
+    def rl(r) -> str:
+        return FM.SLOT_LABEL.get(r, r) if isinstance(r, str) else "—"
+    pmaps = PS.player_maps(db, pid)
+    if pmaps.empty:
+        st.info("No tracking for this player.")
+        st.stop()
+    pmx = pmaps.set_index("state")
+
+    def grid(state_: str, title: str):
+        r = pmx.loc[state_]
+        if not isinstance(r.best, str):
+            return None
+        conf = PS.confidence(r.dist, r.dist2)
+        head = f"{title}: {rl(r.best)}"
+        sub = (f"{conf.capitalize()}: nearest template {rl(r.best)} ({r.dist:.2f}), then {rl(r.second)} "
+               f"({r.dist2:.2f}) | {r.n / 600:.0f} min of play, {100 * r.seen / max(r.n, 1):.0f}% seen")
+        return PC.position_grid(r[PS.CELLS], head, sub, height=360)
+
+    trk = {s_: (rl(pmx.loc[s_, "best"]) if s_ in pmx.index else "—") for s_ in ("all", "in", "out")}
+    sheet = ", ".join(f"{rl(r)} {m:.0f}'" for r, m in mine.groupby("role_acronym").minutes.sum()
+                      .sort_values(ascending=False).items())
+    notes = [f"SkillCorner label: {sheet}",
+             f"Tracking: like a {trk['all']} overall; {trk['in']} in possession; {trk['out']} out of possession"]
+    if trk["in"] != trk["out"]:
+        notes.append(f"Two jobs: his shape changes with the ball ({trk['out']} without it, {trk['in']} with it)")
+    UI.heading("Where he plays in his team's shape", "all his matches | each cell: share of his frames in that "
+               "place in his team's shape, relative to team-mates, not the pitch | attacking left to right")
+    UI.bullets(notes)
+    cols = st.columns(3, gap="medium")
+    for col, (s_, t_) in zip(cols, (("all", "Whole match"), ("in", "In possession"), ("out", "Out of possession"))):
+        with col:
+            fig = grid(s_, t_) if s_ in pmx.index else None
+            if fig is not None:
+                chart(fig, f"posgrid_{s_}")
+    c1, c2 = st.columns([4, 6], gap="medium")
+    with c1, UI.card():
+        phases = [p_ for p_ in PS.MAIN_PHASES if p_ in pmx.index and pmx.loc[p_, "n"] >= 600
+                  and isinstance(pmx.loc[p_, "best"], str)]
+        if phases:
+            ph = st.segmented_control("Phase of play", phases, format_func=PS.PHASE_LABEL.get,
+                                      key=init(f"pl_posphase_{name}", phases[0], phases),
+                                      label_visibility="collapsed") or phases[0]
+            chart(grid(ph, PS.PHASE_LABEL[ph]), f"posgrid_{ph}", boxed=False,
+                  caption="SkillCorner's phases of play: build-up, create and finish with the ball; high, medium and "
+                          "low block without it. Phases with under a minute of his play aren't offered.")
+        else:
+            st.caption("Not enough play in any phase for a map.")
+    with c2, UI.card():
+        UI.heading("Match by match", "SkillCorner's label and what his tracking looks like")
+        a = PS.assigned(db)[0]
+        a = a[(a.player_id == pid) & a.state.isin(["all", "in", "out"])]
+        if len(a):
+            wide = a.pivot_table(index="match_id", columns="state", values="best", aggfunc="first")
+            conf = a[a.state == "all"].set_index("match_id")
+            mm = mine.set_index("match_id")[["date", "label", "role_acronym", "minutes"]].join(wide, how="inner")
+            mm["confidence"] = [PS.confidence(conf.dist.get(m), conf.dist2.get(m)) for m in mm.index]
+            for c_ in ("role_acronym", "all", "in", "out"):
+                if c_ in mm:
+                    mm[c_] = mm[c_].map(rl)
+            st.dataframe(mm.sort_values("date").rename(columns={
+                "date": "Date", "label": "Match", "role_acronym": "SkillCorner label", "minutes": "Min", "all": "Tracking",
+                "in": "With ball", "out": "Without ball", "confidence": "Confidence"}),
+                hide_index=True, width="stretch",
+                column_config={"Date": st.column_config.DateColumn(format="D MMM YYYY"),
+                               "Min": st.column_config.NumberColumn(format="%.0f")})
+    wins, wframes = PS.player_windows(db, pid)
+    if len(wins):
+        played_ = PS.positions_played(wins)
+        rcol = PC.role_colours(list(played_.role))
+        UI.heading("Positions over time", f"his role in each {PS.WINDOW_MIN:.0f}-minute window of each match")
+        mlab = {int(r.match_id): f"{r.date:%d %b} {r.label.split('  ', 1)[-1]}" for r in mine.itertuples()}
+        c1, c2 = st.columns([6, 4], gap="medium")
+        with c1:
+            chart(PC.role_timeline(wins, mlab, rcol, f"{me.short_name}: position through each match",
+                                   "each bar a 5-minute window, coloured by the nearest role template | outlined: "
+                                   "one odd window set to its neighbours' role"), "roletime",
+                  notes=["Positions: " + "; ".join(f"{r.role} {r.minutes:.0f} min ({r.matches} match"
+                                                   f"{'es' if r.matches > 1 else ''})" for r in played_.itertuples())])
+        with c2, UI.card():
+            opts_ = [r for r in played_.role if (wframes.role == r).sum() >= 60]
+            if opts_:
+                pick_ = st.segmented_control("Position", opts_, key=init(f"pl_posheat_{name}", opts_[0], opts_),
+                                             label_visibility="collapsed") or opts_[0]
+                q_ = wframes[wframes.role == pick_]
+                chart(MC.heatmap(q_.x, q_.y, rcol.get(pick_, RC.MAIN), f"{me.short_name}: heatmap as {pick_}",
+                                 f"{len(q_) * 5 / 600:.0f} min of play in the windows read as {pick_} | ring: "
+                                 "average position", length, width), f"posheat_{pick_}", boxed=False)
+    if compare:
+        UI.heading("Compared players", "tracking roles over all their matches")
+        rows_ = []
+        for p_ in compare:
+            q = PS.player_maps(db, p_)
+            q = q.set_index("state") if len(q) else q
+            rows_.append({"Player": names[p_],
+                          **{lab_: (rl(q.loc[s_, "best"]) if len(q) and s_ in q.index else "—")
+                             for s_, lab_ in (("all", "Whole match"), ("in", "With ball"), ("out", "Without ball"))}})
+        st.dataframe(pd.DataFrame(rows_), hide_index=True, width="stretch")
+    st.caption("Method after Hadi Sotudeh's position maps (\"Positional Player Scouting with Tracking Data\", "
+               "SkillCorner x PySport Analytics Cup 1.0, github.com/hadisotudeh/analytics_cup_research): each frame, "
+               "a 5 x 5 grid over his team's outfield players places him in its shape; templates are the average "
+               "maps of each SkillCorner role, and he gets the nearest one (Hellinger distance). Checked out of "
+               "sample (16 Nov): 72% the same role as SkillCorner's label, 78% the same position (the labels are tagged by hand from video, so they aren't the truth either). A close call "
+               "(runner-up within 0.04) matched only half the time.")
 
 elif sec in GROUPS_OF:
     topic(sec)

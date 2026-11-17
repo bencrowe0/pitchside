@@ -47,7 +47,8 @@ nav.url_subject("match", f"rp_match_{name}", list(label))
 mid = int(c1.selectbox("Match", list(label), format_func=label.get, key=init(f"rp_match_{name}", default,
                                                                                list(label))))
 nav.url_write("match", mid)
-SECTIONS = ["Overview", "In possession", "Out of possession", "Shots", "Player focus", "One figure"]
+SECTIONS = ["Overview", "In possession", "Out of possession", "Formations", "Shots", "Player focus",
+            "One figure"]
 with c2:
     st.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
     sec = UI.section("Section", SECTIONS, f"rp_view_{name}")
@@ -161,6 +162,23 @@ elif sec == "Out of possession":
               lambda tid: TK.engagements(E[E.team_id == tid], m.length), "engagements",
               ("ppda", "high_regains", "counter_press_regains"))
 
+elif sec == "Formations":
+    # formations from tracking for one match (app/formation_ui.py; Ben, 16 Nov: none in the match report)
+    from pitchside.app import formation_ui as FU
+    teams_ = [m.home_id, m.away_id]
+    c1, c2, c3 = st.columns([2.4, 2.6, 2.4])
+    tpick = c1.segmented_control("Team", teams_, format_func=m.name, key=init(f"rp_fteam_{name}_{mid}", m.home_id,
+                                                                              teams_)) or m.home_id
+    split = c2.segmented_control("Split by", FU.SPLITS, key=init(f"rp_fsplit_{name}", FU.SPLITS[0], FU.SPLITS)) \
+        or FU.SPLITS[0]
+    squad = lu[(lu.team_id == tpick) & (lu.minutes > 0)].rename(columns={"player": "short_name"})
+    fopts = [0] + [int(p_) for p_ in squad.sort_values("minutes", ascending=False).player_id]
+    flab = dict(zip(squad.player_id.astype(int), squad.label))
+    focus = c3.selectbox("Follow a player", fopts, format_func=lambda p_: "Nobody" if p_ == 0 else flab[p_],
+                         key=init(f"rp_ffocus_{name}_{mid}_{tpick}", 0, fopts))
+    FU.render(db, chart, tpick, m.name(tpick), (mid,), "this match", squad, m.length, m.width, split,
+              focus or None, (col[tpick], col[tpick]), {mid: "This match"}, f"rp_f{tpick}_", one_match=True)
+
 elif sec == "Shots":
     s = FR.shots(db, mid)
     cols = st.columns(2, gap="medium")
@@ -270,6 +288,25 @@ elif sec == "Player focus":
     def vs(*keys):  # this match, per 90, against the comparison group's median (Ben, 16 Nov)
         return TK.vs_group(pd.Series(me90), pd.Series(pct90), group, list(keys), S.METRIC, grp.lower(),
                            lead="This match vs median, per 90")
+    # where he played in his team's shape this match (Ben, 16 Nov: no formation analysis in player focus)
+    from pitchside.app import position_charts as PC  # noqa: E402
+    from pitchside.football import formations as FM  # noqa: E402
+    from pitchside.football import positions as PS  # noqa: E402
+    pmap = PS.player_maps(db, pid, (mid,))
+    if len(pmap):
+        UI.heading("Where he played in his team's shape", "this match | share of his frames in each place in the "
+                                                          "shape, relative to team-mates | attacking left to right")
+        pmx = pmap.set_index("state")
+        cols_ = st.columns(3, gap="medium")
+        for c_, (st_, t_) in zip(cols_, (("all", "Whole match"), ("in", "With the ball"), ("out", "Without the ball"))):
+            if st_ not in pmx.index or not isinstance(pmx.loc[st_, "best"], str):
+                continue
+            q_ = pmx.loc[st_]
+            conf_ = PS.confidence(q_.dist, q_.dist2)
+            with c_:
+                chart(PC.position_grid(q_[PS.CELLS], f"{t_}: {FM.SLOT_LABEL.get(q_.best, q_.best)}",
+                                       f"{conf_.capitalize()} | nearest role template | {q_.n / 600:.0f} min of play",
+                                       height=340), f"fgrid_{st_}_{pid}")
     UI.heading("His actions on the match charts", "highlighted; everyone else faded")
     tab_a, tab_b = st.columns(2, gap="medium")
     with tab_a, UI.card():

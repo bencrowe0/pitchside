@@ -92,9 +92,11 @@ def test_note_html_bolds_names_and_splits_lists():
     from pitchside.app.report_ui import note_html
     h = note_html("Top links: #27 B. Halloran ↔ #26 J. O'Shea 11; #6 J. Caletti ↔ #21 A. Burke-Gilroy 10")
     assert "<span class='ps-lead'>Top links</span>" in h
-    assert h.count("class='ps-item'") == 2
+    assert h.count("class='ps-line'") == 2          # one item per line (Ben, 16 Nov)
     assert "<b class='ps-name'>#26 J. O'Shea</b>" in h and "<b class='ps-name'>#21 A. Burke-Gilroy</b>" in h
     assert "<script" not in note_html("<script>x</script>")
+    t = note_html("Vs league median, per match: Possession % 50.9 ▲ median 49.0, #6/13; PPDA 7.2 ▼ median 6.1")
+    assert t.count("<tr>") == 2 and "class='ps-up'" in t and "class='ps-down'" in t and "#6/13" in t
 
 
 def test_vs_group_marks_better_and_worse_with_flipped_lower_is_better():

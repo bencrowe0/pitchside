@@ -36,33 +36,58 @@ def network(nodes: pd.DataFrame, links: pd.DataFrame, meta: dict, colour: str, t
     one line per pair (Ben, 16 Nov)."""
     p = Pitch(length, width)
     top_n, top_t = scale if scale else (None, None)
-    size = 22 + 22 * nodes.touches / max(top_t or nodes.touches.max(), 1)
+    # smaller circles with arrows each way, so short links between neighbours stay visible (Ben, 16 Nov)
+    base, extra = (16, 16) if directed else (22, 22)
+    size = base + extra * nodes.touches / max(top_t or nodes.touches.max(), 1)
     shown = nodes.copy()   # circles nudged apart where they'd overlap; hover keeps the true average spot
     shown["x"], shown["y"] = spread(nodes.x, nodes.y, size.values)
     pos = shown.set_index("player_id")
     nm = dict(zip(nodes.player_id.astype(int), _lab(nodes)))
     lk = links[(links.n >= min_passes) & links.a.isin(pos.index) & links.b.isin(pos.index)]
     if len(lk) and directed:
+        # Each direction is a curve bowing to its own right-hand side, so a->b and b->a never overlap (Ben, 16 Nov:
+        # straight arrows 1 m apart sat on top of each other and their heads crowded the circles). Weakest drawn
+        # first so the strongest sit on top.
         top = top_n or lk.n.max()
         rad = dict(zip(shown.player_id.astype(int), size.values / 2 / PX_PER_M))   # circle radius, metres
-        for a, b, ab, ba in zip(lk.a.astype(int), lk.b.astype(int), lk.n_ab, lk.n_ba):
-            for s_, t_, n in ((a, b, ab), (b, a, ba)):
-                if n < min_passes:
-                    continue
-                x0, y0, x1, y1 = pos.at[s_, "x"], pos.at[s_, "y"], pos.at[t_, "x"], pos.at[t_, "y"]
-                d = float(np.hypot(x1 - x0, y1 - y0))
-                if d < 1e-6:
-                    continue
-                ux, uy = (x1 - x0) / d, (y1 - y0) / d
-                off = 1.1                                  # metres to the right of travel, so a->b and b->a part
-                ox, oy = uy * off, -ux * off
-                sx, sy = x0 + ux * (rad[s_] + 0.4) + ox, y0 + uy * (rad[s_] + 0.4) + oy
-                ex, ey = x1 - ux * (rad[t_] + 0.8) + ox, y1 - uy * (rad[t_] + 0.8) + oy
-                wd = 1.0 + 6 * n / top
-                on = highlight is None or highlight in (s_, t_)
-                p.arrows([sx], [sy], [ex], [ey], colour, width=wd, head=10 + wd, legend=False,
-                         opacity=(0.35 + 0.6 * n / top) if on else 0.08,
-                         hover=[f"<b>{nm[s_]} → {nm[t_]}</b><br>{int(n)} completed passes this way"])
+        arrows = [(s_, t_, n) for a, b, ab, ba in zip(lk.a.astype(int), lk.b.astype(int), lk.n_ab, lk.n_ba)
+                  for s_, t_, n in ((a, b, ab), (b, a, ba)) if n >= min_passes]
+        mids, mid_hover = [], []
+        for s_, t_, n in sorted(arrows, key=lambda z: z[2]):
+            x0, y0, x1, y1 = pos.at[s_, "x"], pos.at[s_, "y"], pos.at[t_, "x"], pos.at[t_, "y"]
+            d = float(np.hypot(x1 - x0, y1 - y0))
+            if d < rad[s_] + rad[t_] + 1:
+                continue
+            ux, uy = (x1 - x0) / d, (y1 - y0) / d
+            nx, ny = uy, -ux                                   # right of travel
+            bow = float(np.clip(0.18 * d, 2.0, 6.0))
+            cx, cy = (x0 + x1) / 2 + nx * bow, (y0 + y1) / 2 + ny * bow
+            t = np.linspace(0, 1, 24)
+            bx = (1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t ** 2 * x1
+            by = (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t ** 2 * y1
+            dist_s = np.hypot(bx - x0, by - y0)
+            dist_e = np.hypot(bx - x1, by - y1)
+            keep = (dist_s >= rad[s_] + 0.2) & (dist_e >= rad[t_] + 1.2)   # off the circles, room for the head
+            if keep.sum() < 2:
+                continue
+            bx, by = bx[keep], by[keep]
+            wd = 1.0 + 4.5 * n / top
+            on = highlight is None or highlight in (s_, t_)
+            op = (0.4 + 0.55 * n / top) if on else 0.08
+            X, Y = p.xy(bx, by)
+            p.fig.add_trace(go.Scatter(x=X, y=Y, mode="lines", line=dict(color=colour, width=wd), opacity=op,
+                                       hoverinfo="skip", showlegend=False))
+            ang = float(np.degrees(np.arctan2(X[-1] - X[-2], Y[-1] - Y[-2])))
+            p.fig.add_trace(go.Scatter(x=[X[-1]], y=[Y[-1]], mode="markers", opacity=op, showlegend=False,
+                                       marker=dict(symbol="triangle-up", size=8 + 1.6 * wd, color=colour,
+                                                   angle=ang, line=dict(width=0)), hoverinfo="skip"))
+            k = len(X) // 2
+            mids.append((X[k], Y[k]))
+            mid_hover.append(f"<b>{nm[s_]} → {nm[t_]}</b><br>{int(n)} completed passes this way")
+        if mids:
+            p.fig.add_trace(go.Scatter(x=[m[0] for m in mids], y=[m[1] for m in mids], mode="markers",
+                                       marker=dict(size=14, color="rgba(0,0,0,0)"), hovertext=mid_hover,
+                                       hoverinfo="text", showlegend=False))
     elif len(lk):
         top = top_n or lk.n.max()
         w = 1.5 + 9 * lk.n / top
@@ -80,7 +105,7 @@ def network(nodes: pd.DataFrame, links: pd.DataFrame, meta: dict, colour: str, t
              for r in nodes.itertuples()]
     p.players(shown, colour, size=size.values, hover=hover, opacity=_fade(nodes.player_id, highlight))
     sub = (f"{meta['from_min']:.0f}'-{meta['to_min']:.0f}' (longest spell with the same XI) | {meta['passes']} "
-           + (f"passes | arrows: {min_passes}+ passes one way, width = passes that way" if directed else
+           + (f"passes | arrows: {min_passes}+ passes one way, each curving to its right, width = passes that way" if directed else
               f"passes | lines: {min_passes}+ between two players") + " | size: touches"
            + (" | widths and sizes on one scale for both teams" if scale else ""))
     return p.finish(f"{team}: pass network", sub)

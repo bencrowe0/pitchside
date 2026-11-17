@@ -440,3 +440,44 @@ def team_quadrant(t: pd.DataFrame, kx: str, ky: str, lx: str, ly: str, team_ids:
 # every chart above is a pure function of its tables and options: remember built figures (pitch.figcache)
 cache_figures(globals(), ["percentile_rows", "group_rows", "role_rows", "beeswarm", "quadrant", "history",
                           "team_rows", "team_form", "team_quadrant"])
+
+
+BLOCK_COLOURS = {"high_block": "#EE6677", "defending_transition": "#EE8866", "medium_block": "#EEDD88",
+                 "low_block": "#77AADD", "defending_quick_break": "#AA8866", "defending_direct": "#8E8E8E",
+                 "defending_set_play": "#6E6E6E", "chaotic": "#4F4F4F"}
+BLOCK_LABELS = {"high_block": "High block", "defending_transition": "Defending transition", "medium_block":
+                "Medium block", "low_block": "Low block", "defending_quick_break": "Defending quick break",
+                "defending_direct": "Defending direct", "defending_set_play": "Defending set play",
+                "chaotic": "Chaotic"}
+
+
+def block_shares(shares: pd.DataFrame, names: dict, highlight: list[int], title: str, sub: str) -> go.Figure:
+    """Every team's time without the ball by SkillCorner phase, one 100% bar each, the pressing end (high block,
+    defending transition) on the left, sorted by it; the league average on top; chosen teams in bold (Ben, 16 Nov:
+    does a team counter-press or regroup at once?)."""
+    order = ["high_block", "defending_transition", "medium_block", "low_block", "defending_quick_break",
+             "defending_direct", "defending_set_play", "chaotic"]
+    s = shares.copy()
+    s["press"] = s.high_block + s.defending_transition
+    s = s.sort_values("press", ascending=False)
+    avg = s[order].mean()
+    rows = [("League average", avg)] + [(names.get(int(t), str(t)), r[order]) for t, (_, r) in
+                                         zip(s.team_id, s.iterrows())]
+    bold = {names.get(int(t), str(t)) for t in highlight}
+    ylab = [f"<b>{n}</b>" if n in bold or n == "League average" else n for n, _ in rows]
+    fig = go.Figure()
+    for ph in order:
+        vals = [float(r[ph]) for _, r in rows]
+        fig.add_trace(go.Bar(
+            y=ylab, x=vals, orientation="h", name=BLOCK_LABELS[ph], marker=dict(color=BLOCK_COLOURS[ph],
+                                                                                 line=dict(color=BG, width=1)),
+            text=[f"{v:.0f}%" if v >= 8 else "" for v in vals], textposition="inside", insidetextanchor="middle",
+            textangle=0, textfont=dict(color=BG, size=13),
+            hovertext=[f"<b>{n}</b><br>{BLOCK_LABELS[ph]}: {v:.1f}% of the time without the ball"
+                       for (n, _), v in zip(rows, vals)], hoverinfo="text"))
+    fig.update_layout(barmode="stack", bargap=0.25)
+    fig.update_xaxes(range=[0, 100], ticksuffix="%", fixedrange=True, gridcolor="rgba(150,160,180,0.15)")
+    fig.update_yaxes(autorange="reversed", fixedrange=True, tickfont=dict(size=14))
+    base_layout(fig, title, sub, height=120 + 30 * len(rows), legend=True)
+    fig.update_layout(legend=dict(y=-0.08, font=dict(size=13)))
+    return fig

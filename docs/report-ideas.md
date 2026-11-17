@@ -72,3 +72,15 @@ Not built yet (still the best candidates, 16 Nov):
 - Noisy range (50 percentile points): with bigger samples a tighter cut (30) would be fairer.
 - Pizza metric set (18, `player_fig.PIZZA_KEYS`): one set for all roles. Role-specific sets are the usual design once
   role groups are large enough.
+
+## Positions and formations: next steps (16 Nov 2026)
+
+From Hadi Sotudeh's Cup talk and the build:
+- **Position over match time**: a player moved from right-back to left-back at half-time shows as one blurred map.
+  A strip per match (position in each 5-minute window, coloured by row and lane, as in his talk) would show it.
+- **Formation changes within a stretch** (SoccerCPD-style change points): stretches are unchanged-XI spells now.
+- **Templates from more data**: DM/LDM/RDM and LF/LW templates blur with 20 matches; he suggests sharing templates
+  built on a full season so one-match users can classify.
+- **Opposition layout**: arrange a team's position maps in its labelled layout and move pieces to fit (his Sydney FC
+  example); the Formations section's average shapes cover part of this.
+- **Game state** (leading, drawing, trailing) as another context for maps and formations.

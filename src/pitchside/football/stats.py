@@ -617,3 +617,71 @@ def team_ranks(t: pd.DataFrame) -> pd.DataFrame:
         med = t[key].median()
         out[key + "_noisy"] = t[key + "_lo"].isna() | ((t[key + "_lo"] <= med) & (t[key + "_hi"] >= med))
     return out
+
+
+# -- positions from tracking (football/positions.py, after Hadi Sotudeh's position maps) ---------------------------
+POSITION_SOURCES = ["SkillCorner label", "Tracking"]
+
+
+def with_tracking(table: pd.DataFrame, per_player: pd.DataFrame, per_match: pd.DataFrame) -> pd.DataFrame:
+    """Adds the tracking-based roles: `trk_role` (whole matches), `trk_role_in`, `trk_role_out`, `trk_confidence`,
+    `trk_position` (POSITION_OF of trk_role) and `trk_roles` (minutes by role, each match's role from tracking).
+
+    `per_player`: `positions.player_assignments`; `per_match`: `positions.assigned(db)[0]` (has `minutes`)."""
+    out = table.copy()
+    pa = per_player.set_index(["player_id", "state"])
+    for col, st in (("trk_role", "all"), ("trk_role_in", "in"), ("trk_role_out", "out")):
+        out[col] = [pa.best.get((p, st)) if (p, st) in pa.index else None for p in out.player_id]
+    out["trk_confidence"] = [pa.confidence.get((p, "all"), "") if (p, "all") in pa.index else ""
+                             for p in out.player_id]
+    out["trk_position"] = out.trk_role.map(POSITION_OF).fillna("Other")
+    pm = per_match[(per_match.state == "all") & per_match.best.notna()]
+    mins = pm.groupby(["player_id", "best"]).minutes.sum()
+    out["trk_roles"] = [", ".join(mins.loc[p].sort_values(ascending=False).index) if p in mins.index else ""
+                        for p in out.player_id]
+    return out
+
+
+def use_positions(table: pd.DataFrame, source: str) -> pd.DataFrame:
+    """The player table with `position` and `main_role` taken from `source` ('SkillCorner label' or 'Tracking'): every
+    comparison group and role list then follows it. Players without a tracking role keep the label's."""
+    if source != "Tracking" or "trk_role" not in table:
+        return table
+    t = table.copy()
+    has = t.trk_role.notna()
+    t.loc[has, "main_role"] = t.loc[has, "trk_role"]
+    t.loc[has, "position"] = t.loc[has, "trk_position"]
+    return t
+
+
+def tracked_minutes_by_role(per_match: pd.DataFrame, player_id: int) -> dict[str, float]:
+    """Minutes per tracking-assigned role (one per match) for `positions_played`."""
+    pm = per_match[(per_match.state == "all") & (per_match.player_id == player_id) & per_match.best.notna()]
+    return pm.groupby("best").minutes.sum().to_dict()
+
+
+# -- time without the ball by SkillCorner phase (Ben, 16 Nov: counter-press or regroup?) ----------------------------
+OUT_PHASES = ["high_block", "medium_block", "low_block", "defending_transition", "defending_quick_break",
+              "defending_direct", "defending_set_play", "chaotic"]
+
+
+def team_block_shares(db) -> pd.DataFrame:
+    """Per team: the share of its out-of-possession time (frames inside a SkillCorner phase where the other team has
+    the ball) in each defending phase, %, plus the frames. High block and defending transition together are the
+    pressing end; medium and low block the regrouping end."""
+    return _cached(db, "block_shares", lambda: _team_block_shares(db))
+
+
+def _team_block_shares(db) -> pd.DataFrame:
+    d = db.df("""
+        WITH f AS (SELECT match_id, phase_team_in_possession_id AS pt, phase_out_of_possession AS ph
+                   FROM frames WHERE phase_out_of_possession IS NOT NULL),
+             t AS (SELECT match_id, home_team_id AS team_id FROM matches
+                   UNION ALL SELECT match_id, away_team_id FROM matches)
+        SELECT t.team_id, f.ph, count(*) AS n FROM f JOIN t ON t.match_id = f.match_id AND t.team_id <> f.pt
+        GROUP BY 1, 2""")
+    w = d.pivot_table(index="team_id", columns="ph", values="n", fill_value=0).reindex(columns=OUT_PHASES,
+                                                                                         fill_value=0)
+    out = (w.div(w.sum(axis=1), axis=0) * 100)
+    out["frames"] = w.sum(axis=1)
+    return out.reset_index()

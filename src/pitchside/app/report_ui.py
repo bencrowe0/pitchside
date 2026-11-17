@@ -55,9 +55,25 @@ def note_html(item: str) -> str:
         # "28.4 p90 ▲ median 21.0": value and arrow green (better), yellow (about level) or red (worse) (Ben, 16 Nov)
         return CMP.sub(lambda g: f"<span class='ps-{MARK[g.group(2)]}'>{g.group(1)} {g.group(2)}</span>", t)
     parts = [r for r in rest.split("; ") if r]
-    body = ("".join(f"<span class='ps-item'>{names(r)}</span>" for r in parts) if len(parts) > 1
-            else names(rest))
+    # Lists: one item per line everywhere (Ben, 16 Nov: comparisons were too wordy to scan). Comparisons with a
+    # median become a small aligned table: measure | value and arrow | median | rank or percentile.
+    rows = [COMPARE.match(r) for r in parts]
+    if len(parts) > 1 and all(rows):
+        trs = "".join(
+            f"<tr><td>{html.escape(g['label'])}</td>"
+            f"<td class='ps-{MARK[g['mk']]}'>{html.escape(g['v'])} {g['mk']}</td>"
+            f"<td class='ps-med'>median {html.escape(g['med'])}</td>"
+            f"<td class='ps-rank'>{html.escape(g['tail'] or '')}</td></tr>" for g in rows)
+        body = f"<table class='ps-cmp'>{trs}</table>"
+    elif len(parts) > 1:
+        body = "".join(f"<span class='ps-line'>{names(r)}</span>" for r in parts)
+    else:
+        body = names(rest)
     return (f"<span class='ps-lead'>{html.escape(lead, quote=False)}</span> " if lead else "") + body
+
+
+COMPARE = re.compile(r"^(?P<label>.+?) (?P<v>-?[\d.]+(?:%| p90| km/h| m)?) (?P<mk>[▲▼≈]) median "
+                     r"(?P<med>-?[\d.]+(?:%| m)?)(?:, (?P<tail>.+))?$")
 
 
 def bullets(items: list[str]) -> None:

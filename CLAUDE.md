@@ -176,6 +176,104 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   or league's standard deviation (`takeaways.LEVEL_SD`; a flat 5% band called 79.9 vs 83.3 pass completion level);
   takeaways drop "p90" (the lead says "per 90"); comparing players or teams on percentile rows joins the dots with a
   line in the colour of whoever ranks higher, and the main interval steps back (thin, faint).
+- 2026-11-16, positions and formations from tracking (Ben: "go ahead with order"; all built, Ben to try):
+  - **player positions** after Hadi Sotudeh's position maps (`football/positions.py`, method reimplemented, MIT
+    repo credited): cached cell counts and shape sums (`.cache/.../positions_trk/`, 15 s once). Templates per
+    (state, SkillCorner role); out of sample 72% same role, 78% same position. Confidence = Hellinger margin to the
+    runner-up (`positions.CONFIDENT` 0.10, `CLOSE` 0.04: under 0.04 agreed only 51%);
+  - SkillCorner's role labels are **tagged by hand by the video supplier** (Sotudeh's talk), so they're called
+    "SkillCorner label", never "team sheet", and treated as a check, not the truth;
+  - **"Positions from" option** on the player report (`stats.use_positions`): tracking roles changed the group of
+    18 of 95 players with 180+ min but made best-fit roles less steady between alternate matches (49% vs 55%), so
+    the label stays the default;
+  - **formations** (`football/formation_detect.py`): average team-relative shape per unchanged-XI stretch x context
+    (in/out, six phases, ball in each third) matched to hand-made templates by the Hungarian algorithm. Beat depth-only
+    methods against labelled formations (medium block 45% vs 8-35%). Team report "Formations" section;
+  - **credit every source** (Ben, 16 Nov): README "Credits and sources" lists methods, design references, data and
+    code; add to it with any new borrowed idea.
+- 2026-11-16, Ben's feedback on positions and formations (all built):
+  - formations are read **per match x context** (all its in-play time there, the ten outfield players with most
+    of it), not per unchanged-XI spell: spells under 2 minutes were dropped and the minutes looked wrong. Minutes
+    shown are in-play only (the caption says why they don't reach 90);
+  - **slot names from Sotudeh's grid**: row from the detected formation's line (`formation_detect.LINE_ROWS`), lane
+    from actual width, distinct per line (`cell_names`); wide players in the line in front of the defence are
+    LWB/RWB, not LDM/RDM;
+  - pitches: shirt number of the main player in each dot, grid name under it, a 70 m window on the shape, a
+    "Follow a player" ring across all pitches; bars: level labels, legend, minutes per row; phase of play is the
+    default split (new key `tm_fsplit2_`), blocks ordered low -> medium -> high;
+  - back line and length per context vs every team's all-match average with rank (`formation_detect.league_lines`);
+  - **hover boxes on every chart** are moved by `theme.HOVER_JS` (a MutationObserver on plotly's hover layer,
+    injected with `st.html(..., unsafe_allow_javascript=True)`); placement changed again in the next round;
+  - by-direction pass network: each direction a curve bowing to its right, smaller circles in that mode;
+  - Home landing page (`views/home.py`, the default); nav order Home, reports, Table, Explore, SQL, Roadmap;
+  - player Overview shows the whole-match position grid.
+- 2026-11-16, Ben's third look at formations (all built):
+  - **roles persist across phases**: each player's role per match = nearest SkillCorner role template to his
+    whole-match map (`formation_detect.match_roles`; two unsided roles in one match split by side); the ten roles with
+    most time are averaged per context (`role_shapes`) and that shape is matched to templates (`read_shape`). Slots
+    matched separately per context had swapped players between pitches and blurred a DM into the AM;
+  - names: a line's players are named by their order across it (pair = RDM/LDM, three = R/C/L), wide lanes only
+    when actually wide (`cell_names`);
+  - tested 16 Nov: counting players per row of Sotudeh's grid frame by frame gives 4-1-2-2-1-style strings, 0-5%
+    agreement with labelled formations; his grid places players, it doesn't read formations. Template matching stays;
+  - **progressions**: every SkillCorner phase instance (2+ s) gets a shape (`instances`, cached); chains of one
+    side's possession, forward moves counted (`progressions`), shown as a Sankey (build-up -> create -> finish; high ->
+    medium -> low block), shapes under 8% grouped "other", top 3 paths as takeaways. Per-instance shapes are noisy (53
+    different paths from 75 moves for one team over 3 matches);
+  - back line and length vs the league as a strip per context with rank (`line_strips`, `league_role_lines`);
+  - shared renderer `app/formation_ui.py` used by the team report and a new match report "Formations" section;
+    player focus shows his position grids for the match;
+  - **takeaway lists, everywhere** (Ben: "apply everywhere"): one item per line; comparisons with a median render
+    as an aligned table, measure | value and arrow | median | rank or percentile (`report_ui.note_html`, `COMPARE`);
+  - hover boxes: a corner at the point, opening away from the plot's centre (`theme.HOVER_JS`);
+  - player Overview: metric groups under the pizza, the position grid above role scores; no grid lines on grids.
+- 2026-11-16, Ben's fourth look at formations and positions (all built):
+  - **per-instance shapes dropped**: back-to-back readings of the same phase (median 6 s each) agreed 21-39%
+    (chance ~10%), 56% close calls; even the number at the back only 54-76%. Shapes are now read **per match and
+    phase** (`formation_detect.match_phase_shapes`): odd vs even instances agreed 57-75% in create, finish and a
+    medium block, 30-40% in build-up and a high block (short). The Sankey went; progressions are each match's path
+    (`match_progressions`, `PC.progression_table`) with a most-common row;
+  - pitches show the most common shape per phase (or 2nd/3rd, or the average of all), averaged over the matches that
+    used it, so the table, the pitch and its title agree (`app/formation_ui.py`, "Pitches show");
+  - dots show the role (from the whole-match map, same in and out of possession) or the main player's shirt number;
+  - back line and length: a block per context on a pitch strip, league median under it, ranks at the right
+    (`PC.block_chart`);
+  - hover boxes may run past the card (clamped to the browser window; hovered column/card raised);
+  - **positions over match time** (Sotudeh's talk, Halloran on both wings): 5-minute windows matched to role
+    templates, a lone odd window takes its neighbours' role (`positions.player_windows`, `positions_played`);
+    player Position section timeline + heatmap per position; Overview heatmap can be split by position.
+- 2026-11-16, Ben's fifth look (all built):
+  - formation colours assigned per chart from Paul Tol's light set, most frequent first (`PC.formation_colours`): a
+    fixed colour per formation made 4-2-3-1 and 4-2-2-2 two near-identical teals;
+  - shape table: most common and 2nd most common per phase, a divider, then each match; "Pitches show" has no 3rd;
+    without the ball ordered low -> medium -> high block again; dots show the player's number by default
+    (new key `..._labels2`);
+  - back line and length back to the dot strips (`PC.line_strips`), the back line drawn on a pitch (metres from
+    halfway, boxes and thirds); length has no pitch (it's a distance, not a place);
+  - **hover boxes are copied into one floating layer** on top of the page (`theme.HOVER_JS`): plotly's own box is
+    hidden, the copy can't be clipped by a card; CSS overflow alone didn't free it;
+  - player Overview grid lists every position from his 5-minute windows (Halloran: RW, LW, CF) with a grid per
+    position;
+  - Ben's question "could shape transitions between phases be an idea in itself?": filed in the Cup repo as idea O
+    (`../2026-11_analytics-cup-2/ideas/O-shape-transitions-between-phases.md`) with the stability checks.
+- 2026-11-16, Ben's sixth look (all built):
+  - **shape labels read from the drawn spots** (`formation_detect.match_lines`): players sorted by depth cut into
+    each formation's lines (heights free), scored by depth tightness + 0.1 x width fit + 0.05 per line. The template
+    matching worked on frame-relative positions with evenly spaced lines, so a title could disagree with the drawn
+    shape (Ben). Against labelled formations per match: medium block 40% (templates 40%), low 40% (30%), high 22% (20%);
+  - **position windows keep the match role** unless 2+ windows in a row read another role by a 0.05 Hellinger margin
+    (`positions.SWITCH_GAP`, `SWITCH_RUN`): Halloran had two lone CF windows; now RW 55%, LW 45%. Across 95 regulars,
+    54 still show 2+ roles, mostly neighbours across set-ups (RCB/CB, DM/RDM);
+  - back-line strip: a real pitch behind it, **to scale**: y is metres across the pitch locked 1:1 to x
+    (`scaleanchor`), rows spread over the middle 46 m (boxes and centre circle), x fitted to the data (50 m+), height
+    from the x span. On a categorical y (first try) the pitch came out stretched (Ben);
+  - a ranked row with no shape in a phase says "only one shape" (every match used the same one); nothing is excluded
+    between rows or phases.
+- 2026-11-16, time without the ball by phase (Ben: counter-press or regroup at once?): team report, Out of
+  possession (`team.time_without_ball`; tried in Formations on 17 Nov, moved back: it reads better here, Ben), `RC.block_shares` from `stats.team_block_shares` (frames in each SkillCorner out-of-possession phase /
+  all of them, every team, all matches; cached as `stats/block_shares`). Sorted by the pressing end (high block +
+  defending transition); takeaways rank it and the low-block share. Kept off the back-line chart (Ben's call). Counter-
+  press engagements per possession lost were left out: the events tag only one kind of loss (`possession_loss`).
 - Gotcha (16 Nov): the timing harness and `tests/test_pages.py` run the real app; point `prefs._path` at a temp
   file or they overwrite the saved choices in `pitchside_state.json`.
 - Gotcha (16 Nov): `pitch.py` already had a `hover_lines(*parts)` defined later in the file; a new function of the

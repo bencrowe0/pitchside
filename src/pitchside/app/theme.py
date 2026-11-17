@@ -73,6 +73,12 @@ ul.ps-notes .ps-lead {{ color: {MUTED}; text-transform: uppercase; letter-spacin
 ul.ps-notes .ps-name {{ color: {TEXT}; font-weight: 600; }}
 ul.ps-notes .ps-item {{ display: inline-block; background: {BG}; border: 1px solid {LINE}; border-radius: 6px;
                         padding: 0 0.45rem; margin: 0.1rem 0.3rem 0.1rem 0; line-height: 1.55; }}
+ul.ps-notes .ps-line {{ display: block; padding-left: 0.2rem; line-height: 1.5; }}
+ul.ps-notes table.ps-cmp {{ border-collapse: collapse; margin: 0.15rem 0 0.2rem; font-variant-numeric: tabular-nums;
+                           font-size: 0.9rem; }}
+ul.ps-notes table.ps-cmp td {{ padding: 0.05rem 0.9rem 0.05rem 0; border: none; white-space: nowrap; }}
+ul.ps-notes table.ps-cmp td:first-child {{ color: #c3c9d6; white-space: normal; }}
+ul.ps-notes table.ps-cmp .ps-med, ul.ps-notes table.ps-cmp .ps-rank {{ color: {MUTED}; }}
 ul.ps-notes .ps-up {{ color: #3ccf6e; font-weight: 600; }}
 ul.ps-notes .ps-level {{ color: #e8d44d; font-weight: 600; }}
 ul.ps-notes .ps-down {{ color: #ff6b6b; font-weight: 600; }}
@@ -80,6 +86,11 @@ ul.ps-notes .ps-down {{ color: #ff6b6b; font-weight: 600; }}
 /* hover boxes may run past a chart's edge instead of being cut off at it (Ben, 16 Nov) */
 .stPlotlyChart, [data-testid="stPlotlyChart"], .js-plotly-plot, .js-plotly-plot .plot-container,
 .js-plotly-plot .svg-container, .js-plotly-plot .main-svg {{ overflow: visible !important; }}
+/* ...and past the card: the chart and card under the mouse sit above their neighbours (Ben, 16 Nov) */
+[data-testid="stVerticalBlockBorderWrapper"], [data-testid="stVerticalBlock"], [data-testid="stColumn"],
+[data-testid="stHorizontalBlock"] {{ overflow: visible !important; }}
+[data-testid="stColumn"]:hover, [data-testid="stVerticalBlockBorderWrapper"]:hover,
+.stPlotlyChart:hover {{ position: relative; z-index: 30; }}
 .ps-h {{ text-transform: uppercase; letter-spacing: 0.1em; font-weight: 600; font-size: 0.95rem; color: {TEXT};
         border-bottom: 1px solid {LINE}; padding: 0.2rem 0 0.35rem; margin: 0.8rem 0 0.2rem; }}
 .ps-h span {{ text-transform: none; letter-spacing: 0; font-weight: 400; color: {MUTED}; margin-left: 0.7rem;
@@ -119,5 +130,83 @@ pio.templates["pitchside"] = _template()
 pio.templates.default = "plotly_dark+pitchside"
 
 
+# Hover boxes out of the way (Ben, 16 Nov). Plotly draws each hover box inside the chart, so a card clips it. This
+# copies the box into one floating layer on top of the page and hides plotly's own (still drawn, so plotly keeps
+# working): a corner sits at the point and the box opens away from the plot's centre (hover bottom right: its top-left
+# corner at the point), anywhere in the window. A MutationObserver on plotly's hover layer redraws it on every move.
+HOVER_JS = """
+<script>
+(function () {
+  if (window.__psHover2) return;
+  window.__psHover2 = true;
+  const PAD = 6, GAP = 10;
+  let box = document.getElementById('ps-hover');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'ps-hover';
+    box.style.cssText = 'position:fixed;z-index:100000;pointer-events:none;display:none;';
+    document.body.appendChild(box);
+  }
+  function show() {
+    const gs = [...document.querySelectorAll('.hoverlayer g.hovertext')];
+    if (!gs.length) { box.style.display = 'none'; return; }
+    const g = gs[0];
+    const svg = g.ownerSVGElement;
+    const m = /translate\\(\\s*([-\\d.e]+)[ ,]+([-\\d.e]+)\\s*\\)/.exec(g.getAttribute('transform') || '');
+    if (!svg || !m) return;
+    let bb;
+    try { bb = g.getBBox(); } catch (e) { return; }
+    if (!bb.width) return;
+    gs.forEach(function (x) { x.style.opacity = '0'; });          // plotly's own box stays, unseen
+    const r = svg.getBoundingClientRect();
+    const px = r.left + parseFloat(m[1]), py = r.top + parseFloat(m[2]);
+    let cx = r.left + r.width / 2, cy = r.top + r.height / 2;      // the plot area's centre if it has one
+    const bg = svg.parentNode && svg.parentNode.querySelector('.bglayer rect.bg');
+    if (bg && +bg.getAttribute('width')) {
+      cx = r.left + +bg.getAttribute('x') + +bg.getAttribute('width') / 2;
+      cy = r.top + +bg.getAttribute('y') + +bg.getAttribute('height') / 2;
+    }
+    const ns = 'http://www.w3.org/2000/svg';
+    const out = document.createElementNS(ns, 'svg');
+    out.setAttribute('width', bb.width);
+    out.setAttribute('height', bb.height);
+    out.style.overflow = 'visible';
+    const c = g.cloneNode(true);
+    c.style.opacity = '1';
+    c.setAttribute('transform', 'translate(' + (-bb.x) + ',' + (-bb.y) + ')');
+    const path = c.querySelector('path');
+    if (path) path.setAttribute('d', 'M' + bb.x + ',' + bb.y + 'h' + bb.width + 'v' + bb.height + 'h-' + bb.width + 'Z');
+    out.appendChild(c);
+    box.replaceChildren(out);
+    // a corner of the box at the point, the box opening away from the plot's centre; anywhere in the window,
+    // past the chart's and card's edges (Ben, 16 Nov)
+    let left = px >= cx ? px + GAP : px - GAP - bb.width;
+    let top = py >= cy ? py + GAP : py - GAP - bb.height;
+    left = Math.min(Math.max(left, PAD), window.innerWidth - PAD - bb.width);
+    top = Math.min(Math.max(top, PAD), window.innerHeight - PAD - bb.height);
+    box.style.left = left + 'px';
+    box.style.top = top + 'px';
+    box.style.display = 'block';
+  }
+  let queued = false;
+  const obs = new MutationObserver(function (muts) {
+    if (queued) return;
+    for (const mu of muts) {
+      const el = mu.target.nodeType === 1 ? mu.target : null;
+      if (el && el.closest && el.closest('.hoverlayer')) {
+        queued = true;
+        requestAnimationFrame(function () { queued = false; show(); });
+        return;
+      }
+    }
+  });
+  obs.observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['transform']});
+  document.addEventListener('scroll', function () { box.style.display = 'none'; }, true);
+})();
+</script>
+"""
+
+
 def apply() -> None:
     st.markdown(CSS, unsafe_allow_html=True)
+    st.html(HOVER_JS, unsafe_allow_javascript=True, width=1)

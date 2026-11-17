@@ -86,7 +86,34 @@ def frames():
     return _team_frames(state.config_arg(), name, state.source(name).cache.fp, tid, tuple(mine.match_id.astype(int)))
 
 
-SECTIONS = ["Overview", "In possession", "Out of possession", "Shots", "Squad", "Matches", "Your charts"]
+def time_without_ball() -> None:
+    """Every team's time without the ball by SkillCorner phase (Ben, 16 Nov: counter-press or regroup at once?;
+    17 Nov: tried in Formations, moved back here at Ben's call)."""
+    # time without the ball by phase, every team (Ben, 16 Nov: counter-press or regroup at once?)
+    shares = S.team_block_shares(db)
+    bs = shares.set_index("team_id")
+    if tid in bs.index:
+        me_ = bs.loc[tid]
+        press_all = bs.high_block + bs.defending_transition
+        press = float(press_all.loc[tid])
+        rk = 1 + int((press_all > press + 1e-9).sum())
+        rk_low = 1 + int((bs.low_block > me_.low_block + 1e-9).sum())
+        nth = lambda k: f"{k}{'th' if 11 <= k % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(k % 10, 'th')}"  # noqa
+        notes = [f"Pressing end: {press:.0f}% of the time without the ball in a high block or defending the "
+                 f"transition, {nth(rk)} of {len(bs)} (league median {press_all.median():.0f}%)",
+                 f"Low block: {me_.low_block:.0f}%, {nth(rk_low)} most of {len(bs)} (league median "
+                 f"{bs.low_block.median():.0f}%)"]
+        chart(RC.block_shares(shares, tname, [tid] + compare, f"{row.team}: where the time without the ball goes",
+                              "share of out-of-possession time in each SkillCorner phase, every team, all matches | "
+                              "sorted by the pressing end (high block + defending transition)"),
+              "blocks", notes=notes + vs("counter_press_regains", "ppda"),
+              caption="A team that counter-presses spends more of its time in a high block and defending the "
+                      "transition; one that regroups at once drops into a medium or low block. The opponent and the "
+                      "score shape this too: a team that leads defends deeper.")
+
+
+SECTIONS = ["Overview", "In possession", "Out of possession", "Formations", "Shots", "Squad", "Matches",
+            "Your charts"]
 sec = UI.section("Section", SECTIONS, f"tm_section_{name}")
 keys = [k for k, *_ in S.TEAM_METRICS]
 lab = {k: lb for k, lb, *_ in S.TEAM_METRICS}
@@ -165,6 +192,29 @@ elif sec == "Out of possession":
               notes=([f"Regains per match: {len(reg) / len(mine):.0f}; {100 * (reg.x >= third).mean():.0f}% in the "
                       f"final third; {100 * (reg.x < -third).mean():.0f}% in their own third"] if len(reg) else [])
               + vs("ppda", "high_regains", "counter_press_regains"))
+    time_without_ball()
+
+elif sec == "Formations":
+    # Formations from tracking (app/formation_ui.py): shape progressions, the ten roles in each phase or third, back
+    # line and length against the league (Ben, 16 Nov)
+    from pitchside.app import formation_ui as FU
+    mopts = [0] + [int(m) for m in mine.match_id]
+    mname = {0: f"All {len(mine)} matches", **{int(m): f"{d:%d %b} v {o}" for m, d, o in
+                                               zip(mine.match_id, mine.date, mine.opponent)}}
+    c1, c2, c3 = st.columns([2, 2.6, 2.4])
+    msel = c1.selectbox("Matches", mopts, format_func=mname.get, key=init(f"tm_fmatch_{name}_{tid}", 0, mopts))
+    split = c2.segmented_control("Split by", FU.SPLITS, key=init(f"tm_fsplit2_{name}", FU.SPLITS[0], FU.SPLITS)) \
+        or FU.SPLITS[0]
+    mids = tuple(int(m) for m in mine.match_id) if msel == 0 else (int(msel),)
+    squad = P[P.team_id == tid]
+    fopts = [0] + [int(p_) for p_ in squad.sort_values("minutes", ascending=False).player_id]
+    flab = {int(r.player_id): FR.label(r.number, r.short_name) for r in squad.itertuples()}
+    focus = c3.selectbox("Follow a player", fopts, format_func=lambda p_: "Nobody" if p_ == 0 else flab[p_],
+                         key=init(f"tm_ffocus_{name}_{tid}", 0, fopts),
+                         help="Ring the role he played most on every pitch below, to follow it from phase to phase.")
+    mlabels = {int(m): f"{d:%d %b} v {o}" for m, d, o in zip(mine.match_id, mine.date, mine.opponent)}
+    FU.render(db, chart, tid, row.team, mids, mname[msel] if msel else mname[0].lower(), squad, length, width,
+              split, focus or None, (RC.MAIN, "#EE7733"), mlabels, f"tm_f{tid}_", one_match=msel != 0)
 
 elif sec == "Shots":
     _, _, s = frames()

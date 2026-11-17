@@ -9,10 +9,11 @@ import pytest
 from conftest import ROOT
 
 PAGES = {
-    "views/report.py": ("rp_view_cup", ["Overview", "In possession", "Out of possession", "Shots", "Player focus"]),
-    "views/player.py": ("pl_section_cup", ["Overview", "Passing and progression", "Chance creation and shots",
+    "views/report.py": ("rp_view_cup", ["Overview", "In possession", "Out of possession", "Formations", "Shots",
+                                        "Player focus"]),
+    "views/player.py": ("pl_section_cup", ["Overview", "Position", "Passing and progression", "Chance creation and shots",
                                            "Movement", "Defending", "Physical", "Match by match", "Your charts"]),
-    "views/team.py": ("tm_section_cup", ["Overview", "In possession", "Out of possession", "Shots", "Squad",
+    "views/team.py": ("tm_section_cup", ["Overview", "In possession", "Out of possession", "Formations", "Shots", "Squad",
                                          "Matches", "Your charts"]),
 }
 
@@ -39,3 +40,14 @@ def test_every_report_section_runs(cup, monkeypatch, tmp_path):
             if time.perf_counter() - t0 > 2.0:   # generous: a warm rerun measured 0.1-0.5 s on 16 Nov
                 slow.append((page, sec, round(time.perf_counter() - t0, 2)))
     assert not slow, slow
+    # positions from tracking: comparison groups and roles follow the tracking role (Overview has the role scores)
+    at.switch_page("views/player.py")
+    at.session_state["pl_possrc_cup"] = "Tracking"
+    at.session_state["pl_section_cup"] = "Overview"
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    at.session_state["tm_fsplit2_cup"] = "Ball position (height)"
+    at.switch_page("views/team.py")
+    at.session_state["tm_section_cup"] = "Formations"
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]

@@ -18,6 +18,7 @@ Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only
 | MR3 | Reports round 3: browser back and bookmarks per report (subject in the URL), choices kept between visits, role scores for positions played, cards and cleaner look, readable scatters (no label overlap, axes fit the points), most threatening passes, shot zones | built (16 Nov 2026) |
 | MR4 | Reports round 4: takeaways compared with the group or league median, readable action buttons with player focus, unclipped hovers, one heat scale, intervals through the dot, receptions and regain zones, pass flow arrows | built (16 Nov 2026) |
 | MR5 | Reports round 5: figure and frame caching, reliability-weighted role scores with ties marked, networks on one scale, coloured comparisons, player focus takeaways, side-by-side pizza comparison | built (16 Nov 2026), Ben to try |
+| POS | Positions and formations from tracking: player position maps (whole match, in/out of possession, per phase) with the nearest SkillCorner role, an option to group players by it, and the team's formations per phase of play and per ball third (how the shape changes with height) | built (16 Nov 2026), Ben to try |
 | 2 | Playback component and pitch view | |
 | 3 | Overlays | |
 | 4 | Team page, match timeline, saved moments, typical-shape ghost | |
@@ -74,6 +75,9 @@ Checked against the football-analytics toolkit (`../../notes/toolkit.md`) before
 | ligafooty 0.3 (PyPI, last updated May 2025) | **Not used**: built on kloppy and mplsoccer, it renders animations (no in-browser playback); mplsoccer's own animation module covers rendered clips with more layers. |
 | databallpy, accessible-space, PitchAura | **Not used in the viewer.** These are pitch-control and space models; the viewer's control layer is a visual aid with no fitted parameters. They stay candidates for analyses (Cup idea D). |
 | ffmpeg via imageio-ffmpeg | For MP4 export (phase 4b), as a bundled binary so nothing is installed system-wide. |
+| Hadi Sotudeh's `analytics_cup_research` (MIT, research code, Nov 2025) | **Method reimplemented, code not used** (16 Nov 2026): position maps and templates (`football/positions.py`). His code reads SkillCorner's raw JSON row by row; here it runs on the cached positions, out of sample, with seen shares. |
+| SoccerCPD (research code, last commit 2023) | **Not used**: frame-by-frame role assignment and formation-change detection. Formations here are matched per unchanged-XI stretch instead (`football/formation_detect.py`); changes inside a stretch aren't found. |
+| scipy `linear_sum_assignment` | **Used** to match players to formation template spots (Hungarian algorithm). |
 
 ## Tools
 
@@ -95,6 +99,50 @@ Streamlit, plotly, DuckDB, pandas, numpy, scipy, pyarrow, mplsoccer, matplotlib;
 - **§3 signal or noise, §6 concise:** every chart has 2-4 takeaways with a number each; noisy values are grey
   with ⚠ rather than hidden; charts say their sample in the subtitle.
 - **§7 reproducible:** pinned `requirements.txt`; tests run against the real data.
+- **§4 models: baseline, out of sample (positions and formations, 16 Nov):** the role templates are checked with each
+  match left out (72% the same role as SkillCorner's label, 78% the same position; Sotudeh's published 71% was
+  in-sample). SkillCorner's labels are tagged by hand from video, so they are a check, not the truth. Formation
+  detection was compared with two simpler methods (gaps in depth, the grid's fixed rows: 8-35% agreement with the
+  labelled formation vs 45% for template matching in a medium block). Grouping players by their tracking role was
+  tested for what it does to role scores and made them less steady (49% vs 55% best-fit agreement between alternate
+  matches), so it's an option, not the default. Every assignment says how clear it was (margin to the runner-up).
+
+## Credits and sources
+
+Everything pitchside draws on, directly or indirectly. Anything shown publicly from it should carry these credits.
+
+**Methods**
+- **Position maps, templates and nearest-template roles**: Hadi Sotudeh, "Positional Player Scouting with Tracking
+  Data", SkillCorner x PySport Analytics Cup 1.0, research track (entry Nov 2025, final presentation 2026); code
+  https://github.com/hadisotudeh/analytics_cup_research (MIT). The 5 x 5 team-relative grid with row weights
+  (0.5, 1, 1, 1, 0.5), maps per possession state and phase of play, templates by SkillCorner role and Hellinger
+  distance are his; reimplemented in `football/positions.py`, with the changes listed in its docstring. His PhD thesis
+  on identifying team formations and player positions (announced in his Cup talk as open access from March 2026)
+  is the fuller version. From his Cup talk: positions over match time (his colour-coded time series; here
+  5-minute windows, `positions.player_windows`) and players with more than one position.
+- **Formations from tracking by matching average shapes to templates**: after Bialkowski, Lucey, Carr, Yue, Sridharan
+  & Matthews 2014, "Large-scale analysis of soccer matches using spatiotemporal tracking data" (IEEE ICDM), and Shaw &
+  Glickman 2019, "Dynamic analysis of team strategy in professional football" (Barca Sports Analytics Summit).
+  SoccerCPD (Kim et al. 2022, KDD) is the reference for formation changes within a match, not used.
+- **Split-half reliability with the Spearman-Brown step-up** (role-score weights): standard psychometrics (Spearman
+  1910; Brown 1910).
+- **Intervals**: exact Poisson (Garwood 1936) and Wilson score (Wilson 1927) intervals, Student's t.
+- **Hellinger distance** (Hellinger 1909), **Hungarian algorithm** (Kuhn 1955) via scipy.
+
+**Design references**
+- Ben Griffis' player report and match dashboard (@BeGriffis): the player and match report layouts, pizza chart,
+  role scores, similar players, metric-group balance (see `docs/report-ideas.md` for what came from them).
+- Football Manager's look for the app theme (dark navy, condensed type, uppercase labels).
+- Paul Tol's colour-blind-safe palettes (vibrant and muted) for teams, categories and formations.
+- Barlow Semi Condensed (Jeremy Tribby, SIL Open Font Licence) for type.
+
+**Data and code**
+- SkillCorner open data (A-League 2024/25 broadcast tracking, dynamic events, phases of play, xThreat, role labels):
+  https://github.com/SkillCorner/opendata. Role labels come with the video from the video supplier, tagged by hand.
+- SkillCorner's `viz_tools/SkillCorner_Tracking_Viewer.html` (MIT, © 2020 SkillCorner): borrowed from for the playback
+  component's drawing and timing; its notice stays in any file that borrows code.
+- Libraries: Streamlit, plotly, DuckDB, pandas, numpy, scipy, pyarrow, mplsoccer (Andrew Rowlinson, Anmol Durgapal),
+  matplotlib, d3 and d3-delaunay (Mike Bostock, ISC).
 
 ## Licence
 

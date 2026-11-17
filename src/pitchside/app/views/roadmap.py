@@ -13,6 +13,25 @@ PHASES = [
         "SQL: read-only DuckDB queries over every table.",
         "Sidebar filters (matches, team, half, phases) applied wherever a table has the column.",
     ]),
+    ("Positions and formations from tracking", "Built (16 Nov), to try", [
+        "Player report, Position section: where he stands in his team's shape (whole match, with and without the "
+        "ball, per phase of play), the SkillCorner role it looks most like and how clear that is, match by match. "
+        "Method after Hadi Sotudeh's position maps (Analytics Cup 1.0).",
+        "Player report, 'Positions from': group players and pick their roles by the tracking role instead of "
+        "SkillCorner's hand-tagged label (an option: it made role scores less steady).",
+        "Team report, Formations section: the shapes the team took with and without the ball, by phase of play or "
+        "by where the ball was (own, middle, final third), with the average shape on the pitch for each.",
+        "After Ben's first look: minutes that add up, wing-backs named as wing-backs, shirt numbers and a player to "
+        "follow on the pitches, back line and length against the league, readable bars.",
+        "Everywhere: hover boxes open from the point away from the chart's centre; a Home page; curved arrows for "
+        "the pass network by direction.",
+        "Third look: the same ten roles on every pitch, so each can be followed phase to phase; how the shape "
+        "progresses from build-up to finish (and high to low block); back line and length as strips with ranks; "
+        "formations in the match report and player focus; takeaway lists one item per line, comparisons as tables.",
+        "Fourth look: shapes read per match and phase (few-second readings were noise), each match's progression "
+        "in a table, pitches showing the most common (or 2nd, 3rd) shape, roles or shirt numbers on the dots, back "
+        "line and length as blocks on a pitch; a player's position through each match and a heatmap per position.",
+    ]),
     ("Reports, round 5 (Ben's feedback)", "Built (16 Nov)", [
         "Faster clicks: built charts and match frames are remembered (match report reruns 0.1-0.2 s).",
         "Role scores weight each metric by how well it repeats from match to match; roles too close to call are "
