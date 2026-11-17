@@ -427,6 +427,30 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   - Checked in the browser on match 1874553: #23 Jelacic's 11 moments; a row plays at 69:35 for the 70:05
     line-breaking pass with its arrow; Back returns to player focus; "All 11 in Playback" opens his goal at 5:26
     with the finder on him (11 of 2,372 events, the playlist).
+- 2026-11-17, **phase 3 round A built** (plan `docs/plans/2026-11-17-phase-3-overlays.md`; Ben: "Yes, plan + round A"):
+  - **layers are chips in the player** (`opts.layers`, plus `trail`, `ghost`, `bl`, `seen_only`; kept as `rp_pb_` keys
+    from `DEFAULT_OPTS` itself), off by default except the camera view (drawn since phase 2). Drawing never needs
+    Python; `draw()` with all nine on: median 0.9 ms (bar 8 ms);
+  - **one geometry, two languages**: `football/geometry.py` (hull, back line, block) and the player's exported `hull`,
+    `backLine`, `velocityAt`, `teamLines`; `test_geometry` runs both on 50 real frames and compares exactly. Velocity is
+    the ±0.2 s central difference, which *is* the cleaned vx/vy (median gap 0.01 m/s), so no new payload arrays;
+  - **lines from the Formations reading**: `formation_detect.player_lines` (line_in, line_out per player; a player
+    outside the ten kept roles takes the nearest kept role's line: 80 of 583 Cup outfielders). The payload's players
+    carry `gk`, `line_in`, `line_out`; a team uses its with-ball shape when it has the ball;
+  - **honest estimated positions**: "seen only" hides them and a team with anyone hidden draws no team layer ("team
+    layers incomplete, N not seen"); outlines and lines through an estimated player are dashed; the halo is 1 m per
+    second unseen, capped 20 m, dashed when unknown, an assumption whose nearest published figure is Penn, Donnelly &
+    Bhatt 2023 (arXiv 2311.14642; the Cup's QC docs cite it as "Penn et al. 2025": date not confirmed). Earlier
+    positions are faint discs (rings looked like estimated players). Flagged `qc_speed_jump` rows aren't marked: the
+    smoothed path shows no step there (1.29 m vs 1.26 m either side);
+  - takeaways: with the back line or block on, `window.layer_facts` measures what's drawn and `TK.moment` gives it (the
+    back line line then uses the drawn definition for both teams, without the "usually" comparison);
+  - found on the way: the player's options were saved only on the next full run (a reload before one lost them);
+    the fragment now calls `prefs.save()` when the player reports options (`test_nav`). `_node` sends its script on
+    stdin (a real payload overflowed the Windows command line).
+- Gotcha (17 Nov): the player lives in a shadow root (`st.components.v2`). From `javascript_tool`, find `.ps-player`
+  by walking `shadowRoot`s; its state is `host.getRootNode().__psPlayer`. With the pane hidden, animation frames
+  don't run: drive `draw()` through the speed slider's `input` event (it sends nothing to Python).
 - Gotcha (17 Nov): Cup `unseen_s` is NULL for estimated rows not seen since a broadcast cut (61,778 of 409,367
   estimated rows in match 1874553). Never infer seen from `unseen_s`; use `detected` (the player's `seen` array).
   Defaulting NULL to 0 drew 12% of a window's player-frames as seen.

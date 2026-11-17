@@ -546,6 +546,14 @@ first and the player supports its EDA. Ben decides.
   Then a feedback round.
 
 **Phase 3: overlays and ghosts** (rest of feature 5), drawn per frame in the browser
+- **Status (17 Nov):** split into rounds A (geometry layers, honest estimated positions), B (space control) and C
+  (facing, cones, typical-shape ghost, display options), each with Ben's try; plan `docs/plans/2026-11-17-phase-3-
+  overlays.md`. Round A built: trails, velocity, block outline, formation lines, back line (two definitions), earlier
+  ghost, uncertainty halo, scoreboard, camera view as a layer, "seen only"; `football/geometry.py` mirrors the player
+  and an agreement test runs both on 50 real frames; takeaways give the drawn back line and block. Departures from
+  below: layer switches are chips in the player (opts, keys `rp_pb_`), not `pick_many` `pv_layers`; flagged jumps aren't
+  marked (nothing visible at them in the smoothed path); the scoreboard has no phase of play yet (round C). Next:
+  Ben's look at round A (C2).
 - **Library check first:**
   - PitchAura (vision cones, Voronoi, pitch control; one release, closed source);
   - `ssac26_visual_exploratory_behavior` (vision maps from pose, fits the two pose matches);

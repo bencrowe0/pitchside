@@ -26,12 +26,12 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** task #8, full suite, browser look, docs
+- **Now:** C2: Ben's look at round A
 - **Last done:** task #7: layer_facts + takeaways for drawn back line and block (cff2e5e)
-- **Next:** task #6 (re-time with halo), #7 takeaways, #8 browser + docs
+- **Next:** Ben's feedback on round A (fixes first), then task #9 (round B: library check, Voronoi, smooth control)
 - **Uncommitted:** none
 - **Running / locks:** background pitchside server on port 8601 (`pitchside restart` after module edits)
-- **Waiting on:** nothing
+- **Waiting on:** Ben (C2: try round A; push on his yes)
 
 ---
 
@@ -273,8 +273,18 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-17 17:10 · #6 started
 - 2026-11-17 17:14 · #6 finished — draw median 0.9 ms all layers; prefs save fix; ghost style
 - 2026-11-17 17:14 · #7 started
+- 2026-11-17 17:16 · #7 finished — layer_facts + takeaways; tests check numbers equal geometry.py
+- 2026-11-17 17:16 · #8 started
 
 ## Findings
+
+- 17 Nov, task 8: full suite 182 passed (142 s, slow included). Browser, match 1874553 at 69:50 with every layer on:
+  both teams' outlines, lines and back lines drawn (Brisbane's dashed through its 3 estimated players); takeaways read
+  "Back line as drawn (four deepest): Brisbane FC 10.8 m into the opponents' half; Adelaide United 36.0 m inside their
+  own half" and both blocks. Ben's saved layers were set back to the default (camera only) after testing.
+- 17 Nov, task 8, not reproduced: once, right after a page load while Streamlit was still running, the canvas still
+  showed "seen only" after it was unticked (Brisbane's layers missing). Every later toggle redrew at once (one `draw()`
+  per click, checked by count). Cause unknown; if Ben sees a stale pitch after ticking something, this is where to look.
 
 - 17 Nov, task 6: draw time with all nine layers (halo in) on match 1874553 at 69:35, 60 draws driven through the speed
   slider's input event (it calls `draw()` and sends nothing to Python; the pane was hidden, so animation frames
