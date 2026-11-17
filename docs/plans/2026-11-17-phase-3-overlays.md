@@ -27,9 +27,9 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 ## Handover
 
 - **Now:** task #2, failing tests for lines, geometry, payload
-- **Last done:** task #1: A1 true, A2-A4 false (Findings; decisions logged)
-- **Next:** task #2, failing tests for player lines (kept role or nearest kept spot) and payload extras
-- **Uncommitted:** this plan
+- **Last done:** task #3: opts layers/trail/ghost/bl/seen_only, chips row, camera patch is a layer (f8dbb40)
+- **Next:** task #4: JS geometry (hull, back line, velocity) under node first, then drawing; A5 baseline draw time
+- **Uncommitted:** none
 - **Running / locks:** background pitchside server on port 8601 (`pitchside restart` after module edits)
 - **Waiting on:** nothing
 
@@ -40,8 +40,8 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | # | Task | Timebox | Status | Commit |
 |---|------|---------|--------|--------|
 | 1 | Check assumptions A1-A6 | 20 min | done | 56e319b |
-| 2 | Python: geometry.py and the payload's overlay data | 40 min | todo | |
-| 3 | Layer options: opts schema and the chips row | 25 min | todo | |
+| 2 | Python: geometry.py and the payload's overlay data | 40 min | done | 8eb0710 |
+| 3 | Layer options: opts schema and the chips row | 25 min | done | f8dbb40 |
 | 4 | Draw the round A layers in player.js | 60 min | todo | |
 | 5 | Estimated positions shown honestly | 35 min | todo | |
 | 6 | Agreement and speed checks (node, browser) | 30 min | todo | |
@@ -258,6 +258,8 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-17 16:52 · #1 started
 - 2026-11-17 16:53 · #1 finished — A1 true (0.01 m/s), A2-A4 false with decisions logged, A5 moved to task 4, A6 not used
 - 2026-11-17 16:54 · #2 started
+- 2026-11-17 16:58 · #2 finished — geometry.py + player_lines + payload gk/line_in/line_out; 67 tests pass (geometry, window, player, finder)
+- 2026-11-17 16:58 · #3 started
 
 ## Findings
 
