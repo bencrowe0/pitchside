@@ -109,3 +109,125 @@ def test_the_payload_carries_goalkeepers_and_lines_and_stays_under_its_cap(cup):
 def test_the_player_allows_as_many_lines_as_any_formation_has():
     """player/ can't import football/ (it's a generic component), so its MAX_LINES is checked against the formations."""
     assert P.MAX_LINES == max(len(f.split("-")) for f in FD.FORMATIONS)
+
+
+# -- the player's JavaScript, against this side ---------------------------------------------------------------------------
+def test_javascript_geometry_on_made_up_frames():
+    from test_player import _node
+    r = _node("""
+const P = [{team: 0, gk: true}, {team: 0, line_in: 1, line_out: 2}, {team: 0, line_in: 1, line_out: 1},
+           {team: 1, line_in: 1, line_out: 1}, {team: 0, line_in: 2, line_out: null}];
+const F = [{j: 0, x: 0, y: 0}, {j: 1, x: 0, y: 5}, {j: 2, x: 0, y: -5}, {j: 3, x: 0, y: 0}, {j: 4, x: 0, y: 0}];
+const X = [-30, -28, -29, -31, -10, -12, 0, 2, 5, 10], Y = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+console.log(JSON.stringify({
+  sq: m.hull([0, 4, 4, 0, 2, 2], [0, 0, 4, 4, 2, 0]), two: m.hull([0, 1], [0, 1]), line: m.hull([0, 1, 2], [0, 1, 2]),
+  deep: m.backLine(X, Y, 1, null, 'deepest'),
+  roles: m.backLine(X, Y, 1, [1, 1, 1, 2, 2, 2, 3, 3, 3, 4], 'roles'),
+  turned: m.backLine(X.map((x) => -x), Y, -1, null, 'deepest'),
+  few: m.backLine([1, 2, 3], [0, 0, 0], 1, null, 'deepest'),
+  lines: m.teamLines(P, F, 0, true, 1).map((l) => l.map((p) => p.j)),
+  linesOut: m.teamLines(P, F, 0, false, -1).map((l) => l.map((p) => p.j)),
+  score: m.scoreAt([{t: 'goal', f: 5, team: 1}, {t: 'shot', f: 6, team: 0}, {t: 'goal', f: 9, team: 0},
+                    {t: 'finder', f: 3, team: 0}], 8),
+}));
+""")
+    assert sorted(r["sq"]) == [0, 1, 2, 3] and r["two"] == [] and r["line"] == []
+    assert sorted(r["deep"]["idx"]) == [0, 1, 2, 3] and r["deep"]["h"] == pytest.approx(-29.5)
+    assert r["roles"]["idx"] == [0, 1, 2] and r["roles"]["h"] == pytest.approx(-29)
+    assert sorted(r["turned"]["idx"]) == [0, 1, 2, 3] and r["turned"]["h"] == pytest.approx(-29.5)
+    assert r["few"] == {"idx": [], "h": None}
+    assert r["lines"] == [[2, 1], [4]]          # keeper left out; line 1 right (low y) to left; then line 2
+    assert r["linesOut"] == [[2], [1]]          # without the ball the other shape; attacking -x, right is high y
+    assert r["score"] == [0, 1]                 # goals only (not shots or the finder's list), up to the frame
+
+
+def _frame_sets(db, mid, period, n, seed):
+    """A payload around a frame chosen by `seed`, and `n` frames with 20+ players inside its three chunks."""
+    h = W.halves(db, mid)[period]
+    around = h.first + (seed * 997) % max(1, h.last - h.first)
+    p = W.payload(db, mid, period, around, version="t", seek=None, opts=dict(P.DEFAULT_OPTS),
+                  style=style.player_style())
+    ks = [c["k"] for c in p["chunks"]]
+    lo, hi = h.chunk_range(min(ks))[0] + 3, h.chunk_range(max(ks))[1] - 3
+    counts = db.df(f"SELECT frame, count(*) AS c FROM positions WHERE match_id = {mid} AND frame BETWEEN {lo} AND {hi} "
+                   "GROUP BY frame HAVING count(*) >= 20 ORDER BY frame")
+    rng = np.random.default_rng(seed)
+    return p, sorted(int(f) for f in rng.choice(counts.frame.to_numpy(), size=min(n, len(counts)), replace=False))
+
+
+def test_javascript_and_python_draw_the_same_geometry(cup):
+    """Bar (plan, 17 Nov): on 50 frames from 5 matches, the hull corners and both back lines (members, and height to
+    1 cm) agree between player.js and geometry.py; positions read from the chunks are the database's to the cm; and
+    the velocity the player draws is the cleaned vx/vy (median gap ≤ 0.3 m/s)."""
+    import json
+
+    from test_player import _node
+
+    from pitchside.football import frames as FR
+    src, db = cup
+    gaps, n_frames = [], 0
+    for n_match, mid in enumerate(src.match_ids()[:5]):
+        period = 1 + n_match % 2
+        p, frames = _frame_sets(db, mid, period, 10, seed=mid % 1000)
+        h = W.halves(db, mid)[period]
+        index = {pl["id"]: j for j, pl in enumerate(p["players"])}
+        r = _node("""
+const d = %s, frames = %s;
+const store = m.mergeChunks(new Map(), d.chunks);
+console.log(JSON.stringify(frames.map((f) => {
+  const pos = m.positionsAt(store, d, f);
+  const res = { pos: [...pos].map(([j, q]) => [j, q.x, q.y]), teams: [] };
+  for (const team of [0, 1]) {
+    const dir = team === 0 ? d.home_dir : -d.home_dir;
+    const o = [...pos].filter(([j]) => d.players[j].team === team && !d.players[j].gk);
+    const xs = o.map(([, q]) => q.x), ys = o.map(([, q]) => q.y), js = o.map(([j]) => j);
+    const lines = js.map((j) => d.players[j].line_out);
+    res.teams.push({ js, hull: m.hull(xs, ys), deepest: m.backLine(xs, ys, dir, lines, 'deepest'),
+                     roles: m.backLine(xs, ys, dir, lines, 'roles'),
+                     vel: js.map((j) => m.velocityAt(store, d, f, j)) });
+  }
+  return res;
+})));
+""" % (json.dumps(p), json.dumps(frames)))
+        for f, res in zip(frames, r):
+            n_frames += 1
+            pos, _ = FR.window(db, mid, f, f)
+            pos = pos.assign(j=pos.player_id.map(index)).dropna(subset=["j"])
+            pos = pos.assign(j=pos.j.astype(int)).sort_values("j")
+            assert list(pos.j) == [x[0] for x in res["pos"]], (mid, f)
+            assert np.allclose(pos[["x", "y"]].to_numpy(), [x[1:] for x in res["pos"]], atol=0.006)
+            vel = db.df(f"SELECT player_id, vx, vy, detected FROM positions WHERE match_id = {mid} AND frame = {f}")
+            vel = vel.set_index("player_id")
+            for team, t in zip((0, 1), res["teams"]):
+                d = h.team_dir(team)
+                o = pos.set_index("j").loc[t["js"]]
+                assert G.hull(o.x, o.y) == t["hull"], (mid, f, team)
+                lines = [p["players"][j]["line_out"] for j in t["js"]]
+                for how in ("deepest", "roles"):
+                    idx, ht = G.back_line(o.x, o.y, d, lines=lines, how=how)
+                    assert idx == t[how]["idx"], (mid, f, team, how)
+                    assert (ht is None and t[how]["h"] is None) or abs(ht - t[how]["h"]) < 0.01, (mid, f, how)
+                for j, v in zip(t["js"], t["vel"]):
+                    pid = p["players"][j]["id"]
+                    if v is not None and bool(vel.at[pid, "detected"]):
+                        gaps.append(float(np.hypot(v[0] - vel.at[pid, "vx"], v[1] - vel.at[pid, "vy"])))
+    assert n_frames == 50
+    assert len(gaps) > 500 and float(np.median(gaps)) <= 0.3, (len(gaps), np.median(gaps))
+
+
+def test_javascript_score_ends_at_the_goals_found(cup):
+    """The scoreboard counts the strip's goal markers: after the last frame that's every goal `report.goals` found,
+    by team, for every Cup match (a goal marked twice, or a shot counted as a goal, would show here)."""
+    import json
+
+    from test_player import _node
+    src, db = cup
+    strips = {str(mid): {"markers": W.strip_data(db, mid)["markers"]} for mid in src.match_ids()}
+    r = _node("""
+const s = %s;
+console.log(JSON.stringify(Object.fromEntries(Object.entries(s).map(([k, v]) => [k, m.scoreAt(v.markers, 1e12)]))));
+""" % json.dumps(strips))
+    for mid in src.match_ids():
+        m = R.info(db, mid)
+        g = R.goals(db, mid)
+        assert r[str(mid)] == [int((g.team_id == m.home_id).sum()), int((g.team_id == m.away_id).sum())], mid

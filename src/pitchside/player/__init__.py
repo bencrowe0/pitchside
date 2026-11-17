@@ -66,7 +66,8 @@ PAYLOAD_KEYS = {
     "seek": "{frame, token, stop?, marker?, event?} to show, or null; a new token moves the player there (paused), "
             "with `stop` the frame to stop on, `marker` the frame of the strip event it was a jump to, and `event` an "
             "arrow for an event from a chart: {s (start: the lead-in counts from it), f (solid from), f1 (drawn "
-            "until), a (x0, y0, x1, y1 or null), c (a carry leg before it, same shape, or null), team}",
+            "until), a (x0, y0, x1, y1 or null), c (a carry leg before it, same shape, or null), team, label? (the "
+            "scoreboard layer shows it)}",
     "opts": "the viewer's options: see DEFAULT_OPTS",
     "style": "colours and font: see STYLE_KEYS",
 }

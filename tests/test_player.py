@@ -129,8 +129,9 @@ def _node(script: str):
     if node is None:
         pytest.skip("node is not installed: the JavaScript tests need it")
     src = (P.HERE / "player.js").as_uri()
-    out = subprocess.run([node, "--input-type=module", "-e", f"const m = await import({src!r});\n{script}"],
-                         capture_output=True, text=True, timeout=60, check=True)
+    # the script goes in on stdin, not `-e`: a real payload is far longer than a Windows command line (WinError 206)
+    out = subprocess.run([node, "--input-type=module"], input=f"const m = await import({src!r});\n{script}",
+                         capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
     return json.loads(out.stdout)
 
 

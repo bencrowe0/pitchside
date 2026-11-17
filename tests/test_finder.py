@@ -219,3 +219,12 @@ def test_tables_show_no_xthreat_as_blank():
 
     from pitchside.app import playback_ui as PB
     assert PB.xthreat_text(pd.Series([0.0734, np.nan, None])) == ["0.073", "", ""]
+
+
+def test_a_played_moment_carries_its_label_for_the_scoreboard(cup):
+    """The scoreboard layer names the moment being played; a chart's moment reaches the player as the seek's event."""
+    from pitchside.app import playback_ui as PB
+    _, db = cup
+    idx = W.event_index(db, MID)
+    em = W.event_moment(db, MID, idx.event_id.iloc[100])
+    assert PB._event_arrow(em)["label"] == em["label"] and PB._event_arrow(None) is None

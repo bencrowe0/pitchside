@@ -207,6 +207,87 @@ export function frameData(store, pos, d) {
   return { frame: f, players, ball, cam: c.cam[i], empty: !c.x[i] };
 }
 
+// -- geometry for the layers (PLAN.md phase 3). The same algorithms as football/geometry.py, which the tests run
+// side by side on real frames. Coordinates: the tracking frame; `d` the team's attacking direction (+1 towards +x).
+
+// Convex hull corners, anticlockwise, from the lowest-x (then lowest-y) point: Andrew's monotone chain; points on an
+// edge are left out; [] under three points or when all lie on one line.
+export function hull(xs, ys) {
+  if (xs.length < 3) return [];
+  const order = xs.map((_, i) => i).sort((a, b) => xs[a] - xs[b] || ys[a] - ys[b] || a - b);
+  const cross = (o, a, b) => (xs[a] - xs[o]) * (ys[b] - ys[o]) - (ys[a] - ys[o]) * (xs[b] - xs[o]);
+  const half = (seq) => {
+    const out = [];
+    for (const i of seq) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], i) <= 0) out.pop();
+      out.push(i);
+    }
+    return out;
+  };
+  const lower = half(order), upper = half([...order].reverse());
+  const h = lower.slice(0, -1).concat(upper.slice(0, -1));
+  return h.length >= 3 ? h : [];
+}
+
+// A team's back line: { idx, h }. 'deepest': the four outfielders nearest their own goal; 'roles': those in line 1 of
+// the team's shape (`lines`). h: their mean x in the attacking frame (metres from halfway, negative in their own half).
+export function backLine(xs, ys, d, lines, how) {
+  const ax = xs.map((x) => x * d);
+  let idx;
+  if (how === 'deepest') {
+    if (ax.length < 4) return { idx: [], h: null };
+    idx = ax.map((_, i) => i).sort((a, b) => ax[a] - ax[b] || a - b).slice(0, 4).sort((a, b) => a - b);
+  } else if (how === 'roles') {
+    idx = (lines || []).map((ln, i) => (ln === 1 ? i : -1)).filter((i) => i >= 0);
+  } else throw new Error(`back line '${how}': use 'deepest' or 'roles'`);
+  if (!idx.length) return { idx: [], h: null };
+  return { idx, h: idx.reduce((t, i) => t + ax[i], 0) / idx.length };
+}
+
+// Positions at data frame f: Map player index -> { x, y, seen, unseen }, or null when f isn't loaded or has none.
+export function positionsAt(store, d, f) {
+  if (f < d.first || f > d.last) return null;
+  const A = rowAt(store, f, d.first, d.chunk_len);
+  if (!A || !A.c.x[A.i]) return null;
+  const { c, i } = A, out = new Map();
+  c.p.forEach((j, q) => {
+    const x = c.x[i][q], y = c.y[i][q];
+    if (x !== null && y !== null) out.set(j, { x, y, seen: c.seen[i][q], unseen: c.unseen[i][q] });
+  });
+  return out;
+}
+
+// Velocity (m/s) of player j at frame f: the central difference over ±2 frames (the cleaned vx/vy are exactly this:
+// median gap 0.01 m/s, 17 Nov), or null when either frame lacks him.
+export function velocityAt(store, d, f, j) {
+  const a = positionsAt(store, d, f - 2), b = positionsAt(store, d, f + 2);
+  const pa = a && a.get(j), pb = b && b.get(j);
+  if (!pa || !pb) return null;
+  const dt = 4 / d.fps;
+  return [(pb.x - pa.x) / dt, (pb.y - pa.y) / dt];
+}
+
+// Each team's lines at one frame: [[line 1 players], [line 2 players], ...] (frameData players), each line ordered
+// right to left as the team attacks. With the ball a team uses its in-possession shape, otherwise (and when nobody has
+// it) its out-of-possession one.
+export function teamLines(dPlayers, players, team, hasBall, d) {
+  const key = hasBall ? 'line_in' : 'line_out', by = new Map();
+  for (const pl of players) {
+    const p = dPlayers[pl.j];
+    if (p.team !== team || p.gk || p[key] == null) continue;
+    if (!by.has(p[key])) by.set(p[key], []);
+    by.get(p[key]).push(pl);
+  }
+  return [...by.keys()].sort((a, b) => a - b).map((k) => by.get(k).sort((a, b) => a.y * d - b.y * d));
+}
+
+// Goals scored by each team up to frame f (the strip's goal markers carry the scoring team).
+export function scoreAt(markers, f) {
+  const s = [0, 0];
+  for (const m of markers) if (m.t === 'goal' && m.f <= f) s[m.team] += 1;
+  return s;
+}
+
 // The parsed chunks for a payload: chunks already parsed (same k, same id) are reused, the rest parsed once.
 export function mergeChunks(old, items) {
   const store = new Map();
@@ -550,6 +631,14 @@ function layout(s, el) {
 
 function draw(s, el) {
   if (!s || !s.data) return;
+  const t0 = performance.now();
+  drawFrame(s, el);
+  // drawing time, kept for the speed check (PLAN.md phase 3 bar: median under 8 ms with every layer on)
+  (s.drawMs ??= []).push(performance.now() - t0);
+  if (s.drawMs.length > 120) s.drawMs.shift();
+}
+
+function drawFrame(s, el) {
   const d = s.data, st = d.style, ctx = el.ctx, L = layout(s, el), fr = frameAt(s.pos);
   ctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
   ctx.fillStyle = st.bg; ctx.fillRect(0, 0, L.w, L.h);
@@ -567,11 +656,13 @@ function draw(s, el) {
       }
       ctx.closePath(); ctx.fillStyle = 'rgba(255,255,255,0.045)'; ctx.fill();
     }
+    drawLayers(s, ctx, st, L, fd, fr);
     drawArrow(s, ctx, st, L, fr);
     ctx.font = `600 ${Math.round(L.r * 1.05)}px "${st.font}", "Arial Narrow", sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const any = fd.players.length > 0;
     fd.players.forEach((pl) => {
+      if (s.opts.seen_only && !pl.seen) return;
       const p = d.players[pl.j], cx = L.px(pl.x), cy = L.py(pl.y), colour = st.teams[p.team];
       ctx.beginPath(); ctx.arc(cx, cy, L.r, 0, 2 * Math.PI);
       if (!pl.seen) {                         // estimated: hollow, fading with time unseen (faintest when unknown)
@@ -596,6 +687,7 @@ function draw(s, el) {
         ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = st.bg; ctx.stroke();
       }
     }
+    if (s.opts.layers.includes('score')) drawScoreboard(s, ctx, st, L, fr);
     if (!any) {                                 // no positions in this frame: say why rather than show an empty pitch
       const r = d.strip.runs[runAt(d.strip.runs, fr)];
       const back = r && r[1] < d.last ? `Tracking resumes at ${clockLabel(d.clock0, d.first, d.fps, r[1] + 1)}`
@@ -616,6 +708,144 @@ function draw(s, el) {
     `<b style="color:${st.teams[0]}">${esc(d.teams[0])}</b> attack ${homeRight ? '→' : '←'} · ` +
     `<b style="color:${st.teams[1]}">${esc(d.teams[1])}</b> attack ${homeRight ? '←' : '→'}`;
   hover(s, el);
+}
+
+// -- layers (PLAN.md phase 3, round A), drawn under the dots in this order: block outlines, formation lines, back
+// lines, trails, earlier positions, velocity arrows, uncertainty halos. Team layers use each team's outfield players;
+// with "seen only" a team with anyone out of view isn't drawn but labelled "incomplete" (a partial team would draw a
+// false shape). Segments touching an estimated player are dashed.
+function drawLayers(s, ctx, st, L, fd, fr) {
+  const d = s.data, on = (t) => s.opts.layers.includes(t), P = d.players;
+  if (!fd.players.length) return;
+  const kind = d.strip.runs[runAt(d.strip.runs, fr)]?.[2];
+  const dirOf = (team) => (team === 0 ? d.home_dir : -d.home_dir);
+  const shown = (pl) => !s.opts.seen_only || pl.seen;
+  ctx.save();
+  const incomplete = [];
+  for (const team of [0, 1]) {
+    const colour = st.teams[team], dir = dirOf(team);
+    const out = fd.players.filter((pl) => P[pl.j].team === team && !P[pl.j].gk);
+    const hidden = out.filter((pl) => !shown(pl)).length;
+    if (!out.length || !(on('hull') || on('lines') || on('backline'))) continue;
+    if (hidden) { incomplete.push([team, hidden]); continue; }
+    if (on('hull')) {
+      const h = hull(out.map((p) => p.x), out.map((p) => p.y));
+      if (h.length) {
+        ctx.beginPath();
+        h.forEach((i, k) => (k ? ctx.lineTo(L.px(out[i].x), L.py(out[i].y)) : ctx.moveTo(L.px(out[i].x), L.py(out[i].y))));
+        ctx.closePath();
+        ctx.globalAlpha = 0.10; ctx.fillStyle = colour; ctx.fill();
+        ctx.globalAlpha = 0.55; ctx.strokeStyle = colour; ctx.lineWidth = 1.5;
+        ctx.setLineDash(h.some((i) => !out[i].seen) ? [5, 4] : []); ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+    const hasBall = kind === team;               // strip run kinds: 0 home ball, 1 away ball
+    if (on('lines')) {
+      for (const line of teamLines(P, out, team, hasBall, dir)) polyline(ctx, L, line, colour, 0.7, 2);
+    }
+    if (on('backline')) {
+      const lines = out.map((pl) => P[pl.j][hasBall ? 'line_in' : 'line_out']);
+      const b = backLine(out.map((p) => p.x), out.map((p) => p.y), dir, lines, s.opts.bl);
+      if (b.idx.length) {
+        const mem = b.idx.map((i) => out[i]).sort((a, c) => a.y * dir - c.y * dir);
+        polyline(ctx, L, mem, colour, 0.95, 4);
+        const end = mem[mem.length - 1], h = b.h;
+        ctx.globalAlpha = 0.95; ctx.fillStyle = colour; ctx.textBaseline = 'bottom';
+        ctx.font = `600 12px "${st.font}", "Arial Narrow", sans-serif`;
+        const text = `back line ${Math.abs(h).toFixed(0)} m ${h <= 0 ? 'inside own half' : 'into their half'}`;
+        // beside the line's last player, on whichever side keeps it on the canvas
+        const ex = L.px(end.x), right = ex + L.r + 4 + ctx.measureText(text).width <= L.w - 4;
+        ctx.textAlign = right ? 'left' : 'right';
+        ctx.fillText(text, right ? ex + L.r + 4 : ex - L.r - 4, Math.max(14, L.py(end.y) - L.r));
+      }
+    }
+  }
+  const players = fd.players.filter(shown);
+  if (on('trails')) {
+    const n = Math.round(s.opts.trail * d.fps), BUCKETS = 5, per = Math.ceil(n / BUCKETS);
+    const past = [];
+    for (let k = n; k >= 0; k--) past.push(positionsAt(s.store, d, fr - k));
+    ctx.lineWidth = 2;
+    for (const pl of players) {
+      ctx.strokeStyle = st.teams[P[pl.j].team];
+      for (let b = 0; b < BUCKETS; b++) {             // older parts fainter
+        ctx.globalAlpha = 0.08 + 0.42 * (b + 1) / BUCKETS;
+        ctx.beginPath();
+        let pen = false;
+        for (let k = b * per; k <= Math.min(n, (b + 1) * per); k++) {
+          const q = past[k] && past[k].get(pl.j);
+          if (!q) { pen = false; continue; }             // a cut or a missing frame breaks the trail
+          if (pen) ctx.lineTo(L.px(q.x), L.py(q.y)); else ctx.moveTo(L.px(q.x), L.py(q.y));
+          pen = true;
+        }
+        ctx.stroke();
+      }
+    }
+  }
+  if (on('ghost')) {
+    const then = positionsAt(s.store, d, fr - Math.round(s.opts.ghost * d.fps));
+    if (then) {
+      ctx.lineWidth = 1.5; ctx.globalAlpha = 0.45;
+      for (const [j, q] of then) {
+        if (s.opts.seen_only && !q.seen) continue;
+        ctx.strokeStyle = st.teams[P[j].team];
+        ctx.beginPath(); ctx.arc(L.px(q.x), L.py(q.y), L.r * 0.75, 0, 2 * Math.PI); ctx.stroke();
+      }
+    }
+  }
+  if (on('velocity')) {
+    ctx.lineWidth = 2; ctx.globalAlpha = 0.85;
+    for (const pl of players) {
+      const v = velocityAt(s.store, d, fr, pl.j);
+      if (!v || Math.hypot(v[0], v[1]) < 0.5) continue;    // standing: no arrow
+      ctx.strokeStyle = ctx.fillStyle = st.teams[P[pl.j].team];
+      arrow(ctx, L.px(pl.x), L.py(pl.y), L.px(pl.x + v[0]), L.py(pl.y + v[1]), 6);
+    }
+  }
+  ctx.restore();
+  ctx.save();
+  for (const [team, n] of incomplete) {        // home at the bottom left, away at the bottom right
+    ctx.fillStyle = st.teams[team]; ctx.globalAlpha = 0.95; ctx.textAlign = team === 0 ? 'left' : 'right';
+    ctx.textBaseline = 'top'; ctx.font = `600 12px "${st.font}", "Arial Narrow", sans-serif`;
+    ctx.fillText(`${d.teams[team]}: team layers incomplete, ${n} not seen`, team === 0 ? 8 : L.w - 8, L.h - 20);
+  }
+  ctx.restore();
+}
+
+// A line through players in order, dashed where it touches an estimated one.
+function polyline(ctx, L, pts, colour, alpha, width) {
+  ctx.strokeStyle = colour; ctx.globalAlpha = alpha; ctx.lineWidth = width;
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1], b = pts[k];
+    ctx.setLineDash(a.seen && b.seen ? [] : [6, 4]);
+    ctx.beginPath(); ctx.moveTo(L.px(a.x), L.py(a.y)); ctx.lineTo(L.px(b.x), L.py(b.y)); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+function arrow(ctx, x0, y0, x1, y1, hd) {
+  const ang = Math.atan2(y1 - y0, x1 - x0);
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - hd * Math.cos(ang - 0.45), y1 - hd * Math.sin(ang - 0.45));
+  ctx.lineTo(x1 - hd * Math.cos(ang + 0.45), y1 - hd * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill();
+}
+
+// Clock, score and the moment being played, in a box at the top left of the pitch.
+function drawScoreboard(s, ctx, st, L, fr) {
+  const d = s.data, sc = scoreAt(d.strip.markers, fr);
+  const half = { 1: '1st half', 2: '2nd half' }[d.period] ?? 'extra time';
+  const m = currentArrow(d.strip.markers, s.active, s.oneoff);
+  const lines = [`${d.teams[0]} ${sc[0]}-${sc[1]} ${d.teams[1]}`, `${clockLabel(d.clock0, d.first, d.fps, fr)} · ${half}`];
+  if (m && m.label && fr >= leadIn(m.s ?? m.f, s.opts.lead, d.fps, d.first) && fr <= m.f1) lines.push(m.label);
+  ctx.save();
+  ctx.font = `600 13px "${st.font}", "Arial Narrow", sans-serif`;
+  const w = Math.max(...lines.map((t) => ctx.measureText(t).width)) + 16, h = 18 * lines.length + 8;
+  ctx.globalAlpha = 0.85; ctx.fillStyle = st.panel; ctx.fillRect(8, 8, w, h);
+  ctx.globalAlpha = 1; ctx.strokeStyle = st.border; ctx.lineWidth = 1; ctx.strokeRect(8.5, 8.5, w, h);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  lines.forEach((t, k) => { ctx.fillStyle = k ? st.muted : st.text; ctx.fillText(t, 16, 13 + 18 * k); });
+  ctx.restore();
 }
 
 function message(ctx, st, L, line1, line2) {

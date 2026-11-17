@@ -26,7 +26,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** task #2, failing tests for lines, geometry, payload
+- **Now:** task #4, JS geometry + drawLayers
 - **Last done:** task #3: opts layers/trail/ghost/bl/seen_only, chips row, camera patch is a layer (f8dbb40)
 - **Next:** task #4: JS geometry (hull, back line, velocity) under node first, then drawing; A5 baseline draw time
 - **Uncommitted:** none
@@ -260,6 +260,8 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-17 16:54 · #2 started
 - 2026-11-17 16:58 · #2 finished — geometry.py + player_lines + payload gk/line_in/line_out; 67 tests pass (geometry, window, player, finder)
 - 2026-11-17 16:58 · #3 started
+- 2026-11-17 17:00 · #3 finished — opts schema + chips row + persistence guard; 57 tests pass
+- 2026-11-17 17:00 · #4 started
 
 ## Findings
 
@@ -273,7 +275,16 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
   (substitutes whose role differs from the starter's), so "role -> line" alone leaves 14% unjoined.
 - 17 Nov, A4 false: phase columns are null in 45.5% of frames and switch on and off every few frames (match
   1874553: 12,360 runs over 44,244 tracked frames; 27,569 runs a match at the median counting nulls). Not usable as runs for a live scoreboard without bridging gaps.
-- 17 Nov, A5: moved to task 4's first step (a baseline `draw()` time needs the timing hook task 4 adds).
+- 17 Nov, A5: `draw()` in the browser pane (Playback 818 px wide in a 1400 px viewport), match 1874553, 2nd half:
+  camera only, median 0.5 ms (33 draws, p90 0.8); every round A layer on (halo not drawn yet), median 0.7 ms (43
+  draws, p90 1.5, max 2.4). Bar (≤ 8 ms) met with room; re-measured with the halo in task 6.
+- 17 Nov, task 4: Python-JS agreement test passes on 50 frames from 5 matches (hulls, both back lines, positions to
+  the cm, velocity vs cleaned vx/vy). Breaking the JS back line (three deepest) fails it. `_node` now sends the script
+  on stdin: a real payload overflowed the Windows command line with `-e` (WinError 206).
+- 17 Nov, browser: the player sits in a shadow root (`st.components.v2`); its state is on the root node
+  (`host.getRootNode().__psPlayer`), not reachable with `document.querySelector`.
+- 17 Nov, browser: a back-line label ran off the canvas at the right edge (now placed on whichever side fits); the
+  scoreboard had no moment line for a chart's moment (the seek event carried no label; it does now, tested).
 - 17 Nov, A6: prior-plan ratio 0.15, not used (Decision log).
 
 ## Parked

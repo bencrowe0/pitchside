@@ -97,8 +97,8 @@ def resolve(db, mid: int, goto, lead_s: float, stop_on: bool):
 
 def _event_arrow(em: dict | None) -> dict | None:
     """The player's one-off arrow for an event moment: {s (the action's start: its lead-in counts from here), f
-    (solid from), f1 (drawn until), a, c (the carry leg before it, or None), team}."""
-    return None if not em else {"s": em["start"], **{k: em.get(k) for k in ("f", "f1", "a", "c", "team")}}
+    (solid from), f1 (drawn until), a, c (the carry leg before it, or None), team, label (the scoreboard shows it)}."""
+    return None if not em else {"s": em["start"], **{k: em.get(k) for k in ("f", "f1", "a", "c", "team", "label")}}
 
 
 def _parse_time(text: str) -> int | None:
