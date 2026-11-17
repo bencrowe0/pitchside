@@ -405,6 +405,28 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   detail says where he carried it ("carried into the box"; the box wins over the final third), and the moment has a
   carry leg `c` (start to release, drawn solid like the reports' carries) before the dashed pass or shot arrow `a`.
   This also changes "Play this moment" labels and arrows (same `_moment`). Test: `test_finder` "described whole".
+- 2026-11-17, **ways in, step 3: "His moments in this match"** in player focus (Ben: "finish step 2", read as
+  finishing phase 2's ways in; `playback_ui.moments`, `window.player_moments`/`top_moments`):
+  - **his list is the finder's**, filtered to him and `MOMENT_TYPES`, never a second definition: "All N in Playback"
+    sets the finder's filters to exactly that (`his_list_state`), and `test_finder` checks the two agree for every
+    player of every Cup match. Each event is listed once under the best kind it fits (`MOMENT_KINDS` order);
+  - **"Top 12" ranks by kind** (goal, shot, into the box, run in behind, line-breaking pass, into the final third,
+    regain), then xThreat (only passes have it), shown in time order. Measured first: median 13 key moments per
+    player-match, over 12 in 51% of 621, so the cut matters for half the players. Close call against first-12-in-time
+    (biased to the first half) and xThreat alone (only passes have it). Reverse: change `MOMENT_KINDS` order or
+    `top_moments`' sort;
+  - **a picked row gives the action bar** with "Play this moment" (the charts around it in player focus work the same
+    way), rather than playing at once as the finder does: the finder already sits in Playback, this card doesn't. It
+    also avoids setting the section from inside the page run. Reverse: an `on_select` callback calling `nav.play`;
+  - `nav.play` gained `listed` (the event's list marker is active) and `also` (more report state, set after the page
+    left behind is remembered: Back restores finder filters set before; a filter never used before stays set to him).
+    The match and section can't be overridden through `also`;
+  - xThreat in the finder and this card is text, blank where there's none: as a number column Streamlit showed
+    "None" (found in the browser; `xthreat_text`, tested). Counts read in words ("2 entries into the box",
+    `KIND_WORDS`; a test fails if a kind has no words).
+  - Checked in the browser on match 1874553: #23 Jelacic's 11 moments; a row plays at 69:35 for the 70:05
+    line-breaking pass with its arrow; Back returns to player focus; "All 11 in Playback" opens his goal at 5:26
+    with the finder on him (11 of 2,372 events, the playlist).
 - Gotcha (17 Nov): Cup `unseen_s` is NULL for estimated rows not seen since a broadcast cut (61,778 of 409,367
   estimated rows in match 1874553). Never infer seen from `unseen_s`; use `detected` (the player's `seen` array).
   Defaulting NULL to 0 drew 12% of a window's player-frames as seen.

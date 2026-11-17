@@ -650,3 +650,35 @@ def playlist(sub: pd.DataFrame) -> list[dict]:
                     "a": _listed(r.a), "c": _listed(r.c),
                     "f1": int(r.f1), "p": int(r.period), "s": int(r.start), "e": int(r.end)})
     return sorted(out, key=lambda x: x["f"])
+
+
+# -- a player's key moments in a match (PLAN.md phase 2, ways in, step 3: player focus) --------------------------------
+# What makes a moment key, best first: (kind shown, the finder types that make it). An event that fits several kinds
+# takes the best (a line-breaking pass into the box is listed as "into the box"). The types are the finder's, so his
+# list is exactly what the finder shows for him with these types ticked (the "All in Playback" playlist).
+MOMENT_KINDS = (("goal", ("goal",)), ("shot", ("shot",)),
+                ("into the box", ("pass into the box", "carry into the box")),
+                ("run in behind", ("run in behind",)), ("line-breaking pass", ("line-breaking pass",)),
+                ("into the final third", ("pass into the final third", "carry into the final third")),
+                ("regain", ("regain",)))
+MOMENT_TYPES = tuple(t for _, ts in MOMENT_KINDS for t in ts)
+MOMENTS_TOP = 12   # 17 Nov, Cup: median 13 key moments per player-match, over 12 in 51% (621 player-matches)
+
+
+def player_moments(idx: pd.DataFrame, player_id: int) -> pd.DataFrame:
+    """The player's key moments in a match, in time order: the rows of `idx` (`event_index`) that `filter_index`
+    finds for him with MOMENT_TYPES, plus `kind` (the best MOMENT_KINDS name the event fits) and `rank` (its place in
+    MOMENT_KINDS, 0 best)."""
+    sub = filter_index(idx, types=MOMENT_TYPES, players=[int(player_id)]).copy()
+    best = {t: i for i, (_, ts) in enumerate(MOMENT_KINDS) for t in ts}
+    sub["rank"] = [min(best[t] for t in ts if t in best) for ts in sub.types]
+    sub["kind"] = [MOMENT_KINDS[r][0] for r in sub["rank"]]
+    return sub
+
+
+def top_moments(mo: pd.DataFrame, n: int = MOMENTS_TOP) -> pd.DataFrame:
+    """The `n` best of `player_moments`, back in time order: by kind (goals first, regains last), then by xThreat
+    (passes only; the rest have none), then the earlier."""
+    keyed = mo.assign(_x=mo.xthreat.fillna(-np.inf))
+    best = keyed.sort_values(["rank", "_x", "start"], ascending=[True, False, True], kind="stable").head(n)
+    return mo.loc[sorted(best.index, key=lambda i: (mo.at[i, "start"], mo.at[i, "event_id"]))]

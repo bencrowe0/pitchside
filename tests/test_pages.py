@@ -187,3 +187,29 @@ def test_the_event_finder_makes_a_playlist_and_a_pick_plays(cup, monkeypatch, tm
     assert at.session_state["nav__pb_seekstop_cup"] == em["end"]
     assert at.session_state["nav__pb_seekmark_cup"] == em["f"]
     assert at.query_params["event"] == em["event_id"]
+
+
+@pytest.mark.slow
+def test_his_moments_open_playback_on_his_playlist(cup, monkeypatch, tmp_path):
+    """Player focus, "His moments in this match": the card lists his key moments, and "All in Playback" opens
+    Playback on his first one (a lead-in before it, its list marker active) with the finder set to him, so the strip's
+    playlist is his whole list."""
+    from pitchside.football import window as W
+    at = _app(monkeypatch, tmp_path)
+    at.run()
+    mid = at.session_state["rp_match_cup"]
+    at.session_state["rp_view_cup"] = "Player focus"
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    pid = at.session_state[f"rp_player_cup_{mid}"]
+    mo = W.player_moments(W.event_index(cup[1], mid), pid)
+    assert len(mo), "the first player in the list has no key moments: pick another for this test"
+    assert any(f"**{len(mo)}** key moments" in c.value for c in at.caption)
+    at.button(key=f"btn_pfm_all_{mid}_{pid}").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["rp_view_cup"] == "Playback"
+    assert at.session_state["rp_pb_find_player_cup__sel"] == [pid]
+    first = mo.sort_values(["f", "start"], kind="stable").iloc[0]
+    assert at.query_params["event"] == first.event_id
+    assert at.session_state["nav__pb_seekmark_cup"] == first.f
+    assert any(f"**{len(mo):,}** of" in c.value and "playlist on the strip" in c.value for c in at.caption)

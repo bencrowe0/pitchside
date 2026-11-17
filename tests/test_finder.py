@@ -154,3 +154,68 @@ def test_a_possession_is_described_whole(cup):
     plain = W.filter_index(idx, types=["pass"])
     plain = plain[~plain.types.map(lambda ts: "carry" in ts or "regain" in ts)]
     assert plain.c.isna().all() and (plain.what.isin(["pass", "line-breaking pass"])).all()
+
+
+# -- his moments in this match (player focus; PLAN.md phase 2, ways in, step 3) ---------------------------------------
+def test_his_moments_are_the_finder_set_to_him(cup, monkeypatch):
+    """Every match and player: his key moments are exactly the finder's list with his name and the moment types
+    ticked, which is what "All in Playback" sets (`his_list_state` read back by `finder_state`), so the card and the
+    playlist it opens can't disagree. Each event is listed once, under the best kind it fits."""
+    from pitchside.app import playback_ui as PB
+    src, db = cup
+    for mid in src.match_ids():
+        idx = W.event_index(db, mid)
+        for pid in idx.player_id.dropna().unique():
+            mo = W.player_moments(idx, pid)
+            mine = idx[(idx.player_id == pid) & idx.types.map(lambda ts: bool(set(ts) & set(W.MOMENT_TYPES)))]
+            assert list(mo.event_id) == list(mine.event_id), (mid, pid)
+            for r in mo.itertuples():
+                first = next(k for k, ts in W.MOMENT_KINDS if set(ts) & set(r.types))
+                assert r.kind == first and W.MOMENT_KINDS[r.rank][0] == first, (mid, r.event_id)
+            if mo.empty:
+                continue
+            state = {}
+            monkeypatch.setattr(PB.st, "session_state", state)
+            types = [t for t in W.MOMENT_TYPES if any(t in ts for ts in mo.types)]
+            state.update(PB.his_list_state("cup", int(pid), types))
+            ch, _ = PB.finder_state(PB.keys("cup"), idx)
+            assert list(W.filter_index(idx, **ch).event_id) == list(mo.event_id), (mid, pid)
+
+
+def test_top_moments_keep_the_best_in_time_order(cup):
+    """The card's default: the MOMENTS_TOP best by kind, then xThreat, shown in time order; no moment left out ranks
+    above one kept. A player with fewer has them all."""
+    src, db = cup
+    long_lists = 0
+    for mid in src.match_ids():
+        idx = W.event_index(db, mid)
+        for pid in idx.player_id.dropna().unique():
+            mo = W.player_moments(idx, pid)
+            top = W.top_moments(mo)
+            assert len(top) == min(len(mo), W.MOMENTS_TOP), (mid, pid)
+            assert list(top.start) == sorted(top.start) and top.event_id.is_unique
+            if len(mo) <= W.MOMENTS_TOP:
+                assert set(top.event_id) == set(mo.event_id)
+                continue
+            long_lists += 1
+            key = lambda r: (r["rank"], -(r["xthreat"] if pd.notna(r["xthreat"]) else -1e9))   # noqa: E731
+            kept = [key(r) for _, r in top.iterrows()]
+            left = [key(r) for _, r in mo[~mo.event_id.isin(top.event_id)].iterrows()]
+            assert max(kept) <= min(left), (mid, pid)
+    assert long_lists > 100       # 17 Nov: 51% of 621 player-matches have more than 12
+
+
+def test_the_card_counts_every_kind_in_words():
+    """Every kind has its words (a new kind in MOMENT_KINDS without them would fail the card), plural when not one."""
+    from pitchside.app import playback_ui as PB
+    assert set(PB.KIND_WORDS) == {k for k, _ in W.MOMENT_KINDS}
+    s = pd.Series(["regain", "goal", "regain", "into the box"])
+    assert PB.moment_counts(s) == "1 goal; 1 entry into the box; 2 regains"
+
+
+def test_tables_show_no_xthreat_as_blank():
+    """Only passes have xThreat; as numbers Streamlit showed the rest as "None" (finder and his moments, 17 Nov)."""
+    import numpy as np
+
+    from pitchside.app import playback_ui as PB
+    assert PB.xthreat_text(pd.Series([0.0734, np.nan, None])) == ["0.073", "", ""]

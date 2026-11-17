@@ -2,7 +2,8 @@
 - Overview: score and match facts with comparison bars, game control, xThreat flow, threat leaders.
 - Playback: the match on a pitch, any half at any speed, with the whole match on a strip (`app/playback_ui.py`).
 - In possession / Out of possession / Shots: the two teams side by side, each chart with 2-4 takeaways.
-- Player focus: one player in this match (his numbers with ranks, his actions highlighted on the match charts).
+- Player focus: one player in this match (his numbers with ranks, his key moments to play, his actions highlighted
+  on the match charts).
 - One figure: the whole report as one image, to download and share.
 Charts are interactive: hover for detail, click a player for his report or to compare. Data: `football/frames.py`;
 charts: `app/match_charts.py`; takeaways: `football/takeaways.py`."""
@@ -293,6 +294,7 @@ elif sec == "Player focus":
                "(green above the median, red below; one match swings a lot). Ranks: among every outfield player in "
                "this match, and in his team, by match total (shares and top speed by value). Shares are %, top "
                "speed km/h.")
+    PB.moments(name, db, state.source(name), mid, pid, FR.label(r.number, r.short_name))
 
     # his actions on the match charts
     tid = int(r.team_id)

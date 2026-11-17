@@ -110,6 +110,12 @@ def _parse_time(text: str) -> int | None:
 
 # -- the event finder ---------------------------------------------------------------------------------------------------
 SHORT_HALF = {1: "1st", 2: "2nd", 3: "ET 1st", 4: "ET 2nd"}
+XT_COLUMN = {"xThreat": st.column_config.TextColumn("xThreat", help="SkillCorner's xThreat of the pass's target")}
+
+
+def xthreat_text(values: pd.Series) -> list[str]:
+    """xThreat as text, blank where there's none (only passes have it): as numbers, Streamlit showed "None"."""
+    return [f"{x:.3f}" if pd.notna(x) else "" for x in values]
 
 
 def finder_state(K: dict, idx: pd.DataFrame) -> tuple[dict, dict]:
@@ -184,14 +190,86 @@ def finder(K: dict, idx: pd.DataFrame, ch: dict, opts: dict, sub: pd.DataFrame) 
             st.info("No events match these filters.")
             return
         df = pd.DataFrame({"Time": sub.clock, "Half": sub.period.map(SHORT_HALF), "Team": sub.team_name,
-                           "Player": sub.player, "Event": sub.what, "Detail": sub.detail, "xThreat": sub.xthreat})
+                           "Player": sub.player, "Event": sub.what, "Detail": sub.detail,
+                           "xThreat": xthreat_text(sub.xthreat)})
         st.dataframe(df, key=_table_key(K, ch), on_select="rerun", selection_mode="single-row", hide_index=True,
-                     height=320, width="stretch",
-                     column_config={"xThreat": st.column_config.NumberColumn("xThreat", format="%.3f",
-                                                                             help="SkillCorner's xThreat of the "
-                                                                                  "pass's target")})
+                     height=320, width="stretch", column_config=XT_COLUMN)
         st.caption("Event types and outcomes are SkillCorner's dynamic events; entries use the match report's "
                    "definitions. Passing options (passes not made) are left out.")
+
+
+# -- his moments in this match: the match report's player focus (PLAN.md phase 2, ways in, step 3) ----------------------
+# how the card counts each kind (window.MOMENT_KINDS): one, then several
+KIND_WORDS = {"goal": ("goal", "goals"), "shot": ("shot", "shots"),
+              "into the box": ("entry into the box", "entries into the box"),
+              "run in behind": ("run in behind", "runs in behind"),
+              "line-breaking pass": ("line-breaking pass", "line-breaking passes"),
+              "into the final third": ("entry into the final third", "entries into the final third"),
+              "regain": ("regain", "regains")}
+
+
+def moment_counts(kinds: pd.Series) -> str:
+    """'1 goal; 2 entries into the box; 5 regains', in MOMENT_KINDS order."""
+    n = kinds.value_counts()
+    return "; ".join(f"{n[k]} {KIND_WORDS[k][int(n[k] != 1)]}" for k, _ in W.MOMENT_KINDS if k in n)
+
+
+def his_list_state(name: str, player_id: int, types) -> dict:
+    """The finder's filters set to one player and `types` (team and half cleared), as session state for `nav.play`'s
+    `also`: the finder then lists exactly his moments, and its playlist is his. Each choice's version is bumped, so
+    the tick-box lists redraw with it (widgets.pick_many)."""
+    K = keys(name)
+    out = {}
+    for k, v in (("fplayer", [int(player_id)]), ("ftype", list(types)), ("fteam", []), ("fhalf", [])):
+        out[f"{K[k]}__sel"] = v
+        out[f"{K[k]}__v"] = st.session_state.get(f"{K[k]}__v", 0) + 1
+    return out
+
+
+def moments(name: str, db, src, mid: int, pid: int, who: str) -> None:
+    """The card "His moments in this match": his shots, line-breaking passes, entries, runs in behind and regains
+    (`window.player_moments`), the best `MOMENTS_TOP` by default, in time order. A picked row offers "Play this
+    moment"; "All in Playback" opens Playback with the finder set to him, so the strip's playlist is his whole list."""
+    if Capability.TRACKING not in src.capabilities:
+        return                                   # nothing to play: Playback needs tracking
+    mo = W.player_moments(W.event_index(db, mid), pid)
+    UI.heading("His moments in this match", "pick a row, then Play this moment")
+    with UI.card():
+        if mo.empty:
+            st.caption(f"No shots, line-breaking passes, entries into the final third or box, runs in behind or "
+                       f"regains by {who} in this match.")
+            return
+        st.caption(f"**{len(mo)}** key moments: {moment_counts(mo.kind)}.")
+        show_opts = [f"Top {W.MOMENTS_TOP}", "All"]
+        c1, c2 = st.columns([3, 2])
+        with c1:
+            show = (st.segmented_control("Show", show_opts, key=init(f"rp_pfm_show_{name}", show_opts[0], show_opts),
+                                         label_visibility="collapsed") or show_opts[0]) \
+                if len(mo) > W.MOMENTS_TOP else "All"
+        with c2:
+            types = [t for t in W.MOMENT_TYPES if any(t in ts for ts in mo.types)]
+            first = mo.sort_values(["f", "start"], kind="stable").event_id.iloc[0]
+            st.button(f"All {len(mo)} in Playback", icon=":material/playlist_play:", key=f"btn_pfm_all_{mid}_{pid}",
+                      on_click=nav.play, args=(name, mid),
+                      kwargs={"event": first, "listed": True, "also": his_list_state(name, pid, types)},
+                      help="Opens Playback on his first moment, with the event finder set to him: ⏮ ⏭ (or [ ]) step "
+                           "through his moments.", width="stretch")
+        rows = W.top_moments(mo) if show != "All" else mo
+        df = pd.DataFrame({"Time": rows.clock, "Half": rows.period.map(SHORT_HALF), "Moment": rows.kind,
+                           "Event": rows.what, "Detail": rows.detail, "xThreat": xthreat_text(rows.xthreat)})
+        ev = st.dataframe(df, key=f"ch_pfm_{mid}_{pid}_{show}", on_select="rerun", selection_mode="single-row",
+                          hide_index=True, width="stretch", height=min(35 * len(df) + 38, 460),
+                          column_config=XT_COLUMN)
+        sel = ev.selection.rows if ev else []
+        if sel and 0 <= sel[0] < len(rows):
+            r = rows.iloc[sel[0]]
+            nav.action_bar("moment", 0, r.label, name, moment=("event", int(mid), str(r.event_id)), key="pfm")
+        top = (f"Top {W.MOMENTS_TOP} picks goals first, then shots, entries into the box, runs in behind, "
+               "line-breaking passes, entries into the final third and regains, passes by xThreat within a kind; "
+               "shown in time order. " if len(mo) > W.MOMENTS_TOP else "")
+        st.caption(f"{top}An event that fits several kinds is listed under the first of goal, shot, into the box, run "
+                   "in behind, line-breaking pass, into the final third, regain. Entries use the match report's "
+                   "definitions; regains are possessions he started by winning the ball.")
 
 
 def render(name: str, db, src, mid: int) -> None:

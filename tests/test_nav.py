@@ -94,3 +94,17 @@ def test_play_an_event_or_a_moment_at_a_frame():
     assert st.session_state[nav.PENDING] == ("views/report.py", {"match": "7"})
     nav.play("cup", 7, at=29381)
     assert st.session_state["nav__goto_cup"] == {"at": 29381}
+
+
+def test_play_a_listed_event_with_more_state():
+    """"All in Playback" (player focus): the event is on the finder's playlist (`marker`), the finder's filters come
+    with it, they can't change the match or section, and Back restores the page as it was before them."""
+    _reset()
+    nav.here("views/report.py", "Match report")
+    st.session_state["rp_pb_find_player_cup__sel"] = [1]
+    nav.play("cup", 7, event="8_12", listed=True,
+             also={"rp_pb_find_player_cup__sel": [42], "rp_view_cup": "Overview", "rp_match_cup": 3})
+    assert st.session_state["nav__goto_cup"] == {"event": "8_12", "marker": True}
+    assert st.session_state["rp_pb_find_player_cup__sel"] == [42]
+    assert st.session_state["rp_match_cup"] == 7 and st.session_state["rp_view_cup"] == "Playback"
+    assert st.session_state[nav.STACK][-1]["state"]["rp_pb_find_player_cup__sel"] == [1]

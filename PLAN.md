@@ -509,7 +509,15 @@ first and the player supports its EDA. Ben decides.
     line-breaking pass into the box is a pass, a line-breaking pass and a pass into the box); entries use
     `report.passes`/`carries`; engagements are grouped by outcome, runs by kind. Picking a row sends
     `{event, marker}` through `nav__goto`, so it plays exactly as "Play this moment" and the list's marker is active.
-    Left: step 3, player focus.
+  - **Status (17 Nov, later still):** step 3 built: "His moments in this match" (`playback_ui.moments`) under the
+    numbers table in player focus. His moments are `window.player_moments`: the finder's index filtered to him and
+    `MOMENT_TYPES` (goal, shot, entries into the box, run in behind, line-breaking pass, entries into the final third,
+    regain), each listed once under the best kind it fits. "Top 12" (`top_moments`; measured: median 13 per
+    player-match, over 12 in 51% of 621) picks by kind in that order, then xThreat, shown in time order; "All" shows
+    the rest. A picked row gives the action bar's "Play this moment" (as the charts around it do). "All N in
+    Playback" sets the finder to him and those types (`his_list_state`, through `nav.play(listed=, also=)`, so Back
+    restores filters set before) and opens his first moment with its list marker active. `test_finder` checks the card
+    and the finder agree for every player of every match. All three ways in are built; next, Ben's try.
 - **Credit:** SkillCorner's tracking viewer (MIT, © 2020 SkillCorner; its notice stays in any file borrowed from) and
   d3 / d3-delaunay (vendored with their licences) go in the README's "Credits and sources".
 - **Tests:**

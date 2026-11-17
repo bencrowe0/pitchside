@@ -59,13 +59,15 @@ def _params(page: str, state: dict) -> dict:
 
 
 def play(source: str, match_id: int, frame: int | None = None, *, event: str | None = None,
-         at: int | None = None) -> None:
+         at: int | None = None, listed: bool = False, also: dict | None = None) -> None:
     """Button callback: open match `match_id` on the match report's Playback section: exactly at `frame`; or at event
     `event` or a moment at frame `at` (a goal with no event), each with a lead-in before it, stopping on it, an
-    event's arrow drawn. app/playback_ui.py turns `nav__goto_<source>` into the seek."""
-    goto = ({"event": str(event)} if event is not None else {"at": int(at)} if at is not None
-            else int(frame) if frame is not None else None)
-    state = {f"rp_match_{source}": int(match_id), f"rp_view_{source}": "Playback"}
+    event's arrow drawn. app/playback_ui.py turns `nav__goto_<source>` into the seek. `listed`: the event is on the
+    finder's playlist, so next/previous carry on from it; `also`: more of the report's state to set (the finder's
+    filters), set after the page left behind is remembered, so Back restores the old values."""
+    goto = ({"event": str(event), **({"marker": True} if listed else {})} if event is not None
+            else {"at": int(at)} if at is not None else int(frame) if frame is not None else None)
+    state = {**(also or {}), f"rp_match_{source}": int(match_id), f"rp_view_{source}": "Playback"}
     if goto is not None:
         state[f"nav__goto_{source}"] = goto
     go("match", state)
