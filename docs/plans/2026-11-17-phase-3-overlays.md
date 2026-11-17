@@ -1,0 +1,249 @@
+# Phase 3: overlays and ghosts Plan
+
+> **Living document**, worked under the `plan-v2` skill. After every task, and the moment
+> anything surprising turns up, update the Handover, the Status board and the logs. If this
+> file and memory disagree, this file wins; fix whichever is wrong.
+
+**Goal:** PLAN.md phase 3 (Ben, 17 Nov: "Yes, plan + round A"): layers drawn on Playback's pitch, in three rounds,
+each ending with Ben's try. Round A (geometry layers and honest estimated positions) is built in this session; rounds
+B (space control) and C (facing, vision cones, typical-shape ghost) are planned here and detailed when they start.
+
+**Architecture:** Layers are drawn per frame in `player.js` on the canvas, under the dots, from data the browser
+already holds (30 s chunks of positions). Python adds only small per-half extras to the payload: each player's
+goalkeeper flag and line in his team's shape (from the match roles, as the Formations section reads them), phase
+of play runs for the scoreboard, and the frames flagged as one-frame jumps. Layer switches live in the player as
+chips (`opts`), like the strip's marker chips, so ticking one never needs Python to build anything. Every measure a
+layer draws is also written in Python (`football/geometry.py`), for the takeaways now and phase 4b's clips later; an
+agreement test runs `player.js`'s exported geometry under node on real frames and compares with Python.
+
+**Confer points:**
+- **C1 (17 Nov, done in chat):** the round outline; Ben: "Yes, plan + round A". The departures from PLAN.md listed
+  under "Decisions already taken" were in that outline.
+- **C2 (end of round A):** Ben's first look at the layers' style and switches, before rounds B and C copy them. Push
+  on his yes.
+- **C3 (end of round C):** Ben tries all of phase 3; feedback round.
+- Round B, at its try: Ben picks the space-control colours (team pair fading to white, or blue/white/red).
+
+## Handover
+
+- **Now:** task #1, checking assumptions
+- **Last done:** plan written (17 Nov 16:50)
+- **Next:** measure A1-A6, then task #2
+- **Uncommitted:** this plan
+- **Running / locks:** background pitchside server on port 8601 (`pitchside restart` after module edits)
+- **Waiting on:** nothing
+
+---
+
+## Status board
+
+| # | Task | Timebox | Status | Commit |
+|---|------|---------|--------|--------|
+| 1 | Check assumptions A1-A6 | 20 min | todo | |
+| 2 | Python: geometry.py and the payload's overlay data | 40 min | todo | |
+| 3 | Layer options: opts schema and the chips row | 25 min | todo | |
+| 4 | Draw the round A layers in player.js | 60 min | todo | |
+| 5 | Estimated positions shown honestly | 35 min | todo | |
+| 6 | Agreement and speed checks (node, browser) | 30 min | todo | |
+| 7 | Takeaways follow the layers | 20 min | todo | |
+| 8 | Browser look, docs, full suite, commit (C2) | 30 min | todo | |
+| 9 | Round B: space control (detailed when it starts) | 120 min | todo | |
+| 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
+
+- **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
+- **Timebox:** my own working time.
+
+---
+
+## Context
+
+- PLAN.md phase 3 (rewritten 17 Nov) lists the layers, the honesty rules and the tests; the house protocol (PLAN.md,
+  "House protocol") applies to everything here.
+- The player (`src/pitchside/player/player.js`, 775 lines, 17 Nov) draws one frame in `draw()`: pitch, camera patch,
+  event arrow, dots, ball. `frameData` interpolates positions between data frames. Pure functions are exported and run
+  under node by `tests/test_player.py` (timing, navigation).
+- Chunks (`window.chunk_json`) carry per frame and player: x, y (smoothed `x_s`/`y_s`), seen, unseen, speed; per frame:
+  ball, camera corners. 108-156 KB a chunk; three under 600 KB on every half tested (CLAUDE.md, 17 Nov).
+- The positions table also has `vx`, `vy` and `qc_speed_jump` (`adapters/skillcorner.py:186-188`), not sent yet.
+- Player options (`player/__init__.py` `DEFAULT_OPTS`, `clean_opts`, `check_payload`) are reported as `opts` and kept
+  as `rp_pb_` keys (`playback_ui.keys`); changing one draws at once in the browser (CLAUDE.md, 17 Nov).
+- Formations (`formation_detect`): `match_roles` gives each player's role in a match; `role_shapes(db, team, mids)`
+  averages the ten kept roles per context key; `read_shape` cuts them into lines with `match_lines`; `role_lines`
+  gives the back line per key. The Formations strips' back line = line 1 of `read_shape` per key.
+- The paused-frame takeaway already reads a back line: the deepest line of `match_lines` on the frame's ten
+  (`window.moment`), against `role_lines` for the phase.
+- Penn et al. 2025, as cited in the Cup's `qc/expectations.md:30`: mean error of an unseen player's estimated position
+  passes ~10 m beyond 10 s unseen. No SkillCorner figure exists.
+- Goals: `R.goals` credits the scoring team (`team_id`); the strip's goal markers carry it (`window.markers`), and
+  `test_window` checks every goal is on the strip.
+- PARKED.md: one entry (P-reports-round-2-1, shot end location): not touched by this plan.
+- Toolkit (17 Nov): mplsoccer's unreleased `animate` branch lists the layer set (trails, hulls, lines, scoreboard,
+  camera follow); PitchAura, databallpy, accessible-space for round B's check.
+
+### Assumptions (verified by Task 1)
+- **A1** JS velocity from smoothed positions (central difference over ±0.2 s) agrees with the cleaned `vx`/`vy`, so
+  velocity arrows need no new payload arrays. Task 1 compares on 3 chunks.
+- **A2** One-frame jumps (`qc_speed_jump`) are still visible in the smoothed `x_s`/`y_s` the player draws; if not,
+  marking them adds nothing. Task 1 measures the step at flagged rows against neighbouring steps.
+- **A3** Every outfield player who appears in a match has a role in `match_roles` and that role is among the ten
+  `role_shapes` keeps, so he gets a line. Task 1 counts the players without one.
+- **A4** Phase-of-play runs per half are small (under 20 KB a match) and can join the cached strip.
+- **A5** `draw()` today takes well under 8 ms a frame, leaving room for the layers. Task 1 times it in the browser.
+- **A6** My pace: `progress.mjs` ratio from prior plans (one prior plan here).
+
+### Decisions already taken
+- Ben, 17 Nov: "Yes, plan + round A", after the outline in chat with these departures from PLAN.md:
+  - layer switches are chips inside the player (opts), not a `pick_many` with key `pv_layers` (that key predates the
+    17 Nov rule that player options never rerun Python; `pv_` keys are now `rp_pb_`);
+  - phase 3 is split into rounds A, B, C, each with a try.
+- PLAN.md (13 Nov, agreed): layers off by default and kept between visits; estimated positions always look estimated;
+  "seen only" makes team layers say "incomplete"; the halo is labelled an assumption; jumps drawn interpolated and
+  marked, display only; Python and JavaScript agree on one frame.
+
+## Requirements
+
+- **R1** Every round A layer is drawn from data already in the browser; ticking one changes the drawing at once and
+  builds nothing in Python. — guard: the layer data is in the payload (`check_payload`); node test that the
+  geometry functions take a frame and the payload's player list only.
+- **R2** One definition per measure, in both languages. — guard: agreement test (node vs `geometry.py`) on real frames.
+- **R3** Formation lines and the role-based back line follow the Formations section's reading of the match. — guard:
+  test that each player's line equals `read_shape`'s slot for his role, every Cup match.
+- **R4** Estimated positions stay honest: "seen only" hides them and team layers then say "incomplete"; segments and
+  outlines through an estimated player are dashed; the halo is labelled an assumption with its source; flagged jumps
+  are marked. — guard: node tests on the incomplete rule; the legend text test.
+- **R5** Fast enough: drawing stays inside the frame budget; the payload stays inside its cap. — guard: bars below;
+  `test_window`'s payload cap.
+- **R6** Takeaways follow the layers: with the back line or block outline on, the paused frame's takeaways give the
+  drawn measure. — guard: test that the takeaway number equals `geometry.py` on that frame.
+- **R7** House protocol: style tokens, a legend line for every layer on, players as "#9 Name", credits. — guard:
+  `test_style`, review at C2.
+- **R8** Nothing else breaks. — guard: full suite (`pytest -m "slow or not slow"`).
+
+## Bars (set before measuring)
+
+- `draw()` median ≤ 8 ms a frame with every round A layer on, 1400 px wide, in the browser pane — half a 60 Hz frame,
+  leaving the rest for the browser — set 17 Nov 16:50, before any result.
+- JS velocity vs cleaned `vx`/`vy`: median vector difference ≤ 0.3 m/s over seen players on 3 chunks — a tenth of a
+  jog, below what an arrow shows — set 17 Nov 16:50.
+- Python vs JS: hull area, back-line heights and line memberships equal to 1 cm / exactly, on 50 random frames from 5
+  matches — set 17 Nov 16:50.
+- Three chunks plus the new overlay data still under the 600 KB payload cap on every half `test_window` checks —
+  the existing cap — set 17 Nov 16:50.
+
+## Not in this plan
+
+- Pitch-control *models* (databallpy, accessible-space): PLAN.md keeps them out of the viewer.
+- A model-based "where he should be" ghost: an idea (PLAN.md).
+- Phase-specific formation lines: round A uses the in/out of possession shapes; per-phase shapes come with round C's
+  typical-shape ghost, which needs the phase runs anyway.
+
+## File structure
+
+| Path | Change | Why |
+|---|---|---|
+| `src/pitchside/football/geometry.py` | new | hull, back lines (two definitions), block size, velocity, lines: Python side |
+| `src/pitchside/football/window.py` | edit | players' `gk`, `line_in`, `line_out`; jump flags in chunks; phase runs on the strip |
+| `src/pitchside/player/__init__.py` | edit | opts: `layers` and their settings; payload keys documented and checked |
+| `src/pitchside/player/player.js` | edit | layer chips; drawing; exported geometry for node |
+| `src/pitchside/football/takeaways.py`, `app/playback_ui.py` | edit | takeaways for the drawn layers |
+| `tests/test_geometry.py` | new | agreement, lines vs Formations, velocity vs vx/vy |
+| `tests/test_player.py`, `tests/test_window.py` | edit | opts, payload, incomplete rule |
+| `PLAN.md`, `CLAUDE.md`, `README.md`, `app/views/roadmap.py` | edit | status, decisions |
+
+## Design
+
+Round A layers (all off by default except the camera patch, which is drawn today):
+
+| Layer | Drawn | Data |
+|---|---|---|
+| Trails | each player's last 2, 3 or 5 s, fading | chunks (previous chunk is loaded) |
+| Velocity | arrow to where he'll be in 1 s | central difference of positions |
+| Block outline | convex hull of each team's outfield ten, team colour, faint fill | positions, `gk` |
+| Formation lines | each line of the team's shape joined, right to left | `line_in`/`line_out` by who has the ball |
+| Back line | per team, at its mean depth, labelled in metres from halfway; switch: four deepest outfielders or the back-line roles | positions, `gk`, lines |
+| Ghost: earlier | the same players 1, 2 or 3 s before, hollow and faint | chunks |
+| Scoreboard | clock, score, phase of play, the event being played | strip goals, phase runs, active marker |
+| Camera | the patch of pitch the camera shows (on by default, as now) | chunks |
+
+Honesty: "seen only" switch; uncertainty halo (radius grows with time unseen, labelled "assumption: ~10 m after
+10 s unseen, Penn et al. 2025"); jumps marked if A2 holds.
+
+| How it breaks | Handling |
+|---|---|
+| Trail or ghost frame not loaded (just after a jump) | draw what's loaded; nothing for missing frames |
+| Trail crosses a broadcast cut | break the trail at frames with no positions |
+| Fewer than 10 outfield players (red card, cut) | hull/back line from those present; scoreboard unaffected |
+| Player with no line (A3) | not joined; counted in the legend |
+| Nobody has the ball | formation lines use the out-of-possession shape for both teams |
+| "Seen only" and a team has hidden players | team layers not drawn; "incomplete: N not seen" in the team colour |
+| Flip (same attacking direction) | geometry in data coordinates; only `L.px/py` flip, as now |
+
+---
+
+## Section A: round A
+
+### Task 1: Check assumptions A1-A6
+**Timebox:** 20 min. **Done when:** each of A1-A6 has a measured answer in Findings. **Serves:** R2, R4, R5.
+- [ ] A1, A2, A3, A4 in one scratch script over the Cup data; A5 in the browser; A6 from `progress.mjs`.
+
+### Task 2: Python geometry and overlay data
+**Timebox:** 40 min. **Done when:** `geometry.py` and the payload extras exist, `check_payload` checks them, tests
+pass. **Serves:** R1, R2, R3, R5.
+- [ ] Failing tests: lines equal `read_shape` slots (R3); payload carries `gk`/`line_in`/`line_out`; cap holds.
+- [ ] Implement; verify `pytest tests/test_geometry.py tests/test_window.py`.
+
+### Task 3: Layer options
+**Timebox:** 25 min. **Done when:** `opts.layers` (and trail, ghost, back-line, seen-only, halo settings) round-trip
+through `clean_opts` and the chips row shows them. **Serves:** R1, R7.
+- [ ] Failing test: `clean_opts` keeps known layers, drops unknown; `check_payload` refuses bad ones.
+
+### Task 4: Draw the layers
+**Timebox:** 60 min. **Done when:** every round A layer draws in the browser, under the dots, both attacking
+directions. **Serves:** R1, R7.
+- [ ] Node tests for the exported geometry (hull, back line, velocity, lines) on hand-made frames first.
+
+### Task 5: Estimated positions honestly
+**Timebox:** 35 min. **Done when:** seen only, incomplete labels, dashed segments, halo, jump marks work. **Serves:** R4.
+
+### Task 6: Agreement and speed
+**Timebox:** 30 min. **Done when:** agreement bar met on 50 frames; draw time measured against its bar. **Serves:** R2, R5.
+
+### Task 7: Takeaways follow the layers
+**Timebox:** 20 min. **Done when:** back line and block takeaways appear with those layers on and equal
+`geometry.py`. **Serves:** R6.
+
+### Task 8: Browser look, docs, suite, commit
+**Timebox:** 30 min. **Done when:** screenshot of layers on a real moment; PLAN.md, CLAUDE.md, README, Roadmap
+updated; full suite green; committed; C2 asked. **Serves:** R7, R8.
+
+## Section B: round B (detailed when it starts)
+Library check (PitchAura, d3-delaunay, scipy), Voronoi and smooth control, agreement tests, Ben's colour pick.
+
+## Section C: round C (detailed when it starts)
+Facing (real on the 2 pose matches, estimated elsewhere with a calibrated error table), vision cones, skeleton panel,
+typical-shape ghost with the odd/even repeat check, camera follow, vertical pitch.
+
+---
+
+## Open questions
+
+- **Q1** Space-control colours — Ben, at round B's try; blocks nothing in round A.
+
+## Decision log
+
+- 2026-11-17 · velocity source · JS central difference, not new vx/vy arrays · keeps the payload under its cap; A1
+  checks the two agree · reverse: add `vx`/`vy` to `chunk_json`.
+- 2026-11-17 · formation lines in round A · in/out of possession shapes · per-phase shapes need phase runs and the
+  repeat check that round C builds · reverse: key lines by phase once round C's data exists.
+- 2026-11-17 · camera patch default · stays on (a layer, ticked by default) · it's drawn today; turning it off would
+  change what Ben already saw · reverse: drop it from the default layers.
+- 2026-11-17 · timebox calibration · not scaled by the prior-plan ratio 0.15 · that ratio comes from 6 of 22 timed
+  tasks in the reports-round-2 plan, with 1-3 min actuals for 45-60 min multi-file tasks: the logged stretches
+  didn't cover the work. These timeboxes are already my working time; this plan's own ratio takes over after 3
+  closed tasks · reverse: multiply every timebox by 0.15.
+
+## Progress log
+
+## Findings
+
+## Parked
