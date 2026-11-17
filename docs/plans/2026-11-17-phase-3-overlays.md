@@ -26,8 +26,8 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** task #5, halo, legend notes, incomplete rule
-- **Last done:** task #4: layers drawn, agreement test on 50 frames, draw 0.7 ms (072768f)
+- **Now:** task #6, re-time draw with the halo; seen-only in the browser
+- **Last done:** task #5: halo, seen only, legend notes, Penn citation checked (036baa7)
 - **Next:** task #6 (re-time with halo), #7 takeaways, #8 browser + docs
 - **Uncommitted:** none
 - **Running / locks:** background pitchside server on port 8601 (`pitchside restart` after module edits)
@@ -43,8 +43,8 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 2 | Python: geometry.py and the payload's overlay data | 40 min | done | 8eb0710 |
 | 3 | Layer options: opts schema and the chips row | 25 min | done | f8dbb40 |
 | 4 | Draw the round A layers in player.js | 60 min | done | 072768f |
-| 5 | Estimated positions shown honestly | 35 min | doing | |
-| 6 | Agreement and speed checks (node, browser) | 30 min | todo | |
+| 5 | Estimated positions shown honestly | 35 min | done | 036baa7 |
+| 6 | Agreement and speed checks (node, browser) | 30 min | doing | |
 | 7 | Takeaways follow the layers | 20 min | todo | |
 | 8 | Browser look, docs, full suite, commit (C2) | 30 min | todo | |
 | 9 | Round B: space control (detailed when it starts) | 120 min | todo | |
