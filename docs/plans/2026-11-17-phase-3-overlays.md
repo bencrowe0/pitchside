@@ -27,7 +27,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 ## Handover
 
 - **Now:** C2: Ben's look at round A
-- **Last done:** task #7: layer_facts + takeaways for drawn back line and block (cff2e5e)
+- **Last done:** task #8: suite 182 passed, browser look, docs (4210b21)
 - **Next:** Ben's feedback on round A (fixes first), then task #9 (round B: library check, Voronoi, smooth control)
 - **Uncommitted:** none
 - **Running / locks:** background pitchside server on port 8601 (`pitchside restart` after module edits)
@@ -46,7 +46,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 5 | Estimated positions shown honestly | 35 min | done | 036baa7 |
 | 6 | Agreement and speed checks (node, browser) | 30 min | done | 30aac06 |
 | 7 | Takeaways follow the layers | 20 min | done | cff2e5e |
-| 8 | Browser look, docs, full suite, commit (C2) | 30 min | doing | |
+| 8 | Browser look, docs, full suite, commit (C2) | 30 min | done | 4210b21 |
 | 9 | Round B: space control (detailed when it starts) | 120 min | todo | |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
@@ -275,6 +275,7 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-17 17:14 · #7 started
 - 2026-11-17 17:16 · #7 finished — layer_facts + takeaways; tests check numbers equal geometry.py
 - 2026-11-17 17:16 · #8 started
+- 2026-11-17 17:19 · #8 finished — suite 182 passed; browser look; docs; C2 to Ben
 
 ## Findings
 
