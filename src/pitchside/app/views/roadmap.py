@@ -78,13 +78,24 @@ PHASES = [
         "Ideas that need more data (other leagues, seasons, xG): docs/report-ideas.md.",
         "Not yet: zone-to-zone pass flows, line height and block length per phase (phase 4's measures).",
     ]),
-    ("Phase 2: pitch view and playback", "Next", [
+    ("Phase 2: pitch view and playback", "Built (17 Nov), to try", [
+        "Playback, a section of the match report (built 17 Nov; its own page until your first look): pick a "
+        "half, or type a match time. "
+        "Broadcast replays and camera cuts (a quarter of the frames have no tracking) are named on the pitch, not "
+        "left blank. Still to come after your look: 'Play this moment' in the reports, the event finder, player "
+        "focus moments.",
+        "Plays on through the whole half from any moment: frames arrive in 30 s chunks, the next one already loaded, "
+        "so a match is never sent to the browser at once.",
         "Play any moment the reports point at: 'Play this moment' on shots, goals, threatening and line-breaking "
         "passes, runs in behind, entries and regains; or find one with the event finder; or from player focus.",
         "Pitch in a card, like the reports: shirt numbers in the dots, team colours as in the match report, "
         "estimated players hollow and fading, ball, camera view, event arrow; hover with name, role and time unseen.",
         "Play at real speed with a 0.1x-10x slider, scrub, pause; click a player for his report or focus; takeaways "
         "under the pitch (back line height vs usual, defenders goal-side).",
+        "Getting around the match: a strip of the whole match, both halves (possession, no-tracking stretches, markers for goals, "
+        "shots, line-breaking passes, runs in behind, regains); jump to 5, 10 or 30 s before any of them and stop on "
+        "the event; previous and next event; skip 10 s, 5 s or 30 s by key, or a frame at a time; skip broadcast "
+        "replays; go to a match time; replay.",
         "The URL holds the moment, so the back button and bookmarks work.",
     ]),
     ("Phase 3: overlays and ghosts", "Planned", [
@@ -133,6 +144,9 @@ st.markdown("""
   charts and come back. Are the pre-chosen plots per section the right ones? Are the role weights
   (football/stats.py ROLES) roughly right? Does the formation view of the team shape read well?
 - **Positions and formations:** a player you know in the Position section; a team's Formations by phase.
+- **Playback (match report):** play a half at a few speeds; click markers on the strip and use previous/next; try the keys (click
+  the pitch first); hover and click players; pause and check the takeaways; bookmark a moment and reopen it. Is the
+  look right before "Play this moment" goes into every report?
 - Anything slow, confusing or missing: say so before phase 2. Phase 2 copies the reports' look and clicks, so
   anything you'd change there is cheaper to change now.
 """)

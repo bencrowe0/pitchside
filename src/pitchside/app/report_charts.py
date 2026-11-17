@@ -14,11 +14,11 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from pitchside.app import labels as L
-from pitchside.app.pitch import BG, MUTED, PANEL, TEXT, base_layout, cache_figures, faded
+from pitchside.app.pitch import BG, HOME, MUTED, PANEL, TEXT, base_layout, cache_figures, faded
 from pitchside.football import stats as S
 from pitchside.football.frames import label as plabel
 
-MAIN = "#33BBEE"
+MAIN = HOME
 COMPARE = ["#EE7733", "#EE3377", "#CCBB44", "#009988"]
 CROWD = "#4a5368"            # everyone else in the comparison group
 NOISY = "#aab2c4"            # a noisy value: light grey, outlined, so it stands out from the crowd

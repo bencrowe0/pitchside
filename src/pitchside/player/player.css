@@ -1,0 +1,22 @@
+.ps-player { display: flex; flex-direction: column; gap: 6px; user-select: none; outline: none; }
+.ps-player:focus-visible { box-shadow: 0 0 0 1px var(--ps-accent); border-radius: 4px; }
+.ps-player canvas { display: block; width: 100%; cursor: default; }
+.ps-player canvas.ps-pitch { border-radius: 4px; }
+.ps-player canvas.ps-strip { cursor: pointer; touch-action: none; }
+.ps-player canvas.over { cursor: pointer; }
+.ps-bar, .ps-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14px; }
+.ps-opts { font-size: 13px; }
+.ps-bar button, .ps-opts select, .ps-chip {
+  min-width: 40px; padding: 3px 10px; border-radius: 4px; cursor: pointer; font: inherit;
+}
+.ps-bar button { text-transform: uppercase; letter-spacing: 0.04em; }
+.ps-chip { min-width: 0; padding: 1px 8px; font-size: 12px; }
+.ps-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ps-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.ps-gap { flex: 1; }
+.ps-player input[type=range], .ps-player input[type=checkbox] { accent-color: var(--ps-accent); }
+.ps-bar .ps-speed { width: 130px; }
+.ps-label { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ps-clock { min-width: 150px; }
+.ps-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; padding: 2px 2px 0; }
+.ps-legend span { display: inline-flex; align-items: center; gap: 6px; }

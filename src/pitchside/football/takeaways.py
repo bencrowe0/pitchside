@@ -323,3 +323,38 @@ def focus_shots(s: pd.DataFrame, pid: int) -> list[str]:
     if q.empty:
         return []
     return [f"Shots: {len(q)}; goals {int((q.outcome == 'goal').sum())}; median {q.distance.median():.0f} m out"]
+
+
+def moment(f: dict) -> list[str]:
+    """Takeaways under the match report's Playback pitch for one frame, from `window.moment`: who has the ball and for how long, the
+    defending team's back line against its usual height in this phase, and how many defenders are goal-side."""
+    out = []
+    if f.get("clock") is None:
+        return out
+    if not f.get("tracked"):
+        out.append("No tracking at this frame: a broadcast replay or camera cut")
+    if f.get("team_name"):
+        who = f"{f['carrier']} ({f['team_name']})" if f.get("carrier") else f["team_name"]
+        held = ""
+        if f.get("held_s") is not None:
+            held = (f"; {f['team_name']} have had it {f['held_s']:.1f} s"
+                    + (" since tracking resumed after a broadcast cut" if f.get("since_cut") else ""))
+        out.append(f"On the ball: {who}{held}")
+    else:
+        out.append("On the ball: nobody (loose or out of play)")
+    if f.get("defending") and f.get("outfield") is not None:
+        est = f", {f['estimated']} of them estimated" if f.get("estimated") else ""
+        if f.get("back_line") is not None:
+            bl, usual = f["back_line"], f.get("usual_back_line")
+            where = lambda v: f"{abs(v):.1f} m {'inside their own half' if v < 0 else 'into the opponents’ half'}"  # noqa: E731
+            text = f"Back line: {f['defending']}'s deepest line {where(bl)}{est}"
+            if usual is not None:
+                diff = bl - usual
+                text += (f"; usually {where(usual)} ({f['usual_key'].lower()}, their average), so "
+                         f"{abs(diff):.1f} m {'higher' if diff > 0 else 'deeper'}")
+            out.append(text)
+        else:
+            out.append(f"Back line: not read ({f['outfield']} of {f['defending']}'s outfield players tracked{est})")
+        out.append(f"Goal-side: {f['goal_side']} of {f['defending']}'s {f['outfield']} outfield players are between "
+                   f"the ball and their goal")
+    return out[:MAX]

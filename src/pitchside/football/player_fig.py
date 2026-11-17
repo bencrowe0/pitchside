@@ -11,6 +11,7 @@ from mplsoccer import PyPizza
 from . import report as R
 from . import report_fig as F
 from . import stats as S
+from ..style import AWAY, HOME, MUTED
 
 # The pizza shows 18 metrics (more and the labels collide); every metric is in the bars and the table.
 PIZZA_KEYS = ["passes", "pass_pct", "pass_oe", "final_third", "line_breaks", "carries", "xthreat", "box_passes",
@@ -33,9 +34,9 @@ def _fmt90(v: float) -> str:
 
 CATEGORY = {"Passing": "#77AADD", "Progression": "#99DDFF", "Chance creation": "#44BB99", "Movement": "#EEDD88",
             "Defending": "#EE8866", "Ball security": "#FFAABB", "Physical": "#BBCC33"}   # = app/report_charts.py
-NOISY = "#8d96ab"
+NOISY = MUTED
 VALUE_RING = 100   # radius (of 100) of the value labels: the outer circle
-MAIN, COMPARE = "#33BBEE", "#EE7733"   # = app/report_charts.py player colours
+MAIN, COMPARE = HOME, AWAY   # = app/report_charts.py player colours
 
 
 def _wrap(text: str, width: int = 13) -> str:

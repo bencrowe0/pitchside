@@ -9,7 +9,7 @@ import pytest
 from conftest import ROOT
 
 PAGES = {
-    "views/report.py": ("rp_view_cup", ["Overview", "In possession", "Out of possession", "Formations", "Shots",
+    "views/report.py": ("rp_view_cup", ["Overview", "Playback", "In possession", "Out of possession", "Formations", "Shots",
                                         "Player focus"]),
     "views/player.py": ("pl_section_cup", ["Overview", "Position", "Passing and progression", "Chance creation and shots",
                                            "Movement", "Defending", "Physical", "Match by match", "Your charts"]),
@@ -35,10 +35,15 @@ def test_every_report_section_runs(cup, monkeypatch, tmp_path):
             at.session_state[key] = sec
             at.run()
             assert not at.exception, f"{page} {sec}: {[e.value for e in at.exception]}"
-            t0 = time.perf_counter()
-            at.run()
-            if time.perf_counter() - t0 > 2.0:   # generous: a warm rerun measured 0.1-0.5 s on 16 Nov
-                slow.append((page, sec, round(time.perf_counter() - t0, 2)))
+            # the faster of two warm reruns: the page's own cost, not a busy machine's (17 Nov: one full-suite run
+            # took 307 s instead of ~110 s and four sections measured 2.3-3.9 s; alone they all passed)
+            took = []
+            for _ in range(2):
+                t0 = time.perf_counter()
+                at.run()
+                took.append(time.perf_counter() - t0)
+            if min(took) > 2.0:   # generous: a warm rerun measured 0.1-0.5 s on 16 Nov
+                slow.append((page, sec, round(min(took), 2)))
     assert not slow, slow
     # positions from tracking: comparison groups and roles follow the tracking role (Overview has the role scores)
     at.switch_page("views/player.py")
@@ -51,3 +56,69 @@ def test_every_report_section_runs(cup, monkeypatch, tmp_path):
     at.session_state["tm_section_cup"] = "Formations"
     at.run()
     assert not at.exception, [e.value for e in at.exception]
+
+
+def _app(monkeypatch, tmp_path):
+    from streamlit.testing.v1 import AppTest
+
+    from pitchside.app import prefs
+    monkeypatch.setattr(prefs, "_path", lambda: tmp_path / "pitchside_state.json")   # never touch Ben's choices
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(sys, "argv", ["streamlit", "--config", "pitchside.toml"])
+    at = AppTest.from_file(os.path.join(ROOT, "src", "pitchside", "app", "main.py"), default_timeout=600)
+    at.run()
+    at.switch_page("views/report.py")
+    return at
+
+
+@pytest.mark.slow
+def test_playback_runs_and_opens_a_moment(cup, monkeypatch, tmp_path):
+    """The match report's Playback section switches half, opens a moment another page asked for (`nav.play`'s
+    `nav__goto_<source>`) and puts its frame in the URL; a bad "go to" time warns instead of failing; leaving the
+    section takes the frame out of the URL."""
+    from pitchside.football import window as W
+    at = _app(monkeypatch, tmp_path)
+    at.session_state["rp_view_cup"] = "Playback"
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    mid = at.session_state["rp_match_cup"]
+    h2 = W.halves(cup[1], mid)[2]
+    at.session_state["rp_pb_half_cup"] = 2
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["rp_pb_frame_cup"] == h2.first
+    target = h2.first + 1234
+    token = at.session_state["rp_pb_token_cup"]
+    at.session_state["nav__goto_cup"] = target
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["rp_pb_frame_cup"] == target and at.session_state["rp_pb_token_cup"] == token + 1
+    assert at.query_params["frame"] == str(target) and at.query_params["match"] == str(mid)
+    at.session_state["nav__goto_cup"] = "bad"
+    at.run()
+    assert not at.exception and any("Go to takes" in w.value for w in at.warning)
+    at.session_state["rp_view_cup"] = "Overview"
+    at.run()
+    assert not at.exception and "frame" not in at.query_params
+
+
+@pytest.mark.slow
+def test_a_bookmarked_moment_opens_playback_and_a_jump_beats_it(cup, monkeypatch, tmp_path):
+    """A URL with a frame opens the match report on Playback at that frame. Then a jump the player asks for in the other
+    half must land and stay (17 Nov: the bookmark's frame, never recorded as used, won again and undid the jump)."""
+    from pitchside.football import window as W
+    at = _app(monkeypatch, tmp_path)
+    at.run()
+    mid = at.session_state["rp_match_cup"]
+    h1, h2 = W.halves(cup[1], mid)[1], W.halves(cup[1], mid)[2]
+    at.query_params["frame"] = str(h1.first + 500)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["rp_view_cup"] == "Playback" and at.session_state["rp_pb_frame_cup"] == h1.first + 500
+    at.session_state["nav__goto_cup"] = {"frame": h2.first + 700, "stop": h2.first + 800, "marker": h2.first + 800}
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["rp_pb_half_cup"] == 2 and at.session_state["rp_pb_frame_cup"] == h2.first + 700
+    assert at.session_state["nav__pb_seekstop_cup"] == h2.first + 800
+    at.run()
+    assert at.session_state["rp_pb_frame_cup"] == h2.first + 700 and at.session_state["rp_pb_half_cup"] == 2

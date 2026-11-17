@@ -274,6 +274,103 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   all of them, every team, all matches; cached as `stats/block_shares`). Sorted by the pressing end (high block +
   defending transition); takeaways rank it and the low-block share. Kept off the back-line chart (Ben's call). Counter-
   press engagements per possession lost were left out: the events tag only one kind of loss (`possession_loss`).
+- 2026-11-17: PLAN.md gained a "House protocol" (how every new feature looks, clicks, caches and is checked, taken
+  from the report rounds) and phases 2-5 were rewritten to follow it (Ben asked).
+- 2026-11-17, **phase 2 spike: `st.components.v2` holds**, so no fallback. `pitchside/player/`
+  (`pitch_player(payload, key=)`, `player.js` canvas, `player.css`) was tested on a real 100-frame window:
+  - timing rule within 0.06 frames at 0.1×, 0.32×, 1× and 10×;
+  - reruns from a widget or button leave playback running with 0 frames lost: Streamlit doesn't re-call the
+    component's JS when its payload is unchanged, and state on the root survives if it does;
+  - pause, scrub release and end of window send `frame`; a click on a dot sends `clicked` (a trigger: None on later
+    reruns);
+  - house-style hover follows the dots during playback;
+  - the payload is ~42 KB per 100 frames (±30 s ≈ 250 KB).
+
+  The payload has an explicit `seen` array (see the gotcha below), and a gap of over 1 s between drawn frames isn't
+  counted as playing time (`MAX_STEP_MS`), so a background tab resumes where it was instead of jumping to the end.
+  `tests/test_player.py` pins the JS mirror of the timing rule. Pitch-view page, window contract and ways in: the rest
+  of phase 2.
+- 2026-11-17, after Ben's three questions (estimated players, exact timing, efficient loading):
+  - **timing is checked by running `player.js` itself under node** (`advance`, `setSpeed`, `frameIndex` are exported for
+    it): steady and jittered ticks, a stall, a tick before the click, all within 1e-9 frames of `data_frame_at`. The
+    test caught a real slip: a speed change mid-play applied to the time since the last tick (up to ~17 ms at the new
+    speed); `setSpeed` now counts the time so far at the old speed first. The test skips only if node is missing;
+  - frame count is time only when frames are consecutive. Cup frames are exactly 0.1 s apart within a half in all 20
+    matches; the only jumps are the 20 half-times. `check_payload` rejects any gap;
+  - 26% of Cup frames (303,381 of 1,182,244, `frames.is_empty`) have no positions at all: broadcast replays and camera
+    cuts, runs of 16 s median and 197 s at most. The player says so on the pitch, with when tracking resumes, instead of
+    an empty pitch. A legend under the bar says what solid and hollow dots mean;
+  - **loading: 30 s chunks, never the whole match** (PLAN.md phase 2, "Loading", with the measurements). Reading is
+    cheap (any window 23-35 ms from the frame-sorted cache); the payload is the cost (a half is 20 MB and 14 s).
+    Close call over a fixed ±30 s window: chunks let a moment play on through the half for one more state value.
+    Reverse by giving the payload one fixed window.
+- 2026-11-17, **navigation controls designed** (Ben asked for good ways around the match that stay efficient): match
+  strip, jump to a lead-in before key events (5/10/30 s, 30 s default from Ben's message, stop at the event), previous
+  and next event, ±10 s buttons and keys, frame steps, speed keys, skip no-tracking stretches (on by default), go to a
+  time, replay. Detail and tests in PLAN.md phase 2. The strip's data is 29 KB and 30 ms per match (measured). The
+  library check of 13 Nov still holds: nothing offers an interactive player like this for Streamlit.
+- 2026-11-17, **phase 2 built up to Ben's first look (C2)**: `pitchside/style.py` (tokens in one place;
+  `tests/test_style.py` fails on a redefined token), `football/window.py` (halves, 30 s chunks, strip, markers,
+  payload, moment facts), `frames.window` contracts, the chunked player with strip and navigation, `views/pitch.py`
+  (now `app/playback_ui.py`, below),
+  `takeaways.moment`. "Play this moment" in the reports, the event finder and player focus moments wait for C2. Decisions:
+  - **chunks list only the players in them, and a frame with no positions is one `null`**: full rows made a second-half
+    payload 767 KB against the 600 KB target (subs are ten empty columns; 26% of frames have no positions). Now a chunk
+    is 108-156 KB and three are under 600 KB on every half tested. Reverse: full rows in `chunk_json`;
+  - **the playhead is the only thing a chunk request is made from** (`request(s)`), and a skip over a cut moves the
+    playhead to where it lands even if that chunk isn't loaded (`playStep`). Found in the browser: holding at the old
+    frame while asking for the landing's chunk made two requests take turns, a rerun loop. Node test pins it;
+  - **the strip is the scrubber** (click or drag; markers jump); the range input is gone. Option toggles (lead-in,
+    stop at event, skip cuts, same direction, marker chips) live in the player, so changing one never reruns Python;
+    the player reports them (`opts`) and the page keeps them as `pv_` (now `rp_pb_`) keys, saved like other choices;
+  - **the player sits in an `st.fragment`**: checked with markers in the browser, a stop or chunk request reruns only
+    the fragment. A button in a fragment never reaches `run_pending()`, so "Player report" did nothing (found in the
+    browser); `nav.leave_fragment()` starts a full run, and `tests/test_nav.py` checks every fragment that uses nav or
+    report charts calls it first (AppTest reruns the whole script on a click, so a page test can't catch it);
+  - **same attacking direction on by default** (as on Explore): in a half where home attacks -x the pitch turns round;
+  - payload id = (cache fingerprint, match, half), so re-cleaned data never mixes with parsed chunks; one-run requests
+    (`nav__goto_<source>`, `nav__pb_clicked_<source>`) aren't saved with the choices;
+  - takeaways: back line = deepest line of the defending ten at the frame (`match_lines`, as the Formations pitches),
+    against `role_lines` for that out-of-possession phase (the Formations strips' figure); time on the ball doesn't
+    bridge a broadcast cut (who had it is unknown) and says so;
+  - README corrected: SkillCorner's viewer was planned as a source but no code was borrowed; no d3 yet.
+- 2026-11-17, **Ben's first look: "the ball curves dramatically for no reason"; "only 3 of the 5 goals"**. Measured on
+  the Cup data (scripts in the session scratchpad, not kept):
+  - frame-to-frame ball noise is tiny (2.4 cm when seen, under a pixel); sharp turns over 25° at speed with no player
+    within 3 m are 0.3% of seen frames;
+  - the visible bends are (a) estimated stretches (`ball_detected` false, 20% of tracked frames): long smooth arcs
+    between sightings, and a 0.5 m+ jump in 18% of the frames where the camera picks the ball up again; (b) balls in
+    the air: in 3,237 flights of 1 s+ over 10 m, the path bends 1.7 m from straight at the median, more the higher the
+    ball (0.7 m below 3 m apex, 4.3 m above 10 m). The bend points away from the camera as often as towards it
+    (46-55%), so it isn't the simple height-error signature; spin can bend a long ball metres, so these were left;
+  - so, **no change to the data**. The player draws an estimated ball hollow (like estimated players; hover says so),
+    and draws every dot between data frames (`frameData`, linear between two frames that both have it), because at
+    10 frames a second a fast ball jumps up to 2.5 m a step. Timing is untouched (the frame shown is still the rule's).
+    Reverse: draw `rowAt`'s frame instead of `frameData`;
+  - **the strip is the whole match**: all five Brisbane v Adelaide goals were found and marked, but the strip showed
+    one half. Both halves now sit side by side (the other dimmed); a click there or a jump to an event there sends
+    `goto` and Python switches half, landing on the lead-in with the stop and arrow set. `test_window` checks every
+    goal found is on the strip for all 20 matches;
+  - bug found in the browser: a fresh load's URL frame was used as a bookmark but never recorded, so on the next full
+    run it won again and undid the jump to the other half. Recorded when used; `test_pages` reproduces the sequence and
+    fails without the fix;
+  - a timing test failed once inside the full suite (0.4 s chunks that build in 40-70 ms alone: the machine was busy);
+    it now takes each chunk's fastest of three cold builds. The report pages' warm-rerun check now takes the faster of
+    two reruns; it still failed while Ollama's `llama-server` used about 10 of 20 cores (from 13:46, suite 307 s
+    against ~110 s), and passed alone before that; with Ollama stopped the full suite passed (134, 85 s).
+- 2026-11-17, **the pitch view is the match report's Playback section** (Ben chose it from two options: section, or
+  keep the page). `views/pitch.py` became `app/playback_ui.py` (`render`, `bookmarked`, `leave`), the section sits
+  after Overview, and the page left the sidebar. Keys moved from `pv_` to `rp_pb_` so the report's Back and saved
+  choices cover them; one-run requests stay `nav__`. A URL with `?frame=` opens the report on Playback; another
+  section takes the frame out of the URL, so its bookmark opens that section. Other pages open a moment with
+  `nav.play(source, match, frame)` (tested in `test_nav`). Checked in the browser: bookmark, Overview and back.
+  Reverse: restore the page from git history before this change and point `nav.play` at it.
+- Gotcha (17 Nov): Cup `unseen_s` is NULL for estimated rows not seen since a broadcast cut (61,778 of 409,367
+  estimated rows in match 1874553). Never infer seen from `unseen_s`; use `detected` (the player's `seen` array).
+  Defaulting NULL to 0 drew 12% of a window's player-frames as seen.
+- Gotcha (17 Nov): while the browser pane is hidden, `requestAnimationFrame` is throttled (ticks 0.4-1 s apart) or
+  stops until a screenshot forces a render. Measure playback timing from the state (`pos` plus time since `last`), not
+  from wall-clock waits, and never `await` the player's loop from `javascript_tool`.
 - Gotcha (16 Nov): the timing harness and `tests/test_pages.py` run the real app; point `prefs._path` at a temp
   file or they overwrite the saved choices in `pitchside_state.json`.
 - Gotcha (16 Nov): `pitch.py` already had a `hover_lines(*parts)` defined later in the file; a new function of the

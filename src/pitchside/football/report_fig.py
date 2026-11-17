@@ -26,16 +26,11 @@ from scipy.ndimage import gaussian_filter  # noqa: E402
 
 from . import report as R  # noqa: E402
 
-BG = "#141821"
-PANEL = "#1c2230"
-LINE = "#5a6478"
-TEXT = "#e7eaf1"
-MUTED = "#8d96ab"
-HOME = "#33BBEE"
-AWAY = "#EE7733"
-GREY = "#6b7385"
-PASS = "#3ccf6e"       # player maps: passes (green) and carries (blue), as in Ben's progression heatmaps
-CARRY = "#33BBEE"
+from pitchside.style import AWAY, BG, GREY, HOME, MUTED, PANEL, TEXT  # noqa: E402,F401 (re-exported)
+from pitchside.style import FIG_LINE as LINE  # noqa: E402
+# player maps: passes (green) and carries (blue), as in Ben's progression heatmaps
+from pitchside.style import ACCENT as PASS  # noqa: E402
+from pitchside.style import HOME as CARRY  # noqa: E402
 SOURCE = "Data: SkillCorner open data, A-League 2024/25 (cleaned in analytics-cup-2). Made with pitchside."
 FS_TITLE, FS_SUB, FS_TEXT, FS_SMALL = 17, 12.5, 12.5, 11
 plt.rcParams["font.family"] = ["Arial Narrow", "DejaVu Sans"]

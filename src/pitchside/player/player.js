@@ -1,0 +1,724 @@
+// pitchside playback component (st.components.v2). See __init__.py for the payload, the timing rule and what the
+// player tells Python.
+//
+// Streamlit calls the default export on mount and again whenever the payload changes. Playback state (position,
+// playing, speed, the chunks already parsed) lives on the component's root and survives those calls, so a rerun
+// elsewhere never restarts playback; only a new payload id (another match or half) resets it. DOM listeners read the
+// current state through `cur()`, so they stay right across calls. Positions are kept by frame number; a frame whose
+// chunk hasn't arrived holds the clock until it does.
+//
+// The functions exported below hold the rules (timing, chunks, skips, jumps, keys) with no DOM, so
+// tests/test_player.py runs them under node.
+
+const SPEED_MIN = 0.1, SPEED_MAX = 10;
+const speedFrom = (u) => SPEED_MIN * Math.pow(SPEED_MAX / SPEED_MIN, Math.min(1, Math.max(0, u)));
+const sliderFrom = (s) => Math.log(s / SPEED_MIN) / Math.log(SPEED_MAX / SPEED_MIN);
+const PRESETS = [0.25, 0.5, 1, 2, 4];   // the < and > keys step through these
+const MARGIN = 3;                 // metres of run-off drawn around the pitch
+const FADE_S = 10;                // an estimated player fades to its faintest after this many seconds unseen
+const MIN_ALPHA = 0.3;
+const MAX_STEP_MS = 1000;         // longest gap between ticks counted as playing time
+const NO_TRACKING = 3;            // strip run kind (football/window.py)
+const STRIP_H = 34, MARK_ROW = 14; // strip height and its marker row, px
+const HALF_GAP = 8;               // px between the halves on the match strip
+const HOVER_ID = 'ps-player-hover';
+const TYPES = { goal: 'Goals', shot: 'Shots', line_break: 'Line-breaking passes', run_behind: 'Runs in behind',
+  regain: 'Regains' };
+
+// -- rules (exported for the tests) -----------------------------------------------------------------------------------
+
+// The timing rule (data_frame_at in __init__.py): position in frames advances by elapsed seconds x fps x speed.
+export function advance(pos, last, now, fps, speed) {
+  // a tick's timestamp is when its frame began, so it can sit just before the click time: never step backwards.
+  // A gap over MAX_STEP_MS means the browser stopped drawing (background tab, hidden pane): resume where it was
+  // rather than jump ahead by the time away.
+  if (last !== null) pos += Math.min(MAX_STEP_MS, Math.max(0, now - last)) / 1000 * fps * speed;
+  return { pos, last: Math.max(now, last ?? now) };
+}
+
+// A speed change applies from the moment it is made: the time played so far is counted at the old speed first.
+export function setSpeed(s, speed, now) {
+  if (s.playing && s.last !== null) ({ pos: s.pos, last: s.last } = advance(s.pos, s.last, now, s.data.fps, s.speed));
+  s.speed = speed;
+}
+
+export function frameAt(pos) { return Math.floor(pos + 1e-9); }
+
+export function chunkOf(frame, first, chunkLen) { return Math.floor((frame - first) / chunkLen); }
+
+// The row for `frame`: {c: chunk, i: row} from a Map of parsed chunks by k, or null when that chunk isn't here.
+export function rowAt(store, frame, first, chunkLen) {
+  const c = store.get(chunkOf(frame, first, chunkLen));
+  if (!c) return null;
+  const i = frame - c.f0;
+  return i >= 0 && i < c.n ? { c, i } : null;
+}
+
+// Index of the strip run holding `frame` (runs sorted, covering the half), or -1.
+export function runAt(runs, frame) {
+  let lo = 0, hi = runs.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1, r = runs[mid];
+    if (frame < r[0]) hi = mid - 1; else if (frame > r[1]) lo = mid + 1; else return mid;
+  }
+  return -1;
+}
+
+// Skipping stretches with no tracking: a position inside one moves to the first tracked frame after it (or the
+// half's last frame); anywhere else it stays.
+export function skipNoTracking(runs, pos, last) {
+  const r = runs[runAt(runs, frameAt(pos))];
+  return r && r[2] === NO_TRACKING ? Math.min(last, r[1] + 1) : pos;
+}
+
+// Where a jump to a key event lands: `lead` seconds before it, not before the half starts.
+export function leadIn(markerFrame, lead, fps, first) { return Math.max(first, markerFrame - lead * fps); }
+
+// The next (dir 1) or previous (dir -1) marker of a ticked type after or before frame `ref`; -1 if none.
+export function nextMarker(markers, ref, types, dir) {
+  if (dir > 0) { for (let i = 0; i < markers.length; i++) if (markers[i].f > ref && types.includes(markers[i].t)) return i; }
+  else { for (let i = markers.length - 1; i >= 0; i--) if (markers[i].f < ref && types.includes(markers[i].t)) return i; }
+  return -1;
+}
+
+// The frame next/previous counts from: the event last jumped to while its moment is still on, else the playhead.
+// (Counting from the playhead alone, a jump lands before its event, so "next" would find the same event again.)
+export function markerRef(markers, active, frame) {
+  return active !== null && active >= 0 && frame <= markers[active].f1 ? markers[active].f : frame;
+}
+
+export function stepPreset(speed, dir) {
+  if (dir > 0) return PRESETS.find((p) => p > speed + 1e-9) ?? speed;
+  return [...PRESETS].reverse().find((p) => p < speed - 1e-9) ?? speed;
+}
+
+// The action for a key press on the player, or null. Keys pressed in a list, box, slider or on a button are left
+// to that control.
+export function keyAction(key, shift, targetTag) {
+  if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(targetTag)) return null;
+  const map = { ' ': 'play', ArrowLeft: shift ? 'back30' : 'back5', ArrowRight: shift ? 'fwd30' : 'fwd5',
+    ',': 'frameBack', '.': 'frameFwd', '[': 'prevEvent', ']': 'nextEvent', '<': 'slower', '>': 'faster',
+    r: 'replay', R: 'replay' };
+  return map[key] ?? null;
+}
+
+export function clockLabel(clock0, first, fps, frame) {
+  const s = Math.floor(clock0 + (frame - first) / fps + 1e-9);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// One tick of playback: {pos, last, playing, stopAt, waiting} after time `now` for player state `s`, payload `d` and
+// the parsed chunks. A frame whose chunk isn't here holds the clock (time is held, never skipped). A skip over a
+// stretch with no tracking is a jump, so the playhead moves to where it lands even if that chunk is still on its way:
+// the player then asks for one chunk only. (17 Nov: holding at the old frame while asking for the landing's chunk made
+// the player ask for two chunks in turn, a rerun loop.)
+export function playStep(s, d, store, now) {
+  let { pos, last } = advance(s.pos, s.last, now, d.fps, s.speed);
+  let jumped = false;
+  if (s.opts.skip) { const t = skipNoTracking(d.strip.runs, pos, d.last); jumped = t !== pos; pos = t; }
+  let stop = false, stopAt = s.stopAt;
+  if (stopAt !== null && pos >= stopAt) { pos = stopAt; stop = true; }
+  if (pos >= d.last) { pos = d.last; stop = true; }
+  if (!rowAt(store, frameAt(pos), d.first, d.chunk_len)) {
+    return { pos: jumped ? frameAt(pos) : s.pos, last: now, playing: s.playing, stopAt, waiting: true };
+  }
+  return { pos, last, playing: s.playing && !stop, stopAt: stop ? null : stopAt, waiting: false };
+}
+
+// Where each half sits on the match strip (the whole match, 17 Nov: a strip of one half showed 3 of 5 goals): halves
+// side by side, widths in proportion to their length, `gap` px apart. x(frame) and frame(x) both ways.
+export function stripLayout(halves, w, gap) {
+  const total = halves.reduce((a, h) => a + h.last - h.first + 1, 0);
+  const avail = Math.max(1, w - gap * (halves.length - 1));
+  let at = 0;
+  const parts = halves.map((h) => {
+    const p = { ...h, x0: at, w: (h.last - h.first + 1) / total * avail }; at += p.w + gap; return p;
+  });
+  const partOf = (f) => parts.find((q) => f >= q.first && f <= q.last + 1) ?? (f < parts[0].first ? parts[0] : parts[parts.length - 1]);
+  return {
+    parts,
+    x: (f) => { const p = partOf(f); return p.x0 + (Math.min(Math.max(f, p.first), p.last + 1) - p.first) / (p.last - p.first + 1) * p.w; },
+    frame: (x) => {
+      const p = parts.find((q) => x < q.x0 + q.w + gap / 2) ?? parts[parts.length - 1];
+      return Math.round(p.first + Math.min(1, Math.max(0, (x - p.x0) / p.w)) * (p.last - p.first));
+    },
+  };
+}
+
+// What to draw at playhead `pos`: every player and the ball moved part of the way (pos - frame) towards the next data
+// frame, so dots glide between the data's 10 frames a second instead of jumping (17 Nov: a fast ball jumps up to
+// 2.5 m a frame, which looked erratic). Only between two frames that both have the player or ball; seen, time
+// unseen and speed come from the frame itself. Null when the frame's chunk isn't here.
+export function frameData(store, pos, d) {
+  const f = frameAt(pos), A = rowAt(store, f, d.first, d.chunk_len);
+  if (!A) return null;
+  const t = Math.min(1, Math.max(0, pos - f));
+  const B = t > 0 && f + 1 <= d.last ? rowAt(store, f + 1, d.first, d.chunk_len) : null;
+  const { c, i } = A, lerp = (a, b) => a + (b - a) * t;
+  const bx = B && B.c.x[B.i] ? B : null;
+  const players = [];
+  if (c.x[i]) c.p.forEach((j, q) => {
+    let x = c.x[i][q], y = c.y[i][q];
+    if (x === null || y === null) return;
+    const qb = bx ? bx.c.p.indexOf(j) : -1;
+    if (qb >= 0 && bx.c.x[bx.i][qb] !== null && bx.c.y[bx.i][qb] !== null) {
+      x = lerp(x, bx.c.x[bx.i][qb]); y = lerp(y, bx.c.y[bx.i][qb]);
+    }
+    players.push({ j, x, y, seen: c.seen[i][q], unseen: c.unseen[i][q], speed: c.speed[i][q] });
+  });
+  let ball = c.ball[i];
+  const nb = B ? B.c.ball[B.i] : null;
+  if (ball && nb) {
+    ball = [lerp(ball[0], nb[0]), lerp(ball[1], nb[1]),
+      ball[2] !== null && nb[2] !== null ? lerp(ball[2], nb[2]) : ball[2], ball[3]];
+  }
+  return { frame: f, players, ball, cam: c.cam[i], empty: !c.x[i] };
+}
+
+// The parsed chunks for a payload: chunks already parsed (same k, same id) are reused, the rest parsed once.
+export function mergeChunks(old, items) {
+  const store = new Map();
+  for (const { k, data } of items) store.set(k, old.get(k) ?? JSON.parse(data));
+  return store;
+}
+
+// -- component ------------------------------------------------------------------------------------------------------
+
+export default function (component) {
+  const { data, parentElement, setStateValue, setTriggerValue } = component;
+  const host = parentElement.querySelector('.ps-player');
+  if (!host || !data || !data.players) return;
+
+  let s = parentElement.__psPlayer;
+  if (!s || s.id !== data.id) {
+    s = { id: data.id, pos: data.first, playing: false, speed: 1, last: null, raf: null, token: null, stopAt: null,
+      active: null, reqK: null, waiting: false, store: new Map(), opts: { ...data.opts, types: [...data.opts.types] } };
+    parentElement.__psPlayer = s;
+  }
+  s.data = data;
+  s.send = { setStateValue, setTriggerValue };
+  s.store = mergeChunks(s.store, data.chunks);
+  if (data.seek && data.seek.token !== s.token) {          // Python moved the player (a moment, a bookmark, Back)
+    s.token = data.seek.token; s.pos = Math.min(data.last, Math.max(data.first, data.seek.frame));
+    s.playing = false; s.last = null; s.reqK = null;
+    s.stopAt = data.seek.stop ?? null;
+    const mi = data.seek.marker == null ? -1
+      : data.strip.markers.findIndex((m) => m.f === data.seek.marker && m.p === data.period);
+    s.active = mi >= 0 ? mi : null;
+  }
+  const cur = () => parentElement.__psPlayer;
+
+  if (!host.__els) host.__els = build(host, cur);
+  const el = host.__els;
+  styleControls(s, el);
+  const ro = new ResizeObserver(() => draw(cur(), el));
+  ro.observe(host);
+  request(s);
+  draw(s, el);
+  if (s.playing) start(s, el, cur);
+
+  return () => {
+    ro.disconnect();
+    const c = cur();
+    if (c && c.raf) { cancelAnimationFrame(c.raf); c.raf = null; }
+    if (c) c.last = null;          // resume without counting the time the component was away
+    hideHover();
+  };
+}
+
+function build(host, cur) {
+  const mk = (tag, cls, text) => {
+    const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e;
+  };
+  const btn = (label, title) => { const b = mk('button', null, label); b.type = 'button'; b.title = title; return b; };
+  const canvas = mk('canvas', 'ps-pitch');
+  const strip = mk('canvas', 'ps-strip');
+  const bar = mk('div', 'ps-bar');
+  const prev = btn('⏮', 'Previous key event ( [ )'), back = btn('−10 s', 'Back 10 s (← 5 s, Shift+← 30 s)');
+  const play = btn('Play', 'Play or pause (Space)');
+  const fwd = btn('+10 s', 'Forward 10 s (→ 5 s, Shift+→ 30 s)'), next = btn('⏭', 'Next key event ( ] )');
+  const clock = mk('span', 'ps-label ps-clock');
+  const speed = mk('input', 'ps-speed'); speed.type = 'range'; speed.min = '0'; speed.max = '1000'; speed.step = '1';
+  speed.title = 'Speed, 0.1×-10× (double-click for 1×; < and > step)';
+  const speedLabel = mk('span', 'ps-label');
+  bar.append(prev, back, play, fwd, next, clock, mk('span', 'ps-gap'), speed, speedLabel);
+
+  const optsRow = mk('div', 'ps-opts');
+  const lead = mk('select'); lead.title = 'Where a jump to a key event lands';
+  for (const v of [5, 10, 30]) { const o = mk('option', null, `${v} s before`); o.value = String(v); lead.append(o); }
+  const check = (label, title) => {
+    const l = mk('label', 'ps-check'); const c = mk('input'); c.type = 'checkbox'; l.title = title;
+    l.append(c, document.createTextNode(label)); return [l, c];
+  };
+  const [stopL, stop] = check('Stop at the event', 'After a jump, pause on the event itself');
+  const [skipL, skip] = check('Skip replays and camera cuts', 'Jump over stretches with no tracking');
+  const [flipL, flip] = check('Home attacks left to right', 'The same attacking direction in both halves');
+  const chips = mk('span', 'ps-chips');
+  for (const t of Object.keys(TYPES)) {
+    const b = btn(TYPES[t], `Show ${TYPES[t].toLowerCase()} on the strip`); b.dataset.t = t; b.className = 'ps-chip';
+    chips.append(b);
+  }
+  optsRow.append(mk('span', 'ps-label', 'Jump to'), lead, stopL, skipL, flipL, chips);
+
+  const legend = mk('div', 'ps-legend');
+  const dot = (cls, fill) => `<svg width="12" height="12" viewBox="0 0 12 12"><circle class="${cls}" cx="6" cy="6" ` +
+    `r="4.5" fill="${fill}" stroke-width="1.5"/></svg>`;
+  legend.innerHTML = `<span>${dot('seen', 'currentColor')} seen by the camera</span>` +
+    `<span>${dot('est', 'none')} estimated: hollow, fading the longer the player is out of view</span>` +
+    `<span class="ps-dir"></span>` +
+    `<span>Keys (click the pitch first): Space, ← →, Shift+← →, comma and full stop for a frame, [ ] events, ` +
+    `&lt; &gt; speed, R replay</span>`;
+  host.replaceChildren(canvas, strip, bar, optsRow, legend);
+  const el = { host, canvas, ctx: canvas.getContext('2d'), strip, sctx: strip.getContext('2d'), play, prev, next,
+    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, legend, layout: null, mouse: null,
+    stripMouse: null };
+
+  const act = (a) => { const s = cur(); if (s) doAction(s, el, cur, a); };
+  play.addEventListener('click', () => act('play'));
+  back.addEventListener('click', () => act('back10'));
+  fwd.addEventListener('click', () => act('fwd10'));
+  prev.addEventListener('click', () => act('prevEvent'));
+  next.addEventListener('click', () => act('nextEvent'));
+  speed.addEventListener('input', () => {
+    const s = cur(); setSpeed(s, speedFrom(Number(speed.value) / 1000), performance.now()); draw(s, el);
+  });
+  speed.addEventListener('dblclick', () => {
+    const s = cur(); setSpeed(s, 1, performance.now()); styleControls(s, el); draw(s, el);
+  });
+  const optChanged = () => {
+    const s = cur(); s.opts.lead = Number(lead.value); s.opts.stop = stop.checked; s.opts.skip = skip.checked;
+    s.opts.flip = flip.checked; sendOpts(s); draw(s, el);
+  };
+  for (const c of [lead, stop, skip, flip]) c.addEventListener('change', optChanged);
+  chips.addEventListener('click', (e) => {
+    const t = e.target.dataset && e.target.dataset.t; if (!t) return;
+    const s = cur();
+    s.opts.types = Object.keys(TYPES).filter((x) => (x === t) !== s.opts.types.includes(x));
+    sendOpts(s); styleControls(s, el); draw(s, el);
+  });
+  host.addEventListener('keydown', (e) => {
+    const a = keyAction(e.key, e.shiftKey, e.target.tagName);
+    if (!a) return;
+    e.preventDefault(); act(a);
+  });
+  // the pointer is remembered so each draw re-tests it: during playback the dots move under a still pointer
+  canvas.addEventListener('mousemove', (e) => { el.mouse = { clientX: e.clientX, clientY: e.clientY }; hover(cur(), el); });
+  canvas.addEventListener('mouseleave', () => { el.mouse = null; hover(cur(), el); });
+  canvas.addEventListener('click', (e) => {
+    host.focus({ preventScroll: true });
+    const s = cur(); const hit = hitTest(s, el, e);
+    if (hit && hit.player) s.send.setTriggerValue('clicked', hit.player.id);
+  });
+  // strip: click or drag to move the playhead; click a marker to jump to it
+  let dragging = false;
+  const stripFrame = (e) => {
+    const s = cur(), r = strip.getBoundingClientRect();
+    return stripLayout(s.data.strip.halves, r.width, HALF_GAP).frame(e.clientX - r.left);
+  };
+  strip.addEventListener('pointerdown', (e) => {
+    host.focus({ preventScroll: true });
+    const s = cur(), m = stripMarker(s, el, e);
+    if (m >= 0) { jumpTo(s, el, m); return; }
+    const f = stripFrame(e);
+    if (f < s.data.first || f > s.data.last) { sendGoto(s, f, null, null); return; }   // the other half
+    dragging = true; strip.setPointerCapture(e.pointerId); seek(s, el, f);
+  });
+  strip.addEventListener('pointermove', (e) => {
+    el.stripMouse = { clientX: e.clientX, clientY: e.clientY };
+    if (dragging) seek(cur(), el, stripFrame(e)); else stripHover(cur(), el);
+  });
+  strip.addEventListener('pointerup', () => {
+    if (!dragging) return;
+    dragging = false; const s = cur(); if (!s.playing) sendFrame(s);
+  });
+  strip.addEventListener('pointerleave', () => { el.stripMouse = null; hideHover(); });
+  return el;
+}
+
+function styleControls(s, el) {
+  const st = s.data.style;
+  el.host.style.setProperty('--ps-accent', st.accent);
+  el.host.style.fontFamily = `"${st.font}", "Arial Narrow", sans-serif`;
+  el.host.style.color = st.text;
+  for (const b of [el.play, el.prev, el.next, el.back, el.fwd, el.lead]) {
+    b.style.background = st.panel; b.style.color = st.text; b.style.border = `1px solid ${st.border}`;
+  }
+  el.lead.value = String(s.opts.lead); el.stop.checked = s.opts.stop; el.skip.checked = s.opts.skip;
+  el.flip.checked = s.opts.flip;
+  for (const b of el.chips.children) {
+    const on = s.opts.types.includes(b.dataset.t);
+    b.style.background = on ? st.panel : 'transparent'; b.style.color = on ? st.text : st.muted;
+    b.style.border = `1px solid ${on ? st.accent : st.border}`;
+  }
+  el.speed.value = String(Math.round(sliderFrom(s.speed) * 1000));
+  el.legend.style.color = st.muted;
+  el.legend.querySelectorAll('circle').forEach((c) => c.setAttribute('stroke', st.muted));
+  el.legend.querySelector('.seen').setAttribute('fill', st.muted);
+}
+
+// -- moving the playhead --------------------------------------------------------------------------------------------
+
+function seek(s, el, frame) {
+  s.pos = Math.min(s.data.last, Math.max(s.data.first, frame));
+  if (s.playing) s.last = performance.now();
+  s.stopAt = null;
+  request(s); draw(s, el);
+}
+
+function jumpTo(s, el, i) {
+  const d = s.data, m = d.strip.markers[i];
+  if (m.p !== d.period) {                                  // an event in another half: Python switches half
+    const h = d.strip.halves.find((x) => x.period === m.p);
+    sendGoto(s, leadIn(m.f, s.opts.lead, d.fps, h.first), s.opts.stop ? m.f : null, m.f);
+    return;
+  }
+  s.active = i;
+  s.pos = leadIn(m.f, s.opts.lead, d.fps, d.first);
+  s.stopAt = s.opts.stop ? m.f : null;
+  if (s.playing) s.last = performance.now();
+  request(s); draw(s, el);
+  if (!s.playing) sendFrame(s);
+}
+
+function doAction(s, el, cur, a) {
+  const d = s.data;
+  const step = (sec) => { seek(s, el, frameAt(s.pos) + sec * d.fps); if (!s.playing) sendFrame(s); };
+  switch (a) {
+    case 'play':
+      if (s.playing) { s.playing = false; sendFrame(s); }
+      else {
+        if (frameAt(s.pos) >= d.last) s.pos = d.first;
+        if (s.stopAt !== null && frameAt(s.pos) >= s.stopAt) s.stopAt = null;   // play on past the event
+        s.playing = true; s.last = performance.now();     // elapsed time counts from the click, not the first tick
+        start(s, el, cur);
+      }
+      break;
+    case 'back5': step(-5); break;
+    case 'fwd5': step(5); break;
+    case 'back10': step(-10); break;
+    case 'fwd10': step(10); break;
+    case 'back30': step(-30); break;
+    case 'fwd30': step(30); break;
+    case 'frameBack': case 'frameFwd':
+      s.playing = false;
+      seek(s, el, frameAt(s.pos) + (a === 'frameFwd' ? 1 : -1)); sendFrame(s); break;
+    case 'prevEvent': case 'nextEvent': {
+      const ref = markerRef(d.strip.markers, s.active, frameAt(s.pos));
+      const i = nextMarker(d.strip.markers, ref, s.opts.types, a === 'nextEvent' ? 1 : -1);
+      if (i >= 0) jumpTo(s, el, i);
+      break;
+    }
+    case 'replay': if (s.active !== null) jumpTo(s, el, s.active); break;
+    case 'slower': case 'faster':
+      setSpeed(s, stepPreset(s.speed, a === 'faster' ? 1 : -1), performance.now()); styleControls(s, el); break;
+  }
+  draw(s, el);
+}
+
+function start(s, el, cur) {
+  if (s.raf) return;
+  const tick = (now) => {
+    const c = cur();
+    if (c !== s || !s.playing) { s.raf = null; s.last = null; return; }
+    Object.assign(s, playStep(s, s.data, s.store, now));
+    request(s);
+    draw(s, el);
+    if (!s.playing) { s.raf = null; s.last = null; sendFrame(s); return; }
+    s.raf = requestAnimationFrame(tick);
+  };
+  s.raf = requestAnimationFrame(tick);
+}
+
+// Ask Python for the chunks around the playhead when it's in a chunk not asked for yet. The playhead is the only
+// thing a request is made from, so two requests can't take turns (see playStep).
+function request(s) {
+  const d = s.data;
+  const k = chunkOf(frameAt(s.pos), d.first, d.chunk_len);
+  if (k !== s.reqK) { s.reqK = k; s.send.setStateValue('chunk', { k, token: s.token }); }
+}
+
+function sendFrame(s) { s.send.setStateValue('frame', frameAt(s.pos)); }
+// A moment in another half: Python switches half and sends it back as a seek. `n` makes every request new to Python.
+function sendGoto(s, frame, stop, marker) {
+  s.playing = false;
+  s.send.setStateValue('goto', { frame, stop, marker, n: Date.now() });
+}
+function sendOpts(s) { s.send.setStateValue('opts', { ...s.opts, types: [...s.opts.types] }); }
+
+// -- drawing --------------------------------------------------------------------------------------------------------
+
+function layout(s, el) {
+  const d = s.data;
+  const w = el.host.clientWidth || 600;
+  const k = w / (d.length + 2 * MARGIN);
+  const h = Math.round(k * (d.width + 2 * MARGIN));
+  const dpr = window.devicePixelRatio || 1;
+  for (const [c, ch] of [[el.canvas, h], [el.strip, STRIP_H]]) {
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(ch * dpr)) {
+      c.width = Math.round(w * dpr); c.height = Math.round(ch * dpr); c.style.height = ch + 'px';
+    }
+  }
+  const r = Math.max(7, Math.min(12, k * 1.1));
+  // same attacking direction: turn the pitch round in a half where the home team attacks towards -x
+  const f = s.opts.flip && d.home_dir < 0 ? -1 : 1;
+  const L = { w, h, k, r, dpr, f,
+    px: (x) => (f * x + d.length / 2 + MARGIN) * k,
+    py: (y) => (d.width / 2 - f * y + MARGIN) * k };
+  el.layout = L;
+  return L;
+}
+
+function draw(s, el) {
+  if (!s || !s.data) return;
+  const d = s.data, st = d.style, ctx = el.ctx, L = layout(s, el), fr = frameAt(s.pos);
+  ctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
+  ctx.fillStyle = st.bg; ctx.fillRect(0, 0, L.w, L.h);
+  drawPitch(ctx, d, L);
+  const fd = frameData(s.store, s.pos, d);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (!fd) {
+    message(ctx, st, L, 'Loading…', 'This part of the half is on its way');
+  } else {
+    const cam = fd.cam;
+    if (cam) {                                  // the camera's view: a light patch
+      ctx.beginPath();
+      for (let j = 0; j < 4; j++) {
+        const X = L.px(cam[2 * j]), Y = L.py(cam[2 * j + 1]); if (j) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+      }
+      ctx.closePath(); ctx.fillStyle = 'rgba(255,255,255,0.045)'; ctx.fill();
+    }
+    drawArrow(s, ctx, st, L, fr);
+    ctx.font = `600 ${Math.round(L.r * 1.05)}px "${st.font}", "Arial Narrow", sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const any = fd.players.length > 0;
+    fd.players.forEach((pl) => {
+      const p = d.players[pl.j], cx = L.px(pl.x), cy = L.py(pl.y), colour = st.teams[p.team];
+      ctx.beginPath(); ctx.arc(cx, cy, L.r, 0, 2 * Math.PI);
+      if (!pl.seen) {                         // estimated: hollow, fading with time unseen (faintest when unknown)
+        ctx.globalAlpha = pl.unseen === null ? MIN_ALPHA : Math.max(MIN_ALPHA, 1 - pl.unseen / FADE_S);
+        ctx.lineWidth = 2; ctx.strokeStyle = colour; ctx.stroke();
+        ctx.fillStyle = colour;
+      } else {
+        ctx.globalAlpha = 1; ctx.fillStyle = colour; ctx.fill();
+        ctx.lineWidth = 1; ctx.strokeStyle = st.bg; ctx.stroke();
+        ctx.fillStyle = st.bg;
+      }
+      if (p.number !== null && p.number !== undefined) ctx.fillText(String(p.number), cx, cy + 0.5);
+      ctx.globalAlpha = 1;
+    });
+    const b = fd.ball;
+    if (b) {
+      const z = Math.max(0, b[2] ?? 0);
+      ctx.beginPath(); ctx.arc(L.px(b[0]), L.py(b[1]), 3.5 + Math.min(z, 6) * 0.5, 0, 2 * Math.PI);
+      if (b[3] === 0) {                       // estimated ball: hollow, like estimated players (its path is a guess)
+        ctx.globalAlpha = 0.75; ctx.lineWidth = 1.8; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.globalAlpha = 1;
+      } else {
+        ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = st.bg; ctx.stroke();
+      }
+    }
+    if (!any) {                                 // no positions in this frame: say why rather than show an empty pitch
+      const r = d.strip.runs[runAt(d.strip.runs, fr)];
+      const back = r && r[1] < d.last ? `Tracking resumes at ${clockLabel(d.clock0, d.first, d.fps, r[1] + 1)}`
+        : 'Tracking does not resume before the end of the half';
+      message(ctx, st, L, 'No tracking here: broadcast replay or camera cut', back);
+    }
+  }
+  drawStrip(s, el);
+  el.play.textContent = s.playing ? 'Pause' : 'Play';
+  const half = { 1: '1st half', 2: '2nd half' }[d.period] ?? 'extra time';
+  el.clock.textContent = `${clockLabel(d.clock0, d.first, d.fps, fr)} · ${half}${s.waiting ? ' · loading' : ''}`;
+  el.clock.style.color = st.text;
+  const sp = s.speed;
+  el.speedLabel.textContent = (sp < 1 ? sp.toFixed(2) : sp.toFixed(1)) + '×';
+  el.speedLabel.style.color = st.muted;
+  const homeRight = d.home_dir * L.f > 0;
+  el.legend.querySelector('.ps-dir').innerHTML =
+    `<b style="color:${st.teams[0]}">${esc(d.teams[0])}</b> attack ${homeRight ? '→' : '←'} · ` +
+    `<b style="color:${st.teams[1]}">${esc(d.teams[1])}</b> attack ${homeRight ? '←' : '→'}`;
+  hover(s, el);
+}
+
+function message(ctx, st, L, line1, line2) {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = st.text; ctx.font = `600 16px "${st.font}", "Arial Narrow", sans-serif`;
+  ctx.fillText(line1, L.w / 2, L.h / 2 - 11);
+  ctx.fillStyle = st.muted; ctx.font = `14px "${st.font}", "Arial Narrow", sans-serif`;
+  ctx.fillText(line2, L.w / 2, L.h / 2 + 11);
+}
+
+// The event last jumped to, as a dashed arrow, from its lead-in until its arrow's end frame (faint until it happens).
+function drawArrow(s, ctx, st, L, fr) {
+  if (s.active === null) return;
+  const d = s.data, m = d.strip.markers[s.active];
+  if (!m || !m.a || fr < leadIn(m.f, s.opts.lead, d.fps, d.first) || fr > m.f1) return;
+  const [x0, y0, x1, y1] = [L.px(m.a[0]), L.py(m.a[1]), L.px(m.a[2]), L.py(m.a[3])];
+  const colour = st.teams[m.team], ang = Math.atan2(y1 - y0, x1 - x0), hd = 9;
+  ctx.save();
+  ctx.globalAlpha = fr >= m.f ? 0.95 : 0.45;
+  ctx.strokeStyle = colour; ctx.fillStyle = colour; ctx.lineWidth = 2.5; ctx.setLineDash([7, 5]);
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - hd * Math.cos(ang - 0.45), y1 - hd * Math.sin(ang - 0.45));
+  ctx.lineTo(x1 - hd * Math.cos(ang + 0.45), y1 - hd * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function drawStrip(s, el) {
+  const d = s.data, st = d.style, c = el.sctx, L = el.layout, w = L.w;
+  c.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
+  c.fillStyle = st.bg; c.fillRect(0, 0, w, STRIP_H);
+  const SL = stripLayout(d.strip.halves, w, HALF_GAP), X = SL.x;
+  const y0 = MARK_ROW + 2, bh = STRIP_H - y0 - 4;
+  const dim = (f) => (f < d.first || f > d.last ? 0.4 : 1);   // the other half is dimmed: a click there switches to it
+  for (const [f0, f1, kind] of d.strip.runs) {
+    const x = X(f0), ww = Math.max(1, X(f1 + 1) - x), a = dim(f0);
+    if (kind === 0 || kind === 1) { c.globalAlpha = 0.55 * a; c.fillStyle = st.teams[kind]; c.fillRect(x, y0, ww, bh); }
+    else if (kind === NO_TRACKING) { c.globalAlpha = 0.5 * a; c.fillStyle = st.muted; c.fillRect(x, y0 + bh / 3, ww, bh / 3); }
+    else { c.globalAlpha = 0.25 * a; c.fillStyle = st.border; c.fillRect(x, y0, ww, bh); }
+  }
+  c.fillStyle = st.accent; c.globalAlpha = 0.6;          // the chunks in the browser: a thin line under the band
+  for (const ch of s.store.values()) c.fillRect(X(ch.f0), STRIP_H - 2, Math.max(1, X(ch.f0 + ch.n) - X(ch.f0)), 2);
+  c.globalAlpha = 1;
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  d.strip.markers.forEach((m, i) => {
+    if (!s.opts.types.includes(m.t)) return;
+    const x = X(m.f);
+    if (m.t === 'goal') { c.globalAlpha = dim(m.f); c.font = '12px sans-serif'; c.fillText('⚽', x, MARK_ROW / 2 + 1); return; }
+    c.fillStyle = st.teams[m.team]; c.globalAlpha = (i === s.active ? 1 : 0.8) * dim(m.f);
+    const h = m.t === 'shot' ? MARK_ROW - 2 : m.t === 'line_break' ? 8 : 5, wd = m.t === 'shot' ? 3 : 2;
+    c.fillRect(x - wd / 2, MARK_ROW - h, wd, h);
+  });
+  c.globalAlpha = 1;
+  c.fillStyle = st.text; c.fillRect(X(s.pos) - 1, 0, 2, STRIP_H);      // playhead
+}
+
+function stripMarker(s, el, e) {
+  const d = s.data, r = el.strip.getBoundingClientRect();
+  if (e.clientY - r.top > MARK_ROW + 3) return -1;
+  const x = e.clientX - r.left, SL = stripLayout(d.strip.halves, r.width, HALF_GAP);
+  let best = -1, bestD = 6;
+  d.strip.markers.forEach((m, i) => {
+    if (!s.opts.types.includes(m.t)) return;
+    const dd = Math.abs(SL.x(m.f) - x);
+    if (dd <= bestD) { bestD = dd; best = i; }
+  });
+  return best;
+}
+
+function stripHover(s, el) {
+  if (!el.stripMouse) { hideHover(); return; }
+  const d = s.data, i = stripMarker(s, el, el.stripMouse), r = el.strip.getBoundingClientRect();
+  const SL = stripLayout(d.strip.halves, r.width, HALF_GAP);
+  if (i < 0) {
+    const f = SL.frame(el.stripMouse.clientX - r.left);
+    const h = d.strip.halves.find((x) => f >= x.first && f <= x.last) ?? d.strip.halves[0];
+    const other = f < d.first || f > d.last;
+    showBox(s, [clockLabel(h.clock0, h.first, d.fps, f), other ? 'click to go to this half' : 'click or drag to go there'],
+      d.style.border, el.stripMouse.clientX, r.top, r, true);
+    return;
+  }
+  const m = d.strip.markers[i];
+  showBox(s, [`<b>${esc(m.label)}</b>`, `click to jump to ${s.opts.lead} s before it`], d.style.teams[m.team],
+    r.left + SL.x(m.f), r.top, r, true);
+}
+
+function drawPitch(ctx, d, L) {
+  const st = d.style, hl = d.length / 2, hw = d.width / 2;
+  const rect = (x0, y0, x1, y1) => {
+    const a = Math.min(L.px(x0), L.px(x1)), b = Math.min(L.py(y0), L.py(y1));
+    ctx.strokeRect(a, b, Math.abs(L.px(x1) - L.px(x0)), Math.abs(L.py(y0) - L.py(y1)));
+  };
+  ctx.fillStyle = st.grass;
+  ctx.fillRect(MARGIN * L.k, MARGIN * L.k, d.length * L.k, d.width * L.k);
+  ctx.strokeStyle = st.line; ctx.lineWidth = 1.4;
+  rect(-hl, -hw, hl, hw);
+  ctx.beginPath(); ctx.moveTo(L.px(0), L.py(hw)); ctx.lineTo(L.px(0), L.py(-hw)); ctx.stroke();
+  ctx.beginPath(); ctx.arc(L.px(0), L.py(0), 9.15 * L.k, 0, 2 * Math.PI); ctx.stroke();
+  for (const sgn of [-1, 1]) {
+    const g = sgn * hl;
+    rect(g, -20.16, g - sgn * 16.5, 20.16);
+    rect(g, -9.16, g - sgn * 5.5, 9.16);
+    rect(g, -3.66, g + sgn * 1.5, 3.66);
+    ctx.beginPath(); ctx.arc(L.px(g - sgn * 11), L.py(0), 1.5, 0, 2 * Math.PI); ctx.fillStyle = st.line; ctx.fill();
+  }
+  ctx.beginPath(); ctx.arc(L.px(0), L.py(0), 1.5, 0, 2 * Math.PI); ctx.fill();
+}
+
+// -- hover ----------------------------------------------------------------------------------------------------------
+
+function hover(s, el) {
+  const hit = el.mouse ? hitTest(s, el, el.mouse) : null;
+  el.canvas.classList.toggle('over', !!(hit && hit.player));
+  if (!hit) { if (!el.stripMouse) hideHover(); return; }
+  const st = s.data.style;
+  if (hit.ball) {
+    const z = hit.z;
+    showBox(s, ['<b>Ball</b>', z === null ? 'height not tracked' : z < 0.3 ? 'on the ground' : `${z.toFixed(1)} m up`,
+      hit.seen === 0 ? 'estimated: out of the camera’s view' : 'seen'], st.border, hit.cx, hit.cy, hit.rect);
+    return;
+  }
+  const p = hit.player, pl = hit.pl;
+  const name = (p.number !== null && p.number !== undefined ? `#${p.number} ` : '') + (p.name || p.id);
+  const lines = [`<b>${esc(name)}</b>`];
+  if (p.match_role && p.role) lines.push(esc(`${p.match_role} in this match (SkillCorner: ${p.role})`));
+  else if (p.match_role || p.role) lines.push(esc(p.match_role || p.role));
+  if (pl.speed !== null) lines.push(`${(pl.speed * 3.6).toFixed(1)} km/h`);
+  lines.push(pl.seen ? 'seen' : pl.unseen === null ? 'estimated, time unseen not known'
+    : `estimated, unseen for ${pl.unseen.toFixed(1)} s`);
+  showBox(s, lines, st.teams[p.team], hit.cx, hit.cy, hit.rect);
+}
+
+function hitTest(s, el, e) {
+  const L = el.layout; if (!L) return null;
+  const d = s.data, fd = frameData(s.store, s.pos, d);
+  if (!fd) return null;
+  const rect = el.canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  let best = null, bestD = (L.r + 3) ** 2;
+  fd.players.forEach((pl) => {
+    const dd = (L.px(pl.x) - mx) ** 2 + (L.py(pl.y) - my) ** 2;
+    if (dd <= bestD) {
+      bestD = dd; best = { player: d.players[pl.j], pl, cx: rect.left + L.px(pl.x), cy: rect.top + L.py(pl.y), rect };
+    }
+  });
+  const b = fd.ball;
+  if (!best && b) {
+    const dd = (L.px(b[0]) - mx) ** 2 + (L.py(b[1]) - my) ** 2;
+    if (dd <= 64) best = { ball: true, z: b[2], seen: b[3], cx: rect.left + L.px(b[0]), cy: rect.top + L.py(b[1]), rect };
+  }
+  return best;
+}
+
+function hoverBox() {
+  let box = document.getElementById(HOVER_ID);
+  if (!box) {
+    box = document.createElement('div'); box.id = HOVER_ID;
+    box.style.cssText = 'position:fixed;z-index:100000;pointer-events:none;display:none;padding:6px 9px;' +
+      'border-radius:4px;font-size:14px;line-height:1.35;white-space:nowrap;';
+    document.body.appendChild(box);
+  }
+  return box;
+}
+
+function hideHover() { const b = document.getElementById(HOVER_ID); if (b) b.style.display = 'none'; }
+
+// Same placement as the reports' hover boxes (theme.HOVER_JS): a corner at the point, the box opening away from the
+// chart's centre, kept inside the window. `above` opens it upwards (the strip sits under the pitch).
+function showBox(s, lines, border, px, py, rect, above) {
+  const st = s.data.style, box = hoverBox();
+  box.innerHTML = lines.join('<br>');
+  box.style.background = st.panel; box.style.color = st.text; box.style.border = `1px solid ${border}`;
+  box.style.fontFamily = `"${st.font}", "Arial Narrow", sans-serif`;
+  box.style.display = 'block';
+  const GAP = 10, PAD = 6, bw = box.offsetWidth, bh = box.offsetHeight;
+  const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+  let left = px >= cx ? px + GAP : px - GAP - bw;
+  let top = above ? py - GAP - bh : (py >= cy ? py + GAP : py - GAP - bh);
+  left = Math.min(Math.max(left, PAD), window.innerWidth - PAD - bw);
+  top = Math.min(Math.max(top, PAD), window.innerHeight - PAD - bh);
+  box.style.left = left + 'px'; box.style.top = top + 'px';
+}
+
+function esc(t) {
+  return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}

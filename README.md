@@ -19,7 +19,7 @@ Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only
 | MR4 | Reports round 4: takeaways compared with the group or league median, readable action buttons with player focus, unclipped hovers, one heat scale, intervals through the dot, receptions and regain zones, pass flow arrows | built (16 Nov 2026) |
 | MR5 | Reports round 5: figure and frame caching, reliability-weighted role scores with ties marked, networks on one scale, coloured comparisons, player focus takeaways, side-by-side pizza comparison | built (16 Nov 2026), Ben to try |
 | POS | Positions and formations from tracking: player position maps (whole match, in/out of possession, per phase) with the nearest SkillCorner role, an option to group players by it, and the team's formations per phase of play and per ball third (how the shape changes with height) | built (16 Nov 2026), Ben to try |
-| 2 | Playback component and pitch view | |
+| 2 | Playback component and pitch view | built (17 Nov 2026) as the match report's Playback section, after Ben's first look: any half of any match plays in the browser at 0.1x-10x from 30 s chunks (never the whole match), with a strip of the whole match (possession, broadcast cuts, key events; click the other half to switch), dots gliding between frames, an estimated ball drawn hollow, jumps to a lead-in before any event, skips, keys, go to a time, hover with roles and speed, click a player for his report, URL bookmarks, and takeaways at the paused frame. "Play this moment" from the reports, the event finder and player focus moments come after that look |
 | 3 | Overlays | |
 | 4 | Team page, match timeline, saved moments, typical-shape ghost | |
 | 4b | Clip export (MP4/GIF) | |
@@ -68,8 +68,8 @@ Checked against the football-analytics toolkit (`../../notes/toolkit.md`) before
 | plotly 7.1 | **Used** for every static chart (explore, team, timeline, the paused pitch). **Not** for playback: animation speed is fixed when a figure is built, any Streamlit rerun restarts it, Python can't read the current frame back, and heatmaps need a full redraw every frame. |
 | DuckDB 2.0 | **Used** as the query layer: joins on the fly over parquet, all matches as one table without loading them into memory. |
 | streamlit-soccer 0.0.1 (Devin Pleuler, Jan 2025) | **Not used**: a thin wrapper over one d3 file that loops frames with no play/pause, scrubber, speed, hover or overlays, and its end-of-clip check is broken. |
-| SkillCorner's `viz_tools/SkillCorner_Tracking_Viewer.html` (opendata, MIT, © 2020 SkillCorner) | **Borrowed from** for the playback component's drawing and timing (canvas playback, scrubber, speed, Voronoi, pitch control). Its notice stays in any file that borrows code. |
-| mplsoccer 1.8.1 | **Used** for the match report figure (SkillCorner pitch type, `bin_statistic`/`heatmap`, arrows, lines) and, from phase 2, static pitches and the Voronoi of the paused frame (`Pitch.voronoi`), rather than hand-clipping scipy cells. |
+| SkillCorner's `viz_tools/SkillCorner_Tracking_Viewer.html` (opendata, MIT, © 2020 SkillCorner) | **Planned as a source, not used** (17 Nov 2026): the player (`pitchside/player/`) was written from scratch for chunked loading, the match strip and the timing rule, so no code comes from it. If phase 3 borrows its Voronoi or pitch control drawing, its notice goes in that file. |
+| mplsoccer 1.8.1 | **Used** for the match report figure (SkillCorner pitch type, `bin_statistic`/`heatmap`, arrows, lines) and, from phase 3, static pitches and the Voronoi of the paused frame (`Pitch.voronoi`), rather than hand-clipping scipy cells. |
 | socceraction (xT) | **Not used for the match report**: SkillCorner's own xThreat comes with every passing option, so the report sums that instead of fitting an xT grid on 20 matches. |
 | mplsoccer `animate` branch (unreleased, commit `95c2edc`, 27 Oct 2026) | **Used for clip export (phase 4b)**: `mplsoccer.animation` with layer classes for scatter, trails, hulls, lines, arrows, surfaces, polygons, scoreboard and camera follow. Pinned to the commit, kept as a local wheel, behind an optional extra and one wrapper module, until it's released. It renders files (matplotlib), so it's not the in-browser player. |
 | ligafooty 0.3 (PyPI, last updated May 2025) | **Not used**: built on kloppy and mplsoccer, it renders animations (no in-browser playback); mplsoccer's own animation module covers rendered clips with more layers. |
@@ -81,7 +81,7 @@ Checked against the football-analytics toolkit (`../../notes/toolkit.md`) before
 
 ## Tools
 
-Streamlit, plotly, DuckDB, pandas, numpy, scipy, pyarrow, mplsoccer, matplotlib; pytest. JavaScript: d3, d3-delaunay (vendored).
+Streamlit, plotly, DuckDB, pandas, numpy, scipy, pyarrow, mplsoccer, matplotlib; pytest and node (to run the player's JavaScript rules). JavaScript: plain, no libraries yet (d3-delaunay is planned for phase 3's Voronoi).
 
 ## Practices applied (analysis checklist)
 

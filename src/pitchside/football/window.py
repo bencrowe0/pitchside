@@ -1,0 +1,409 @@
+"""Playback data for the player (`pitchside.player`): one half of a match, sent in 30 s chunks, plus the match strip.
+
+Why chunks (measured 17 Nov on match 1874553; PLAN.md phase 2, "Loading"): reading any span up to a half from the
+frame-sorted positions takes 23-35 ms, but the browser payload grows with the span, about 5.4 KB per second of play
+(a half is 20 MB and 14 s to build). So a half is cut into 30 s chunks from its first frame. Each chunk is built once
+(an LRU of `CHUNK_CACHE` per data fingerprint) as a JSON string, and the player is sent the chunk holding the
+playhead and one either side; it asks for the next set when the playhead crosses into a new chunk.
+
+Frame count is time in the player's timing rule, so a half's frames must be consecutive with `period_time_s` exactly
+(frame - first) / fps: `halves` checks both and raises otherwise (true of all 20 Cup matches, 17 Nov). Frames with no
+positions (broadcast replays and camera cuts, `is_empty`) stay in as empty rows.
+
+Coordinates are the tracking frame (fixed ends). Event coordinates from `report.py` are in the attacking frame and are
+turned back with the team's direction that half (`to_tracking`).
+"""
+from __future__ import annotations
+
+import functools
+import json
+import math
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from . import frames as FR
+from . import report as R
+
+CHUNK_S = 30
+CHUNK_CACHE = 64                     # chunks kept per process: 64 x 30 s = 32 min of play, about 13 MB of JSON
+PERIOD_START_S = {1: 0, 2: 45 * 60, 3: 90 * 60, 4: 105 * 60}   # match clock at the start of each period
+# strip run kinds: who has the ball, or no tracking at all (a broadcast replay or camera cut)
+HOME_BALL, AWAY_BALL, NO_BALL, NO_TRACKING = 0, 1, 2, 3
+MARKER_TYPES = {"goal": "goal", "shot": "shot", "line_break": "line-breaking pass", "run_behind": "run in behind",
+                "regain": "regain"}
+ARROW_HOLD_S = 2                     # how long after an event its arrow stays drawn when it has no end frame
+
+
+@dataclass(frozen=True)
+class Half:
+    match_id: int
+    period: int
+    first: int                       # first and last frame of the period
+    last: int
+    fps: float
+    clock0: float                    # match clock (s) at the first frame
+    home_dir: int                    # +1 when the home team attacks towards +x this period, else -1
+
+    @property
+    def chunk_len(self) -> int:
+        return int(round(CHUNK_S * self.fps))
+
+    @property
+    def n_chunks(self) -> int:
+        return (self.last - self.first) // self.chunk_len + 1
+
+    def chunk_of(self, frame: int) -> int:
+        return min(self.n_chunks - 1, max(0, (int(frame) - self.first) // self.chunk_len))
+
+    def chunk_range(self, k: int) -> tuple[int, int]:
+        if not 0 <= k < self.n_chunks:
+            raise ValueError(f"chunk {k} outside 0-{self.n_chunks - 1} for match {self.match_id} period {self.period}")
+        f0 = self.first + k * self.chunk_len
+        return f0, min(self.last, f0 + self.chunk_len - 1)
+
+    def clock(self, frame: int) -> str:
+        """Match clock at `frame` as m:ss (exact: frames are 1/fps apart within a half)."""
+        s = int(math.floor(self.clock0 + (int(frame) - self.first) / self.fps + 1e-9))
+        return f"{s // 60}:{s % 60:02d}"
+
+    def team_dir(self, team: int) -> int:
+        """+1 when `team` (0 home, 1 away) attacks towards +x this period."""
+        return self.home_dir if team == 0 else -self.home_dir
+
+
+@R._memo
+def halves(db, mid: int) -> dict[int, Half]:
+    """The match's periods, checked: consecutive frames and a period clock that steps exactly 1/fps."""
+    m = R.info(db, mid)
+    sides = db.df(f"SELECT * FROM matches WHERE match_id = {int(mid)}").iloc[0]
+    g = _period_rows(db, mid, m.fps)
+    out = {}
+    for r in g.itertuples():
+        p = int(r.period)
+        if r.n != r.last - r.first + 1:
+            raise ValueError(f"match {mid} period {p}: {r.n} frames between {r.first} and {r.last}, not consecutive")
+        if r.drift > 1e-6:
+            raise ValueError(f"match {mid} period {p}: period_time_s strays {r.drift:.3f} s from frame / fps")
+        side = sides.get(f"home_side_{p}")
+        if side not in ("left_to_right", "right_to_left"):
+            raise ValueError(f"match {mid} period {p}: home_side_{p} is {side!r}")
+        out[p] = Half(int(mid), p, int(r.first), int(r.last), float(m.fps),
+                      PERIOD_START_S.get(p, 0) + float(r.t0), 1 if side == "left_to_right" else -1)
+    return out
+
+
+def _period_rows(db, mid: int, fps: float) -> pd.DataFrame:
+    return db.df(f"""
+        WITH f AS (SELECT period, frame, period_time_s,
+                          first_value(frame) OVER w AS f0, first_value(period_time_s) OVER w AS t0
+                   FROM frames WHERE match_id = {int(mid)}
+                   WINDOW w AS (PARTITION BY period ORDER BY frame))
+        SELECT period, min(frame) AS first, max(frame) AS last, count(*) AS n, any_value(t0) AS t0,
+               max(abs(period_time_s - t0 - (frame - f0) / {float(fps)})) AS drift
+        FROM f GROUP BY period ORDER BY period""")
+
+
+@R._memo
+def players(db, mid: int, period: int) -> pd.DataFrame:
+    """Everyone with a position in the half, home team first, by shirt number: player_id, team (0 home, 1 away),
+    number, name, role (SkillCorner's label) and match_role (the tracking role in this match, where read)."""
+    h = halves(db, mid)[period]
+    m = R.info(db, mid)
+    ids = db.df("SELECT DISTINCT player_id FROM positions WHERE match_id = ? AND frame BETWEEN ? AND ?",
+                [int(mid), h.first, h.last]).player_id
+    lu = FR.lineup(db, mid)
+    lu = lu[lu.player_id.isin(ids)].copy()
+    lu["team"] = (lu.team_id != m.home_id).astype(int)
+    lu["match_role"] = _match_roles(db, mid, lu)
+    lu = lu.sort_values(["team", "number"], na_position="last")
+    return lu.rename(columns={"player": "name"})[["player_id", "team_id", "team", "number", "name", "role",
+                                                  "match_role"]].reset_index(drop=True)
+
+
+def _match_roles(db, mid: int, lu: pd.DataFrame) -> pd.Series:
+    """The tracking role per player (`formation_detect.match_roles`), NaN where it isn't read (e.g. no events)."""
+    from . import formation_detect as FD
+    if not R.supported(db):
+        return pd.Series(np.nan, index=lu.index)
+    roles = pd.concat([FD.match_roles(db, int(t), (int(mid),)) for t in lu.team_id.unique()], ignore_index=True)
+    look = dict(zip(roles.player_id, roles.role)) if len(roles) else {}
+    return lu.player_id.map(look)
+
+
+def _grid(values: pd.Series, fi: np.ndarray, pj: np.ndarray, n: int, p: int, digits: int,
+          empty: np.ndarray | None = None) -> list:
+    """n rows of p values (None where missing); rows flagged in `empty` become a single None."""
+    g = np.full((n, p), np.nan)
+    g[fi, pj] = values.to_numpy(float)
+    g = np.round(g, digits)
+    out = g.astype(object)
+    out[np.isnan(g)] = None
+    if digits == 0:
+        out[~np.isnan(g)] = g[~np.isnan(g)].astype(int)
+    rows = out.tolist()
+    if empty is not None:
+        rows = [None if e else r for r, e in zip(rows, empty)]
+    return rows
+
+
+def _ball_rows(fr: pd.DataFrame) -> list:
+    """[x, y, z, seen] per frame, or None where the ball has no position. Seen is kept apart from the position because
+    an estimated ball is drawn differently: its path between sightings is SkillCorner's guess (17 Nov: Ben saw the
+    ball curve "for no reason"; the long smooth arcs were estimated stretches)."""
+    det = fr["ball_detected"] if "ball_detected" in fr else pd.Series(pd.NA, index=fr.index)
+    out = []
+    for x, y, z, d in zip(fr.ball_x, fr.ball_y, fr.ball_z, det):
+        if pd.isna(x) or pd.isna(y):
+            out.append(None)
+            continue
+        out.append([round(float(x), 2), round(float(y), 2), None if pd.isna(z) else round(float(z), 2),
+                    None if pd.isna(d) else int(bool(d))])
+    return out
+
+
+@functools.lru_cache(maxsize=CHUNK_CACHE)
+def chunk_json(db, mid: int, period: int, k: int) -> str:
+    """Chunk k of the half as a JSON string (immutable, so the cached copy can't be changed by a caller):
+    {k, f0, n, p, x, y, seen, unseen, speed, ball, cam}. `p` lists the players (indexes into `players()`) with a
+    position somewhere in the chunk; each frame's row holds a value per player in `p`, or is null when the frame has
+    no positions at all (a broadcast replay or camera cut). Both keep the payload small: 26% of Cup frames have no
+    positions, and second halves list ten more players than are ever on the pitch at once (17 Nov: a second-half
+    payload was 767 KB with full rows, against a 600 KB target). Positions to the centimetre; speed in m/s to 0.1;
+    unseen seconds to 0.1 (null when not known); ball [x, y, z, seen] (seen 1 when the camera saw it, 0 when
+    SkillCorner estimated it, null when the source doesn't say) or null; cam the camera view's corners."""
+    h = halves(db, mid)[period]
+    f0, f1 = h.chunk_range(k)
+    pos, fr = FR.window(db, mid, f0, f1)
+    n = f1 - f0 + 1
+    if len(fr) != n or (fr.frame.to_numpy() != np.arange(f0, f1 + 1)).any():
+        raise ValueError(f"match {mid} frames {f0}-{f1}: {len(fr)} rows, not every frame")
+    pl = players(db, mid, period)
+    index = {int(p): j for j, p in enumerate(pl.player_id)}
+    pos = pos[pos.player_id.isin(index)]
+    present = sorted({index[int(p)] for p in pos.player_id.unique()})
+    col = {j: q for q, j in enumerate(present)}
+    fi = (pos.frame.to_numpy() - f0).astype(int)
+    pj = np.array([col[index[int(p)]] for p in pos.player_id], dtype=int)
+    p = len(present)
+    empty = np.ones(n, dtype=bool)
+    empty[fi] = False
+    seen = _grid(pos.seen, fi, pj, n, p, 0, empty)
+    unseen = _grid(pos.unseen_s.where(pos.seen == 0, 0.0), fi, pj, n, p, 1, empty)
+    ball = _ball_rows(fr)
+    cam_cols = list(FR.CAMERA)
+    cam = (_grid(pd.Series(fr[cam_cols].to_numpy(float).ravel()), np.repeat(np.arange(n), 8),
+                 np.tile(np.arange(8), n), n, 8, 1))
+    cam = [None if all(v is None for v in row) else row for row in cam]
+    return json.dumps({
+        "k": int(k), "f0": int(f0), "n": int(n), "p": present,
+        "x": _grid(pos.x, fi, pj, n, p, 2, empty), "y": _grid(pos.y, fi, pj, n, p, 2, empty), "seen": seen,
+        "unseen": unseen, "speed": _grid(pos.speed, fi, pj, n, p, 1, empty), "ball": ball, "cam": cam,
+    }, separators=(",", ":"))
+
+
+def chunks_around(h: Half, frame: int) -> list[int]:
+    """The chunk holding `frame` and one either side (inside the half)."""
+    k = h.chunk_of(frame)
+    return [c for c in (k - 1, k, k + 1) if 0 <= c < h.n_chunks]
+
+
+@R._memo
+def runs(db, mid: int, period: int) -> pd.DataFrame:
+    """The half as runs of frames: f0, f1, kind (HOME_BALL, AWAY_BALL, NO_BALL, or NO_TRACKING, which wins)."""
+    m = R.info(db, mid)
+    h = halves(db, mid)[period]
+    ball = (f"WHEN possession_team_id = {m.home_id} THEN {HOME_BALL} "
+            f"WHEN possession_team_id = {m.away_id} THEN {AWAY_BALL} "
+            if "possession_team_id" in FR._columns(db, "frames") else "")
+    return db.df(f"""
+        WITH f AS (SELECT frame, CASE WHEN is_empty THEN {NO_TRACKING} {ball}ELSE {NO_BALL} END AS kind
+                   FROM frames WHERE match_id = ? AND frame BETWEEN ? AND ?),
+             g AS (SELECT frame, kind, frame - row_number() OVER (PARTITION BY kind ORDER BY frame) AS grp FROM f)
+        SELECT min(frame) AS f0, max(frame) AS f1, kind FROM g GROUP BY kind, grp ORDER BY f0""",
+                 [int(mid), h.first, h.last])
+
+
+def to_tracking(x, y, direction: int):
+    """Attacking-frame coordinates (the team attacks +x) to the tracking frame, for a team attacking `direction`."""
+    return x * direction, y * direction
+
+
+@R._memo
+def markers(db, mid: int, period: int) -> pd.DataFrame:
+    """Key events in the half for the strip, in time order: f (the event's frame), t (MARKER_TYPES key), team (0/1),
+    label ('#9 Name, shot, 34:12'), arrow x0, y0, x1, y1 in the tracking frame (NaN when none) and f1 (last frame
+    the arrow is drawn). Empty when the source has no SkillCorner-style events."""
+    cols = ["f", "t", "team", "label", "x0", "y0", "x1", "y1", "f1", "event_id"]
+    if not R.supported(db):
+        return pd.DataFrame(columns=cols)
+    h = halves(db, mid)[period]
+    m = R.info(db, mid)
+    hold = int(ARROW_HOLD_S * h.fps)
+    team = lambda tid: 0 if int(tid) == m.home_id else 1   # noqa: E731
+    lu = FR.lineup(db, mid)
+    name = {int(r.player_id): r.label for r in lu.itertuples()}
+    rows = []
+
+    def add(f, t, tm, who, x0=np.nan, y0=np.nan, x1=np.nan, y1=np.nan, f1=None, eid=None, what=None):
+        lead = name.get(int(who), "unknown") if pd.notna(who) else "unknown"
+        rows.append({"f": int(f), "t": t, "team": tm, "label": f"{lead}, {what or MARKER_TYPES[t]}, {h.clock(f)}",
+                     "x0": x0, "y0": y0, "x1": x1, "y1": y1, "f1": int(f1 if f1 is not None else f + hold),
+                     "event_id": eid})
+
+    def inside(df, col="frame"):
+        return df[(df.period == period) & df[col].between(h.first, h.last)]
+
+    goal_x = m.length / 2
+    shots = inside(R.shots(db, mid))
+    for r in shots.itertuples():
+        tm = team(r.team_id)
+        x0, y0 = to_tracking(r.x, r.y, h.team_dir(tm))
+        gx, gy = to_tracking(goal_x, 0.0, h.team_dir(tm))
+        add(r.frame, "goal" if r.goal else "shot", tm, r.player_id, x0, y0, gx, gy, eid=r.event_id)
+    goals = inside(R.goals(db, mid))
+    for r in goals[~goals.event_id.isin(shots.event_id) | goals.own_goal].itertuples():   # own goals, unshot goals
+        add(r.frame, "goal", team(r.team_id), r.player_id, eid=r.event_id,
+            what="own goal" if r.own_goal else "goal")
+    p = inside(R.passes(db, mid))
+    p = p[p.first_line_break | p.second_last_line_break | p.last_line_break]
+    for r in p.itertuples():
+        tm = team(r.team_id)
+        x0, y0 = to_tracking(r.x0, r.y0, h.team_dir(tm))
+        x1, y1 = to_tracking(r.x1, r.y1, h.team_dir(tm))
+        add(r.frame, "line_break", tm, r.player_id, x0, y0, x1, y1, eid=r.event_id)
+    starts = ", ".join(f"'{s}'" for s in R.REGAIN_STARTS)
+    ev = db.df(f"""SELECT event_id, frame_start, frame_end, period, team_id, player_id, start_x, start_y, end_x, end_y,
+                          CASE WHEN type = 'off_ball_run' THEN 'run_behind' ELSE 'regain' END AS t
+                   FROM events WHERE match_id = ? AND period = ? AND frame_start BETWEEN ? AND ?
+                     AND ((type = 'off_ball_run' AND subtype = 'behind')
+                          OR (type = 'player_possession' AND start_type IN ({starts})))""",
+               [int(mid), int(period), h.first, h.last])
+    for r in ev.itertuples():
+        if r.t == "run_behind":
+            add(r.frame_start, "run_behind", team(r.team_id), r.player_id, r.start_x, r.start_y, r.end_x, r.end_y,
+                f1=max(int(r.frame_end), int(r.frame_start) + hold), eid=r.event_id)
+        else:
+            add(r.frame_start, "regain", team(r.team_id), r.player_id, eid=r.event_id)
+    out = pd.DataFrame(rows, columns=cols)
+    return out.sort_values(["f", "t"], kind="stable").reset_index(drop=True)
+
+
+@functools.lru_cache(maxsize=16)
+def strip_data(db, mid: int) -> dict:
+    """The match strip for the player, the whole match (17 Nov: a strip of one half showed Ben 3 of a match's 5
+    goals): halves [{period, first, last, clock0}], runs [[f0, f1, kind]] covering each half, and markers
+    [{f, t, team, label, a, f1, p}] with p the marker's period. Cached and shared: read it, never change it (it goes
+    straight into the payload)."""
+    arrow = lambda row: None if pd.isna(row.x0) or pd.isna(row.x1) else [   # noqa: E731
+        round(float(row.x0), 2), round(float(row.y0), 2), round(float(row.x1), 2), round(float(row.y1), 2)]
+    out = {"halves": [], "runs": [], "markers": []}
+    for period, h in sorted(halves(db, mid).items()):
+        out["halves"].append({"period": period, "first": h.first, "last": h.last, "clock0": h.clock0})
+        out["runs"] += runs(db, mid, period)[["f0", "f1", "kind"]].astype(int).values.tolist()
+        out["markers"] += [{"f": int(row.f), "t": row.t, "team": int(row.team), "label": row.label, "a": arrow(row),
+                            "f1": int(row.f1), "p": period} for row in markers(db, mid, period).itertuples()]
+    return out
+
+
+def _plain(v):
+    return None if v is None or (isinstance(v, float) and np.isnan(v)) or v is pd.NA else v
+
+
+def payload(db, mid: int, period: int, around: int, *, version: str, seek: dict | None, opts: dict,
+            style: dict) -> dict:
+    """The player's payload (`pitchside.player.PAYLOAD_KEYS`) for one half, with the chunks around frame `around`.
+    `version` names the data (the source's cache fingerprint) so the player never mixes chunks from two versions."""
+    h = halves(db, mid)[period]
+    m = R.info(db, mid)
+    pl = players(db, mid, period)
+    return {
+        "id": f"{version}:{int(mid)}:{int(period)}", "fps": h.fps, "length": m.length, "width": m.width,
+        "first": h.first, "last": h.last, "clock0": h.clock0, "period": int(period), "home_dir": h.home_dir,
+        "chunk_len": h.chunk_len, "teams": [m.home, m.away],
+        "players": [{"id": int(r.player_id), "team": int(r.team),
+                     "number": None if pd.isna(r.number) else int(r.number), "name": _plain(r.name),
+                     "role": _plain(r.role), "match_role": _plain(r.match_role)} for r in pl.itertuples()],
+        "chunks": [{"k": k, "data": chunk_json(db, mid, period, k)} for k in chunks_around(h, around)],
+        "strip": strip_data(db, mid), "seek": seek, "opts": opts, "style": style,
+    }
+
+
+def half_of(db, mid: int, frame: int) -> Half | None:
+    """The half holding `frame`, or None (half-time, or outside the match)."""
+    return next((h for h in halves(db, mid).values() if h.first <= int(frame) <= h.last), None)
+
+
+@R._memo
+def _team_mids(db, team_id: int) -> tuple:
+    return tuple(int(m) for m in db.df(f"SELECT DISTINCT match_id FROM lineups WHERE team_id = {int(team_id)}")
+                 .sort_values("match_id").match_id)
+
+
+@R._memo   # asked again on every rerun of the Playback section's fragment (each new chunk, each stop)
+def moment(db, mid: int, frame: int) -> dict:
+    """What the takeaways under the pitch say about one frame (football/takeaways.py `moment`):
+    - clock, half, possession team and how long it has had the ball (from the strip's runs), the player on the ball
+      (the player possession event covering the frame);
+    - the defending team's back line: the deepest line of its ten outfield players' shape at this frame
+      (`formation_detect.match_lines`, the same reading as the Formations pitches), in metres from halfway in its
+      attacking frame, against its average in this out-of-possession phase over its matches (`role_lines`, the
+      Formations strips' figure), and how many of those players are estimated;
+    - how many defending outfield players are goal-side of the ball.
+    Missing pieces are None (no possession, no tracking, fewer than ten outfield players)."""
+    from . import formation_detect as FD
+    m = R.info(db, mid)
+    h = half_of(db, mid, frame)
+    out = {"frame": int(frame), "clock": None, "period": None, "tracked": False, "team": None, "team_name": None,
+           "held_s": None, "since_cut": False, "carrier": None, "phase_out": None, "defending": None, "back_line": None,
+           "usual_back_line": None, "usual_key": None, "estimated": None, "outfield": None, "goal_side": None}
+    if h is None:
+        return out
+    out.update(clock=h.clock(frame), period=h.period)
+    fr = db.df(f"SELECT * FROM frames WHERE match_id = {int(mid)} AND frame = {int(frame)}").iloc[0]
+    team = fr.get("possession_team_id")
+    team = None if team is None or pd.isna(team) else int(team)
+    out["phase_out"] = fr.get("phase_out_of_possession") if pd.notna(fr.get("phase_out_of_possession")) else None
+    if team is not None:
+        r = runs(db, mid, h.period)
+        run = r[(r.f0 <= frame) & (r.f1 >= frame)]
+        if len(run) and int(run.kind.iloc[0]) in (HOME_BALL, AWAY_BALL):
+            start = int(run.f0.iloc[0])
+            out["held_s"] = (int(frame) - start) / h.fps
+            # who had the ball during a broadcast cut isn't known, so the count starts when tracking resumed
+            before = r[r.f1 == start - 1]
+            out["since_cut"] = bool(len(before) and int(before.kind.iloc[0]) == NO_TRACKING)
+        out.update(team=team, team_name=m.name(team))
+        if R.supported(db):
+            c = db.df(f"""SELECT player_id FROM events WHERE match_id = {int(mid)} AND type = 'player_possession'
+                          AND team_id = {team} AND frame_start <= {int(frame)} AND frame_end >= {int(frame)}
+                          ORDER BY frame_start DESC LIMIT 1""")
+            if len(c):
+                lu = FR.lineup(db, mid)
+                out["carrier"] = dict(zip(lu.player_id, lu.label)).get(int(c.player_id.iloc[0]))
+    pos, _ = FR.window(db, mid, frame, frame)
+    out["tracked"] = len(pos) > 0
+    if team is None or not len(pos) or pd.isna(fr.ball_x):
+        return out
+    defending = m.away_id if team == m.home_id else m.home_id
+    gk = set(db.df(f"SELECT player_id FROM lineups WHERE match_id = {int(mid)} AND is_goalkeeper").player_id)
+    d = pos[(pos.team_id == defending) & ~pos.player_id.isin(gk)]
+    side = h.team_dir(0 if defending == m.home_id else 1)
+    x, y = d.x.to_numpy(float) * side, d.y.to_numpy(float) * side
+    bx = float(fr.ball_x) * side
+    out.update(defending=m.name(defending), outfield=len(d), estimated=int((d.seen == 0).sum()),
+               goal_side=int((x < bx).sum()))
+    if len(d) == 10:
+        lines = FD.match_lines(x, y)
+        if lines.get("slots") is not None:
+            back = [xi for xi, s in zip(x, lines["slots"]) if str(s).startswith("1")]
+            out["back_line"] = float(np.mean(back)) if back else None
+    key = FD.PHASE_KEY.get(out["phase_out"], "Out of possession")
+    ln = FD.role_lines(FD.role_shapes(db, defending, _team_mids(db, defending))[0])
+    row = ln[ln.key == key]
+    if not len(row):
+        key, row = "Out of possession", ln[ln.key == "Out of possession"]
+    if len(row):
+        out.update(usual_back_line=float(row.back_line.iloc[0]), usual_key=key)
+    return out

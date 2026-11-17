@@ -39,3 +39,37 @@ def test_add_compare_keeps_newest_three():
     for p in (1, 2, 3, 4, 2):
         nav.add_compare("pl_compare_cup", p)
     assert st.session_state["pl_compare_cup__sel"] == [3, 4, 2]
+
+
+def test_every_fragment_that_can_switch_page_leaves_first():
+    """A button in a fragment reruns only the fragment, so main.py never switches page: a fragment that uses nav (an
+    action bar, Back) or report_ui's charts (whose clicks show an action bar) must start with nav.leave_fragment()
+    (17 Nov: the pitch view's "Player report" did nothing). Streamlit's AppTest reruns the whole script on a click,
+    so this can't be caught by running the page. (The Table and SQL pages' CSV fragments use neither.)"""
+    import ast
+    from pathlib import Path
+    app = Path(nav.__file__).parent
+    missing = []
+    for f in sorted(app.rglob("*.py")):
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.FunctionDef) and any(
+                    ast.unparse(d).endswith("fragment") or ast.unparse(d).startswith("st.fragment")
+                    for d in node.decorator_list):
+                body = [b for b in node.body if not (isinstance(b, ast.Expr) and isinstance(b.value, ast.Constant))]
+                uses = {n.value.id for n in ast.walk(node) if isinstance(n, ast.Attribute)
+                        and isinstance(n.value, ast.Name)}
+                if not uses & {"nav", "UI"}:
+                    continue
+                if not body or ast.unparse(body[0]) != "nav.leave_fragment()":
+                    missing.append(f"{f.name}:{node.lineno} {node.name}")
+    assert not missing, missing
+
+
+def test_play_opens_the_match_report_on_playback_at_a_frame():
+    _reset()
+    nav.here("views/player.py", "Player report")
+    nav.play("cup", 7, 12345)
+    assert st.session_state[nav.PENDING] == ("views/report.py", {"match": "7"})
+    assert st.session_state["rp_match_cup"] == 7 and st.session_state["rp_view_cup"] == "Playback"
+    assert st.session_state["nav__goto_cup"] == 12345
+    assert st.session_state[nav.STACK][-1]["page"] == "views/player.py"      # Back returns to where it came from

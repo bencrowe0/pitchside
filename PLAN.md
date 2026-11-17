@@ -167,13 +167,13 @@ Five levels, each keyed so it can't serve stale data:
    - the current match's frame-sorted positions held in an LRU of 2 matches.
 4. **Reruns kept small:** `st.fragment` around the pitch view, event finder and timeline, so a widget there reruns
    only that fragment, not the page. Sidebar state lives in `st.session_state`.
-5. **Browser:** a window's payload is sent once (about 300 frames × 23 objects). Playing, scrubbing, speed changes and
-   overlay toggles run in JavaScript with no Python rerun. Overlay geometry is computed in the browser per frame, and
-   each payload is cached by (match, window, columns) on the Python side.
+5. **Browser:** the player gets 30 s chunks of frames, never the whole match (phase 2, "Loading"). Playing, scrubbing,
+   speed changes and overlay toggles run in JavaScript with no Python rerun. Overlay geometry is computed in the browser
+   per frame, and each chunk is cached by (fingerprint, match, chunk) on the Python side.
 
 Targets (checked in verification):
 - opening a match: under 1 s once its cache is built;
-- loading a ±5 s window: under 200 ms;
+- building a 30 s chunk: under 100 ms; a payload of three chunks: under 600 KB;
 - table and explore pages on all 20 matches' positions (about 19 M rows): DuckDB aggregates only, never the full table
   in pandas.
 
@@ -216,7 +216,8 @@ CLAUDE.md "Decisions".
   - choices survive page switches (`keep_state`) and closing the browser (`prefs`);
   - changing a default means a new key suffix (e.g. `_labels2`), so an old saved value can't override it.
 - **Keys:**
-  - each page's persisted widgets share one prefix (`rp_`, `pl_`, `tm_`; new: `pv_` for the pitch view);
+  - each page's persisted widgets share one prefix (`rp_`, `pl_`, `tm_`; Playback, inside the match report, uses
+    `rp_pb_`);
   - selectable charts and tables start `ch_`, and buttons `btn_`, so `keep_state` doesn't swallow them.
 - **The subject is in the URL** (`nav.url_subject` before the selector, `nav.url_write` after it), so the browser's
   back button steps through what was opened and a bookmark reopens it.
@@ -366,6 +367,12 @@ When: Claude's suggestion (17 Nov) is to start phase 2 once the Cup question is 
 first and the player supports its EDA. Ben decides.
 
 **Phase 2: pitch view and playback** (feature 5 without overlays)
+- **Status (17 Nov):** built up to C2: the spike, `style.py`, the window contracts and `football/window.py`, the
+  chunked player with the match strip and navigation, the pitch view and its takeaways, with tests. After Ben's first
+  look (17 Nov) the pitch view became the match report's **Playback** section (`app/playback_ui.py`) instead of its
+  own page: playback is always one match, and the report already picks it, keeps it in the URL and has Back. Ways in
+  open it with `nav.play(source, match, frame)`. Left: the ways in ("Play this moment" in the reports, the event
+  finder, player focus moments). The decisions made while building are in CLAUDE.md (17 Nov entries).
 - **Spike first, at most half a day:** a minimal `st.components.v2` component playing 100 frames of 23 dots with
   play/pause and speed. The spike must also show three things:
   1. the component takes the style tokens and the shared hover style;
@@ -380,10 +387,31 @@ first and the player supports its EDA. Ben decides.
   - required columns: frame, time, period, player id, team id, shirt number, `x_s`/`y_s`, `unseen_s`, and the ball's
     x, y, z and detected flag;
   - optional columns: speed, facing;
-  - `football/window.py` packs it into the JSON payload as compact arrays. It reads the frame-sorted cache from phase 1
-    and is memoised per fingerprint. Target: under 200 ms for ±5 s.
-- **Page `views/pitch.py`, "Pitch view"** (widget prefix `pv_`):
-  - the URL holds `?match=&frame=&span=` (and `&event=` when opened from one), so back and bookmarks work;
+  - `football/window.py` packs it into the player's payload in 30 s chunks (below). It reads the frame-sorted cache
+    from phase 1 and is memoised per fingerprint.
+- **Loading (measured 17 Nov on match 1874553):** reading is cheap and the browser payload isn't, so the player is fed
+  in chunks:
+  - reading from the frame-sorted cache takes 23–35 ms for any span up to a half (DuckDB reads only the row groups
+    holding those frames; the whole match is 57 ms), so reading isn't what costs;
+  - the payload grows with the span: about 5.4 KB per second of play. 10 s is 54 KB and 11 ms to build; 60 s is
+    327 KB and 38 ms; 5 min is 1.6 MB and 182 ms; a half is 20 MB and 14 s. Sending a whole match is ruled out;
+  - so playback runs on **30 s chunks aligned on frame numbers** (chunk k is frames 300k to 300k + 299 at 10 fps).
+    Each chunk is built once and cached with `st.cache_data`, keyed (fingerprint, match, chunk). The payload carries
+    the chunk holding the playhead and one either side (90 s, about 490 KB);
+  - when the playhead enters a new chunk, the player sends its number to Python (a state value, like `frame`). Python
+    sends the shifted set, and the 30 s ahead is already in the browser, so playback never waits. Positions are keyed
+    by frame number and the payload id is (match, half), so a new set never resets playback;
+  - the scrubber covers the whole half. Scrubbing into frames not loaded yet shows "loading" and holds the clock until
+    they arrive: time held, never skipped;
+  - a rerun with the same chunks resends nothing large: Streamlit keeps messages of 10 KB or more in the browser by
+    hash (`global.minCachedMessageSize`, `runtime/forward_msg_cache.py`) and sends a reference;
+  - each chunk set stays inside one half, with frames that have no tracking kept as empty rows. `check_payload`
+    rejects any gap in the frame numbers, because the timing rule counts frames as time;
+  - JSON with positions to the centimetre. v2 can also send a DataFrame as an Arrow blob; that's only worth it if
+    chunks grow, after measuring the browser's parse time.
+- **Match report section "Playback"** (`app/playback_ui.py`, widget prefix `rp_pb_`; was the page `views/pitch.py`
+  with prefix `pv_` until 17 Nov):
+  - the URL holds `?match=&frame=` (and `&event=` when opened from one; `span` was dropped on 17 Nov: chunks play on through the half, so a moment needs no span), so back and bookmarks work;
   - `report_ui.hero` shows the match, the score at that moment, the clock and the phase of play as chips;
   - **the player sits in a card:**
     - dots in the team pair with the shirt number inside;
@@ -395,7 +423,30 @@ first and the player supports its EDA. Ben decides.
     and seconds unseen;
   - **controls:** play/pause, a scrubber, and the speed slider (0.1×–10× on a log scale, 1× in the middle, driven by
     the real clock: at speed s the player shows the data frame at elapsed time × fps × s, with drawing capped at the
-    screen's refresh rate). The window is ±5 s and widens to ±30 s;
+    screen's refresh rate). Playback covers the whole half, loaded in chunks as above;
+  - **getting around the match** (Ben, 17 Nov), all in the browser. Only a jump into a chunk that isn't loaded asks
+    Python for anything:
+    - **match strip** under the pitch, the whole match at a glance (both halves side by side; the other half dimmed,
+      and a click or event jump there switches half: 17 Nov, a one-half strip showed Ben 3 of 5 goals):
+      - possession as a band in the team colours;
+      - stretches with no tracking in grey;
+      - markers for goals (⚽), shots, line-breaking passes, runs in behind and regains, with the types to show ticked
+        beside it;
+      - hover a marker for "#9 Name, shot, 34:12"; click anywhere on the strip to go there;
+    - **jump to a key event:** a marker click, or the previous and next buttons (keys `[` `]`), lands a lead-in before
+      the event: 5, 10 or 30 s (30 s by default, Ben's figure). "Stop at the event" (on by default) pauses on the
+      event's frame, so the lead-in plays and the moment holds for a look;
+    - **skip:** −10 s and +10 s buttons; keys ← → for 5 s, Shift+← → for 30 s, and `,` `.` for one frame while paused;
+    - **speed:** the 0.1×–10× slider. Double-click it for 1×; keys `<` `>` step through 0.25×, 0.5×, 1×, 2× and 4×;
+    - **skip stretches with no tracking** (on by default): playback jumps over broadcast replays and camera cuts, and
+      the clock shows the jump. 26% of Cup frames have no tracking, so this saves about a quarter of the watching;
+    - **go to a time:** first or second half, and a box that takes a match time such as "63:20";
+    - **replay** (key R): back to the lead-in of the last event jumped to;
+    - keys work only while the player has focus (clicked or tabbed into), so they never take keys from a text box;
+    - **cost (measured 17 Nov):** the strip's data is about 590 possession and tracking runs plus about 200 key events
+      per match: 29 KB, built in 30 ms, once per match and cached. A jump within the 90 s already loaded is instant; one
+      further away loads its chunks in a single Python rerun (about 0.1 s, then cached). Target: under 300 ms from
+      click to picture;
   - **pausing** reports the frame to Python and updates the URL. Clicking a dot reports `("player", id)`, which opens
     `nav.action_bar` (player report, "player focus, this match", compare);
   - **takeaways** under the card (`takeaways.moment`), each with a number:
@@ -416,9 +467,13 @@ first and the player supports its EDA. Ben decides.
   d3 / d3-delaunay (vendored with their licences) go in the README's "Credits and sources".
 - **Tests:**
   - the window contract: frame count, 22 on-pitch players, metres, `unseen_s` ≥ 0;
-  - a cap on the payload's size;
+  - a cap on the payload's size (600 KB for three chunks) and on a chunk's build time;
   - the timing rule mirrored in Python: 1× → 10 data frames a second, 0.1× → 1, 10× → 100 shown at ≤ 60 fps;
   - a moment's URL round-trips through `nav`;
+  - navigation under node, like the timing: the lead-in lands on the right frame; next and previous follow the ticked
+    types; skipping stretches with no tracking lands on the first tracked frame; keys don't fire while a text box has
+    focus;
+  - the match strip's payload stays under 100 KB for every Cup match (both halves), and every goal found is on it;
   - the new view in `test_layout`, and opening a moment in `test_pages`.
 - **Confer:** C2 is Ben's first look at the pitch view (style and controls) before the ways in are wired into all
   three reports.

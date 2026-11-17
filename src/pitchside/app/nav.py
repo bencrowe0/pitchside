@@ -58,6 +58,13 @@ def _params(page: str, state: dict) -> dict:
     return {}
 
 
+def play(source: str, match_id: int, frame: int) -> None:
+    """Button callback: open match `match_id` on the match report's Playback section at `frame` (app/playback_ui.py
+    turns `nav__goto_<source>` into a seek)."""
+    go("match", {f"rp_match_{source}": int(match_id), f"rp_view_{source}": "Playback",
+                 f"nav__goto_{source}": int(frame)})
+
+
 def back() -> None:
     stack = st.session_state.get(STACK) or []
     if not stack:
@@ -75,6 +82,14 @@ def run_pending() -> None:
         if params:
             st.session_state[f"nav__url_{next(iter(params))}"] = int(next(iter(params.values())))
         st.switch_page(page, query_params=params or None)
+
+
+def leave_fragment() -> None:
+    """Call first in every `st.fragment`. A button inside a fragment (an action bar) reruns only the fragment, which
+    never reaches main.py's `run_pending()`, so a page switch it asked for would wait for the next full run: start that
+    run now (found 17 Nov: "Player report" in playback did nothing; tests/test_nav.py checks every fragment)."""
+    if st.session_state.get(PENDING):
+        st.rerun()
 
 
 def url_subject(param: str, key: str, options) -> None:

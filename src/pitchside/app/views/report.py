@@ -1,5 +1,6 @@
 """Match report page: one match, in sections (only the chosen one is computed).
 - Overview: score and match facts with comparison bars, game control, xThreat flow, threat leaders.
+- Playback: the match on a pitch, any half at any speed, with the whole match on a strip (`app/playback_ui.py`).
 - In possession / Out of possession / Shots: the two teams side by side, each chart with 2-4 takeaways.
 - Player focus: one player in this match (his numbers with ranks, his actions highlighted on the match charts).
 - One figure: the whole report as one image, to download and share.
@@ -13,6 +14,7 @@ import streamlit as st
 
 from pitchside.app import match_charts as MC
 from pitchside.app import nav, sidebar, state, stats_cache
+from pitchside.app import playback_ui as PB
 from pitchside.app import report_ui as UI
 from pitchside.app.pitch import AWAY, HOME, Pitch
 from pitchside.app.widgets import init
@@ -47,11 +49,15 @@ nav.url_subject("match", f"rp_match_{name}", list(label))
 mid = int(c1.selectbox("Match", list(label), format_func=label.get, key=init(f"rp_match_{name}", default,
                                                                                list(label))))
 nav.url_write("match", mid)
-SECTIONS = ["Overview", "In possession", "Out of possession", "Formations", "Shots", "Player focus",
+SECTIONS = ["Overview", PB.SECTION, "In possession", "Out of possession", "Formations", "Shots", "Player focus",
             "One figure"]
+if PB.bookmarked(db, mid):          # a bookmark or back/forward to a moment opens on Playback
+    st.session_state[f"rp_view_{name}"] = PB.SECTION
 with c2:
     st.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
     sec = UI.section("Section", SECTIONS, f"rp_view_{name}")
+if sec != PB.SECTION:
+    PB.leave()
 
 summary, check = _summary(state.config_arg(), name, state.source(name).cache.fp, mid, R.VERSION)
 m = R.info(db, mid)
@@ -123,6 +129,10 @@ if sec == "Overview":
         st.dataframe(table, hide_index=True, width="stretch",
                      column_config={"Definition": st.column_config.TextColumn(width="large")})
 
+elif sec == PB.SECTION:
+    PB.render(name, db, state.source(name), mid)
+
+# ---------------------------------------------------------------------------------------------------------------------
 elif sec == "In possession":
     UI.heading("Pass networks", "hover a player or a link; click a player to open him")
     nets = {t: FR.network(db, mid, t) for t in (m.home_id, m.away_id)}

@@ -31,7 +31,14 @@ CONTRACTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "links": (("a", "b", "n"), ("n_ab", "n_ba", "xthreat")),
     "shape": (("player_id", "number", "player", "x", "y"), ("sd_x", "sd_y", "role", "minutes", "seen_share")),
     "engagements": (("team_id", "player_id", "number", "player", "minute", "x", "y", "outcome"), ("subtype",)),
+    # playback (football/window.py): tracking in the fixed tracking frame, not the attacking frame
+    "window": (("frame", "player_id", "team_id", "x", "y", "seen"), ("unseen_s", "speed")),
+    "window_frames": (("frame", "period", "period_time_s", "ball_x", "ball_y", "is_empty"),
+                      ("ball_z", "ball_detected", "possession_team_id", "x_top_left", "y_top_left", "x_top_right", "y_top_right",
+                       "x_bottom_right", "y_bottom_right", "x_bottom_left", "y_bottom_left")),
 }
+CAMERA = ("x_top_left", "y_top_left", "x_top_right", "y_top_right", "x_bottom_right", "y_bottom_right",
+          "x_bottom_left", "y_bottom_left")
 
 OUTCOMES = {  # shot outcome -> label, in drawing order (goals last, on top)
     "blocked_or_play_on": "Blocked, saved or play on",
@@ -60,6 +67,32 @@ def label(number, player) -> str:
         return f"#{int(number)} {name}"
     except (TypeError, ValueError):
         return name
+
+
+# -- tracking windows (any source with the standard tracking model) --------------------------------------------------
+@R._memo
+def _columns(db, view: str) -> frozenset:
+    return frozenset(db.columns(view).column_name)
+
+
+def window(db, mid: int, f0: int, f1: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Tracking for frames f0..f1 of one match, in the tracking frame (fixed ends; `matches.home_side_<period>` says
+    which way each team attacks): one row per player per frame (`window` contract: smoothed `x_s`/`y_s` where the
+    source has them, `seen` from `detected`, never from `unseen_s`, which can be NULL for an estimated player) and
+    one row per frame (`window_frames`, every frame in the range, including those with no positions).
+    Reads only the frame range: positions sorted by frame let DuckDB skip to it (17 Nov: any span up to a half,
+    23-35 ms)."""
+    pc, fc = _columns(db, "positions"), _columns(db, "frames")
+    xy = "x_s AS x, y_s AS y" if {"x_s", "y_s"} <= pc else "x, y"
+    opt = [c for c in ("unseen_s", "speed") if c in pc]
+    pos = db.df(f"""SELECT frame, player_id, team_id, {xy}, detected::INT AS seen{''.join(', ' + c for c in opt)}
+                    FROM positions WHERE match_id = ? AND frame BETWEEN ? AND ? ORDER BY frame, player_id""",
+                [int(mid), int(f0), int(f1)])
+    fopt = [c for c in CONTRACTS["window_frames"][1] if c in fc]
+    fr = db.df(f"""SELECT frame, period, period_time_s, ball_x, ball_y, is_empty{''.join(', ' + c for c in fopt)}
+                   FROM frames WHERE match_id = ? AND frame BETWEEN ? AND ? ORDER BY frame""",
+               [int(mid), int(f0), int(f1)])
+    return check(pos, "window"), check(fr, "window_frames")
 
 
 # -- builders (SkillCorner model) ------------------------------------------------------------------------------------

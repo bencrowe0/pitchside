@@ -10,16 +10,8 @@ import plotly.graph_objects as go
 import plotly.io as pio
 import streamlit as st
 
-BG = "#141821"          # page
-PANEL = "#1c2230"       # sidebar, cards, inputs
-PANEL_2 = "#252c3d"     # headers, hover
-CARD = "#181d29"        # chart cards on the report pages (charts draw on a transparent paper)
-LINE = "#2f3749"        # borders, grid
-TEXT = "#e7eaf1"
-MUTED = "#8d96ab"
-ACCENT = "#3ccf6e"      # FM-style green
-ACCENT_2 = "#f2c14e"    # gold for secondary highlights
-FONT = "Barlow Semi Condensed"
+from pitchside.style import ACCENT, ACCENT_2, BG, CARD, FONT, MUTED, PANEL, PANEL_2, TEXT  # noqa: F401 (re-exported)
+from pitchside.style import BORDER as LINE  # borders, grid
 
 STREAMLIT_THEME = {
     "theme.base": "dark", "theme.primaryColor": ACCENT, "theme.backgroundColor": BG,

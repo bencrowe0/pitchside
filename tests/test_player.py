@@ -1,0 +1,315 @@
+"""The playback component (pitchside/player): payload checks, the timing rule, and player.js's own rules run under
+node (timing, chunks, skips, jumps to key events, keys)."""
+import copy
+import json
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from pitchside import player as P
+
+
+def _chunk(k, f0, n, players=2):
+    return {"k": k, "data": json.dumps({
+        "k": k, "f0": f0, "n": n, "p": list(range(players)), "x": [[0.0] * players] * n, "y": [[0.0] * players] * n,
+        "seen": [[1, 0][:players] + [1] * max(0, players - 2)] * n,
+        "unseen": [[0.0, None][:players] + [0.0] * max(0, players - 2)] * n,
+        "speed": [[1.0] * players] * n, "ball": [[0.0, 0.0, 0.0, 1]] * n, "cam": [None] * n})}
+
+
+def _payload(players=2):
+    """A half of frames 100-104 in chunks of 3: chunk 0 = 100-102, chunk 1 = 103-104."""
+    return {
+        "id": "t", "fps": 10.0, "length": 105.0, "width": 68.0, "first": 100, "last": 104, "clock0": 0.0,
+        "period": 1, "home_dir": 1, "chunk_len": 3, "teams": ["Home", "Away"],
+        "players": [{"id": k, "team": k % 2, "number": k + 1, "name": f"P{k}"} for k in range(players)],
+        "chunks": [_chunk(0, 100, 3, players), _chunk(1, 103, 2, players)],
+        "strip": {"halves": [{"period": 1, "first": 100, "last": 104, "clock0": 0.0},
+                             {"period": 2, "first": 200, "last": 203, "clock0": 2700.0}],
+                  "runs": [[100, 101, 0], [102, 104, 3], [200, 203, 1]],
+                  "markers": [{"f": 101, "t": "shot", "team": 0, "label": "#1 P0, shot, 0:00", "a": None, "f1": 121,
+                               "p": 1},
+                              {"f": 201, "t": "goal", "team": 1, "label": "#2 P1, goal, 45:00", "a": None, "f1": 221,
+                               "p": 2}]},
+        "seek": {"frame": 102, "token": 1}, "opts": dict(P.DEFAULT_OPTS),
+        "style": {k: "#000" for k in P.STYLE_KEYS} | {"teams": ["#33BBEE", "#EE7733"]},
+    }
+
+
+def _edit_chunk(payload, i, **change):
+    c = json.loads(payload["chunks"][i]["data"])
+    c.update(change)
+    payload["chunks"][i]["data"] = json.dumps(c)
+
+
+def test_a_good_payload_passes():
+    P.check_payload(_payload())
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda p: p.pop("strip"), "missing"),
+    (lambda p: p.update(fps=0), "positive fps"),
+    (lambda p: p.update(first=200), "after last"),
+    (lambda p: p["players"][0].update(team=2), "team 0 or 1"),
+    (lambda p: p["style"].update(teams=["#fff"]), "two team colours"),
+    (lambda p: _edit_chunk(p, 1, f0=104), "chunk 1 starts at 104"),
+    (lambda p: _edit_chunk(p, 1, n=3), "chunk 1 has n = 3, expected 2"),
+    (lambda p: _edit_chunk(p, 0, x=[[0.0, 0.0]] * 2), "'x' has 2 rows for 3 frames"),
+    (lambda p: _edit_chunk(p, 0, seen=[[1], [1], [1]]), "'seen' row 0 has 1 values for 2 players"),
+    (lambda p: _edit_chunk(p, 0, p=[1, 0]), "'p' must list distinct player indexes"),
+    (lambda p: _edit_chunk(p, 0, p=[0, 5]), "'p' must list distinct player indexes"),
+    (lambda p: _edit_chunk(p, 0, x=[None, [0.0, 0.0], [0.0, 0.0]]), "null in every row array"),
+    (lambda p: p["chunks"].reverse(), "distinct and in order"),
+    (lambda p: p["chunks"][0].update(k=1), "labelled 1 holds chunk 0"),
+    (lambda p: p["strip"].update(runs=[[100, 101, 0], [103, 104, 3], [200, 203, 1]]), "no gap or overlap"),
+    (lambda p: p["strip"].update(runs=[[100, 104, 7], [200, 203, 1]]), "kinds 0-3"),
+    (lambda p: p["strip"].update(runs=[[100, 104, 0]]), "cover half 2"),
+    (lambda p: p["strip"]["halves"].pop(0), "must include this half"),
+    (lambda p: p["strip"]["markers"][0].update(f=500), "outside its half"),
+    (lambda p: p["strip"]["markers"][1].update(p=1), "outside its half"),
+    (lambda p: p.update(seek={"frame": 99, "token": 2}), "inside the half"),
+    (lambda p: p.update(seek={"frame": 101, "token": 2, "stop": 201}), "inside the half"),
+    (lambda p: _edit_chunk(p, 0, ball=[[0.0, 0.0, 0.0]] * 3), "ball rows need"),
+    (lambda p: _edit_chunk(p, 0, ball=[[0.0, 0.0, 0.0, 2]] * 3), "ball rows need"),
+    (lambda p: p["opts"].update(lead=7), "lead in"),
+    (lambda p: p["opts"].update(types=["corner"]), "known marker types"),
+])
+def test_a_bad_payload_says_what_is_wrong(change, message):
+    p = copy.deepcopy(_payload())
+    change(p)
+    with pytest.raises(ValueError, match=re.escape(message)):
+        P.check_payload(p)
+
+
+def test_clean_opts_keeps_good_values_and_defaults_the_rest():
+    assert P.clean_opts(None) == P.DEFAULT_OPTS
+    o = P.clean_opts({"lead": 10, "stop": False, "skip": "yes", "types": ["regain", "corner", "goal"]})
+    assert o == {**P.DEFAULT_OPTS, "lead": 10, "stop": False, "types": ["goal", "regain"]}
+
+
+def test_timing_rule_matches_the_plan():
+    # PLAN.md phase 2: 1x -> 10 data frames a second, 0.1x -> 1, 10x -> 100 (drawn at the screen's rate)
+    assert P.data_frame_at(1.0, 10, 1.0, 1000) == 10
+    assert P.data_frame_at(1.0, 10, 0.1, 1000) == 1
+    assert P.data_frame_at(1.0, 10, 10.0, 1000) == 100
+    assert P.data_frame_at(0.3, 10, 1.0, 1000) == 3          # no float shortfall (0.3 * 10 = 2.9999...)
+    assert P.data_frame_at(60.0, 10, 10.0, 100) == 99         # stops on the last frame
+    with pytest.raises(ValueError):
+        P.data_frame_at(1.0, 10, 20.0, 100)
+
+
+def test_speed_slider_is_log_with_1x_in_the_middle():
+    assert P.speed_from_slider(0) == pytest.approx(0.1)
+    assert P.speed_from_slider(0.5) == pytest.approx(1.0)
+    assert P.speed_from_slider(1) == pytest.approx(10.0)
+    assert P.speed_from_slider(-1) == pytest.approx(0.1) and P.speed_from_slider(2) == pytest.approx(10.0)
+
+
+def _node(script: str):
+    """Run `script` under node with player.js imported as `m`; return what it prints as JSON."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed: the JavaScript tests need it")
+    src = (P.HERE / "player.js").as_uri()
+    out = subprocess.run([node, "--input-type=module", "-e", f"const m = await import({src!r});\n{script}"],
+                         capture_output=True, text=True, timeout=60, check=True)
+    return json.loads(out.stdout)
+
+
+def test_javascript_timing_is_the_rule():
+    """Runs player.js's own advance() with simulated browser ticks and checks the frame shown against
+    data_frame_at at every tick: steady 60 Hz, jittered ticks, a speed change mid-play, a stall, a tick stamped before
+    the click."""
+    r = _node("""
+const play = (ticks, fps, speeds) => {          // ticks: ms after the click; speeds: [at_ms, speed], first at 0
+  const s = { pos: 0, last: 0, playing: true, speed: speeds[0][1], data: { fps } };  // the click sets last = 0
+  const todo = speeds.slice(1), out = [];
+  for (const t of ticks) {
+    while (todo.length && todo[0][0] <= t) { const [at, sp] = todo.shift(); m.setSpeed(s, sp, at); }
+    ({ pos: s.pos, last: s.last } = m.advance(s.pos, s.last, t, fps, s.speed));
+    out.push(s.pos);
+  }
+  return out;
+};
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const steady = Array.from({ length: 600 }, (_, k) => (k + 1) * 1000 / 60);
+const jitter = []; for (let t = 0; t < 10000;) { t += 4 + rnd() * 36; jitter.push(t); }
+console.log(JSON.stringify({
+  steady: play(steady, 10, [[0, 1]]), steadyTicks: steady,
+  jitter: play(jitter, 10, [[0, 0.32]]), jitterTicks: jitter,
+  change: play([1000, 2000, 3000, 4000, 5000, 5500, 6000], 10, [[0, 1], [4500, 10]]).pop(),
+  paused: (() => { const s = { pos: 7, last: null, playing: false, speed: 1, data: { fps: 10 } };
+                   m.setSpeed(s, 3, 5000); return [s.pos, s.speed]; })(),
+  stall: play([100, 30100, 30200], 10, [[0, 1]]),
+  early: m.advance(0, 1000, 999.5, 10, 1),
+  frames: [m.frameAt(2.9999999999), m.frameAt(3), m.frameAt(3.99)],
+}));
+""")
+    for pos, t in zip(r["steady"], r["steadyTicks"]):
+        assert pos == pytest.approx(t / 1000 * 10, abs=1e-9)
+    assert P.data_frame_at(r["steadyTicks"][-1] / 1000, 10, 1.0, 1000) == 100
+    for pos, t in zip(r["jitter"], r["jitterTicks"]):
+        assert pos == pytest.approx(t / 1000 * 10 * 0.32, abs=1e-9)
+        assert int(pos + 1e-9) == P.data_frame_at(t / 1000, 10, 0.32, 10**6)
+    # a speed change between ticks counts from its own moment: 4.5 s at 1x, then 1.5 s at 10x
+    assert r["change"] == pytest.approx(45 + 150, abs=1e-9)
+    assert r["paused"] == [7, 3]                                  # while paused it only changes the speed
+    assert r["stall"] == pytest.approx([1.0, 11.0, 12.0], abs=1e-9)   # a 30 s stall counts as 1 s
+    assert r["early"] == {"pos": 0, "last": 1000}                # a tick stamped before the click never steps back
+    assert r["frames"] == [3, 3, 3]                               # float shortfall absorbed
+
+
+def test_javascript_chunks_and_rows():
+    """Frames map to chunks from the half's first frame; a frame in a chunk not sent has no row (the player holds);
+    a chunk already parsed is reused, not parsed again."""
+    r = _node("""
+const p = %s;
+const store = m.mergeChunks(new Map(), p.chunks);
+const again = m.mergeChunks(store, [p.chunks[1]]);
+const at = (f) => { const x = m.rowAt(store, f, 100, 3); return x ? [x.c.k, x.i] : null; };
+console.log(JSON.stringify({
+  chunkOf: [100, 102, 103, 104].map((f) => m.chunkOf(f, 100, 3)),
+  rows: [100, 102, 103, 104, 105, 99].map(at),
+  reused: again.get(1) === store.get(1), size: again.size,
+}));
+""" % json.dumps(_payload()))
+    assert r["chunkOf"] == [0, 0, 1, 1]
+    assert r["rows"] == [[0, 0], [0, 2], [1, 0], [1, 1], None, None]
+    assert r["reused"] and r["size"] == 1
+
+
+def test_javascript_strip_rules():
+    """Skipping stretches with no tracking, lead-ins, next/previous events and the frame they count from."""
+    r = _node("""
+const runs = [[100, 149, 0], [150, 199, 3], [200, 300, 1]];
+const mk = [{f: 160, t: 'shot', f1: 180}, {f: 220, t: 'regain', f1: 240}, {f: 260, t: 'shot', f1: 280}];
+console.log(JSON.stringify({
+  runAt: [100, 149, 150, 300, 99, 301].map((f) => m.runAt(runs, f)),
+  skip: [120.5, 150, 175.2, 199.9, 200].map((p) => m.skipNoTracking(runs, p, 300)),
+  skipToEnd: m.skipNoTracking([[0, 9, 0], [10, 20, 3]], 15, 20),
+  lead: [m.leadIn(260, 5, 10, 100), m.leadIn(500, 30, 10, 100), m.leadIn(260, 30, 10, 100)],
+  next: [m.nextMarker(mk, 100, ['shot', 'regain'], 1), m.nextMarker(mk, 160, ['shot', 'regain'], 1),
+         m.nextMarker(mk, 160, ['shot'], 1), m.nextMarker(mk, 260, ['shot'], 1), m.nextMarker(mk, 260, ['shot'], -1),
+         m.nextMarker(mk, 160, ['shot'], -1)],
+  ref: [m.markerRef(mk, 0, 110), m.markerRef(mk, 0, 181), m.markerRef(mk, null, 110)],
+}));
+""")
+    assert r["runAt"] == [0, 0, 1, 2, -1, -1]
+    assert r["skip"] == [120.5, 200, 200, 200, 200]               # inside a no-tracking run -> first tracked frame
+    assert r["skipToEnd"] == 20                                    # no tracking to the end: stop on the last frame
+    assert r["lead"] == [210, 200, 100]                            # 5 s and 30 s before; never before the half
+    assert r["next"] == [0, 1, 2, -1, 0, -1]
+    # after jumping to the shot at 160 (landing at its lead-in, say 110), "next" counts from 160, not 110,
+    # so it doesn't find the same shot again; once its moment is over (past f1) it counts from the playhead
+    assert r["ref"] == [160, 181, 110]
+
+
+def test_javascript_play_step_holds_or_jumps():
+    """One tick of playback: plays inside loaded chunks; holds the clock at a chunk not loaded yet; a skip over a
+    stretch with no tracking lands on its far side even when that chunk is still on its way (17 Nov: holding at the old
+    frame made the player ask for two chunks in turn, a rerun loop); stops on the event or the half's last frame."""
+    r = _node("""
+const d = { fps: 10, first: 0, last: 899, chunk_len: 300,
+            strip: { runs: [[0, 99, 0], [100, 449, 3], [450, 899, 1]] } };
+const chunk = (k) => ({ k, f0: k * 300, n: 300 });
+const store = (...ks) => new Map(ks.map((k) => [k, chunk(k)]));
+const st = (pos, extra) => ({ pos, last: 0, speed: 1, playing: true, stopAt: null, opts: { skip: false }, ...extra });
+console.log(JSON.stringify({
+  plays: m.playStep(st(10), d, store(0), 1000),
+  holds: m.playStep(st(295), d, store(0), 1000),
+  skipLoaded: m.playStep(st(90, { opts: { skip: true } }), d, store(0, 1), 1000),
+  skipMissing: m.playStep(st(90, { opts: { skip: true } }), d, store(0), 1000),
+  stops: m.playStep(st(195, { stopAt: 200 }), d, store(0), 1000),
+  end: m.playStep(st(895), d, store(2), 1000),
+}));
+""")
+    assert r["plays"] == {"pos": 20, "last": 1000, "playing": True, "stopAt": None, "waiting": False}
+    assert r["holds"] == {"pos": 295, "last": 1000, "playing": True, "stopAt": None, "waiting": True}
+    assert r["skipLoaded"]["pos"] == 450 and not r["skipLoaded"]["waiting"]
+    # lands on the far side (450, chunk 1) and waits there, so the playhead names the one chunk it needs
+    assert r["skipMissing"] == {"pos": 450, "last": 1000, "playing": True, "stopAt": None, "waiting": True}
+    assert r["stops"] == {"pos": 200, "last": 1000, "playing": False, "stopAt": None, "waiting": False}
+    assert r["end"]["pos"] == 899 and r["end"]["playing"] is False
+
+
+def test_javascript_strip_covers_the_whole_match():
+    """The match strip lays the halves side by side in proportion to their length, with a gap; x and frame map both
+    ways, and a frame in either half lands in that half's part (17 Nov: a strip of one half showed 3 of 5 goals)."""
+    r = _node("""
+const L = m.stripLayout([{first: 0, last: 299}, {first: 1000, last: 1099}], 408, 8);
+console.log(JSON.stringify({
+  parts: L.parts.map((p) => [p.x0, p.w]),
+  xs: [0, 150, 300, 1000, 1050, 1100].map((f) => L.x(f)),
+  frames: [0, 150, 299, 303, 305, 310, 400, 408].map((x) => L.frame(x)),
+}));
+""")
+    assert r["parts"] == [[0, 300], [308, 100]]
+    assert r["xs"] == [0, 150, 300, 308, 358, 408]
+    assert r["frames"] == [0, 150, 298, 299, 1000, 1002, 1091, 1099]
+
+
+def test_javascript_draws_between_frames():
+    """Dots glide between data frames: halfway between two frames a player and the ball are drawn halfway; a player
+    missing from the next frame, or a next frame with no positions, is drawn where he is; seen, time unseen and speed
+    come from the frame itself."""
+    r = _node("""
+const d = { first: 0, last: 5, chunk_len: 3 };
+const c0 = { k: 0, f0: 0, n: 3, p: [0, 1], x: [[0, 10], [2, 10], [4, 10]], y: [[0, 0], [0, 0], [2, 0]],
+             seen: [[1, 0], [1, 0], [0, 1]], unseen: [[0, 3.5], [0, 4], [1, 0]], speed: [[1, 1], [2, 2], [3, 3]],
+             ball: [[0, 0, 0, 1], [1, 1, 2, 0], [3, 3, 4, 1]], cam: [null, null, null] };
+const c1 = { k: 1, f0: 3, n: 3, p: [0], x: [[6], null, [9]], y: [[2], null, [9]], seen: [[1], null, [1]],
+             unseen: [[0], null, [0]], speed: [[1], null, [1]], ball: [[5, 5, 0, 1], null, [6, 6, 0, 1]],
+             cam: [null, null, null] };
+const store = new Map([[0, c0], [1, c1]]);
+const at = (pos) => m.frameData(store, pos, d);
+console.log(JSON.stringify({
+  half: at(0.5), cross: at(2.5), toEmpty: at(3.5), missingChunk: m.frameData(new Map([[0, c0]]), 2.5, d),
+  none: m.frameData(new Map([[1, c1]]), 1.0, d),
+}));
+""")
+    h = r["half"]
+    assert [(p["j"], p["x"], p["y"]) for p in h["players"]] == [(0, 1, 0), (1, 10, 0)]
+    assert h["players"][1]["seen"] == 0 and h["players"][1]["unseen"] == 3.5    # from the frame itself
+    assert h["ball"] == [0.5, 0.5, 1, 1]
+    # across chunks: player 0 glides from (4, 2) to (6, 2); player 1 isn't in the next chunk, so he stays put
+    assert [(p["j"], p["x"], p["y"]) for p in r["cross"]["players"]] == [(0, 5, 2), (1, 10, 0)]
+    assert r["toEmpty"]["players"] == [{"j": 0, "x": 6, "y": 2, "seen": 1, "unseen": 0, "speed": 1}]
+    assert r["toEmpty"]["ball"] == [5, 5, 0, 1]                                 # next frame empty: no glide
+    assert [(p["x"], p["y"]) for p in r["missingChunk"]["players"]] == [(4, 2), (10, 0)]
+    assert r["none"] is None
+
+
+def test_javascript_keys_and_speed_presets():
+    r = _node("""
+console.log(JSON.stringify({
+  keys: [[' ', false, 'DIV'], ['ArrowLeft', false, 'DIV'], ['ArrowLeft', true, 'CANVAS'], ['ArrowRight', true, 'DIV'],
+         [',', false, 'DIV'], ['.', false, 'DIV'], ['[', false, 'DIV'], [']', false, 'DIV'], ['<', false, 'DIV'],
+         ['>', false, 'DIV'], ['r', false, 'DIV'], ['x', false, 'DIV'],
+         [' ', false, 'INPUT'], ['ArrowLeft', false, 'SELECT'], ['r', false, 'TEXTAREA'], [' ', false, 'BUTTON']]
+        .map(([k, s, t]) => m.keyAction(k, s, t)),
+  presets: [m.stepPreset(1, 1), m.stepPreset(1, -1), m.stepPreset(4, 1), m.stepPreset(0.25, -1),
+            m.stepPreset(0.7, 1), m.stepPreset(0.7, -1), m.stepPreset(10, -1)],
+  clock: [m.clockLabel(0, 10, 10, 10), m.clockLabel(0, 10, 10, 609), m.clockLabel(0, 10, 10, 610),
+          m.clockLabel(2700, 29000, 10, 29000), m.clockLabel(2700, 29000, 10, 60300)],
+}));
+""")
+    assert r["keys"] == ["play", "back5", "back30", "fwd30", "frameBack", "frameFwd", "prevEvent", "nextEvent",
+                         "slower", "faster", "replay", None, None, None, None, None]
+    assert r["presets"] == [2, 0.5, 4, 0.25, 1, 0.5, 4]
+    assert r["clock"] == ["0:00", "0:59", "1:00", "45:00", "97:10"]
+
+
+def test_javascript_mirrors_the_python_rule():
+    """player.js re-implements the speed range, the lead-ins, the marker types and the payload's 'seen' use; drift
+    breaks playback silently, so they are pinned here."""
+    js = (P.HERE / "player.js").read_text(encoding="utf-8")
+    assert f"SPEED_MIN = {P.SPEED_MIN:g}, SPEED_MAX = {P.SPEED_MAX:g};" in js
+    assert "for (const v of [%s])" % ", ".join(str(v) for v in P.LEADS) in js
+    types = re.search(r"const TYPES = \{(.*?)\};", js, re.S).group(1)
+    assert re.findall(r"(\w+):", types) == list(P.MARKER_TYPES)
+    assert "advance(s.pos, s.last, now, d.fps, s.speed)" in js
+    # estimated vs seen comes from the 'seen' array, never from unseen being 0 or null
+    assert "seen: c.seen[i][q]" in js and "!pl.seen" in js and "pl.seen ? 'seen'" in js
+    assert not re.search(r"\b(un|unseen)\[[^\]]*\](\[[^\]]*\])?\s*\|\|", js), "an unseen value defaulted with ||"

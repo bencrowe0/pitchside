@@ -14,18 +14,11 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-BG = "#141821"
-PANEL = "#1c2230"
-GRASS = "#18202c"
-LINE = "rgba(150,160,180,0.55)"
-TEXT = "#e7eaf1"
-MUTED = "#8d96ab"
-GREY = "#6b7385"
-HOME = "#33BBEE"
-AWAY = "#EE7733"
-PASS = "#3ccf6e"
-CARRY = "#33BBEE"
-FONT = "Barlow Semi Condensed, Arial Narrow, sans-serif"
+from pitchside.style import AWAY, BG, GRASS, GREY, HOME, MUTED, PANEL, TEXT  # noqa: F401 (re-exported)
+from pitchside.style import ACCENT as PASS
+from pitchside.style import FONT_STACK as FONT
+from pitchside.style import HOME as CARRY
+from pitchside.style import PITCH_LINE as LINE
 FS = 16          # base font size, px
 HOVER = dict(bgcolor="#0f131b", bordercolor="#3a4560", font=dict(size=15, family=FONT, color=TEXT))
 

@@ -1,0 +1,197 @@
+"""The playback component: plays one half of a match on a pitch in the browser, fed in 30 s chunks.
+
+A Streamlit custom component (`st.components.v2`: no iframe, no JavaScript build). Playing, pausing, scrubbing,
+speed, jumps to key events and skips run in the browser with no Python rerun, so playback never restarts when
+something else on the page reruns. The player talks to Python only when it must:
+- `chunk` ({k, token}): the playhead entered chunk k, so Python sends chunks k-1..k+1 (the next 30 s is already
+  there, so playback doesn't wait); `token` names the seek the request belongs to, so a stale one can be ignored;
+- `frame`: the frame shown when playback stops (pause, a jump or scrub while paused, the end);
+- `opts`: the viewer's options changed (lead-in, stop at the event, skip stretches with no tracking, same attacking
+  direction, marker types), so the page can keep them;
+- `goto` ({frame, stop, marker, n}): the viewer asked for a moment in another half (a click on that half of the match
+  strip, or a jump to an event there); Python switches half and seeks (`n` counts requests, so each is seen once);
+- `clicked` (a trigger: None on later runs): a player's id after a click on his dot.
+
+Usable in any Streamlit app: `pitch_player(payload, key=...)`; `football/window.py` builds the data. The payload's
+shape is checked here (`check_payload`), so a malformed one fails in Python with a message rather than drawing nothing.
+
+Timing rule (the same in `player.js`, run under node by the tests): at speed s the player shows the data frame at
+elapsed seconds x fps x s, so 1x is real time; drawing is capped at the screen's refresh rate. A gap of over a second
+between drawn frames (a background tab) isn't counted, so playback resumes where it was. Waiting for a chunk holds
+the clock rather than skipping time.
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import streamlit as st
+
+HERE = Path(__file__).parent
+SPEED_MIN, SPEED_MAX = 0.1, 10.0          # the slider runs 0.1x-10x on a log scale, 1x in the middle
+LEADS = (5, 10, 30)                       # seconds of lead-in before a key event
+MARKER_TYPES = ("goal", "shot", "line_break", "run_behind", "regain")
+RUN_KINDS = (0, 1, 2, 3)                  # home ball, away ball, nobody's ball, no tracking (football/window.py)
+DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": list(MARKER_TYPES)}
+
+# payload keys -> what they hold (p = players)
+PAYLOAD_KEYS = {
+    "id": "a string naming this half; a new id resets the player",
+    "fps": "data frames per second",
+    "length": "pitch length in metres", "width": "pitch width in metres",
+    # The half's frames are consecutive (football/window.py checks), so frame count is time in the timing rule.
+    "first": "first frame of the half", "last": "last frame of the half",
+    "clock0": "match clock in seconds at the first frame", "period": "1 or 2 (3, 4 in extra time)",
+    "home_dir": "+1 when the home team attacks towards +x this half, else -1",
+    "chunk_len": "frames per chunk; chunk k starts at first + k * chunk_len",
+    "teams": "[home name, away name]",
+    "players": "p dicts: id, team (0 home, 1 away), number, name; optional role, match_role",
+    "chunks": "[{k, data}] in order of k; data is the chunk as a JSON string: {k, f0, n, p, x, y, seen, unseen, "
+              "speed, ball, cam}; ball rows are [x, y, z, seen] or null",
+    "strip": "the whole match: {halves: [{period, first, last, clock0}], runs: [[f0, f1, kind]] covering each half, "
+             "markers: [{f, t, team, label, a, f1, p}]}",
+    "seek": "{frame, token, stop?, marker?} to show, or null; a new token moves the player there (paused), with "
+            "`stop` the frame to stop on and `marker` the frame of the event it was a jump to",
+    "opts": "the viewer's options: see DEFAULT_OPTS",
+    "style": "colours and font: see STYLE_KEYS",
+}
+# per chunk, rows of n frames: a row holds a value for each player in the chunk's `p` (indexes into `players`; null
+# when he has no position), or is null when the frame has no positions at all (a broadcast replay or camera cut)
+CHUNK_ROWS = {"x": "metres", "y": "metres",
+              # Seen is its own array: an estimated player's time unseen can be unknown (SkillCorner: unseen since a
+              # broadcast cut, so `unseen_s` is NULL), and reading that NULL as "seen" drew estimated players as seen.
+              "seen": "1 seen, 0 estimated", "unseen": "seconds since last seen (0 when seen; null when not known)",
+              "speed": "m/s"}
+STYLE_KEYS = ["bg", "grass", "line", "text", "muted", "panel", "border", "accent", "font", "teams"]
+
+
+def _fail(msg: str) -> None:
+    raise ValueError(f"player payload: {msg}")
+
+
+def check_chunk(c: dict, p: dict) -> None:
+    """Raise ValueError naming the first thing wrong with one parsed chunk of payload `p`."""
+    first, last, cl, n_pl = p["first"], p["last"], p["chunk_len"], len(p["players"])
+    k = c.get("k")
+    if not isinstance(k, int) or c.get("f0") != first + k * cl:
+        _fail(f"chunk {k} starts at {c.get('f0')}, not first + k * chunk_len")
+    n = min(cl, last - c["f0"] + 1)
+    if c.get("n") != n or n <= 0:
+        _fail(f"chunk {k} has n = {c.get('n')}, expected {n}")
+    for key in (*CHUNK_ROWS, "ball", "cam"):
+        if len(c.get(key, [])) != n:
+            _fail(f"chunk {k} '{key}' has {len(c.get(key, []))} rows for {n} frames")
+    cols = c.get("p")
+    if not isinstance(cols, list) or cols != sorted(set(cols)) or any(not 0 <= j < n_pl for j in cols):
+        _fail(f"chunk {k} 'p' must list distinct player indexes 0-{n_pl - 1} in order")
+    for key in CHUNK_ROWS:
+        bad = next((i for i, row in enumerate(c[key]) if row is not None and len(row) != len(cols)), None)
+        if bad is not None:
+            _fail(f"chunk {k} '{key}' row {bad} has {len(c[key][bad])} values for {len(cols)} players")
+    if len({tuple(i for i, row in enumerate(c[key]) if row is None) for key in CHUNK_ROWS}) != 1:
+        _fail(f"chunk {k}: frames with no positions must be null in every row array")
+    if any(b is not None and (len(b) != 4 or b[3] not in (0, 1, None)) for b in c["ball"]) \
+            or any(cm is not None and len(cm) != 8 for cm in c["cam"]):
+        _fail(f"chunk {k}: ball rows need [x, y, z, seen 0/1/null] or null, and camera rows 8 corners or null")
+
+
+def check_payload(p: dict[str, Any]) -> None:
+    """Raise ValueError naming the first thing wrong with a payload."""
+    missing = [k for k in PAYLOAD_KEYS if k not in p]
+    if missing:
+        _fail(f"missing {missing}")
+    if not (p["fps"] and p["fps"] > 0 and p["length"] > 0 and p["width"] > 0 and p["chunk_len"] > 0):
+        _fail("needs positive fps, length, width and chunk_len")
+    if not p["first"] <= p["last"]:
+        _fail(f"first frame {p['first']} is after last {p['last']}")
+    if p["home_dir"] not in (1, -1) or len(p["teams"]) != 2:
+        _fail("home_dir must be 1 or -1, with two team names")
+    if not p["players"]:
+        _fail("needs at least one player")
+    for pl in p["players"]:
+        if pl.get("team") not in (0, 1) or "id" not in pl:
+            _fail(f"player entry {pl!r} needs an id and team 0 or 1")
+    ks = []
+    for item in p["chunks"]:
+        c = json.loads(item["data"])
+        if c.get("k") != item.get("k"):
+            _fail(f"chunk labelled {item.get('k')} holds chunk {c.get('k')}")
+        check_chunk(c, p)
+        ks.append(c["k"])
+    if ks != sorted(set(ks)):
+        _fail(f"chunks must be distinct and in order, got {ks}")
+    halves, runs = p["strip"]["halves"], p["strip"]["runs"]
+    here = [h for h in halves if h["period"] == p["period"]]
+    if not here or (here[0]["first"], here[0]["last"]) != (p["first"], p["last"]):
+        _fail(f"strip halves must include this half ({p['period']}: {p['first']}-{p['last']})")
+    for h in halves:
+        rs = [r for r in runs if h["first"] <= r[0] <= h["last"]]
+        if (not rs or rs[0][0] != h["first"] or rs[-1][1] != h["last"]
+                or any(b[0] != a[1] + 1 for a, b in zip(rs, rs[1:]))
+                or any(r[2] not in RUN_KINDS or r[0] > r[1] for r in rs)):
+            _fail(f"strip runs must cover half {h['period']} in order with no gap or overlap, kinds 0-3")
+    if [r[0] for r in runs] != sorted(r[0] for r in runs):
+        _fail("strip runs must be in frame order")
+    period_of = lambda f: next((h["period"] for h in halves if h["first"] <= f <= h["last"]), None)  # noqa: E731
+    for m in p["strip"]["markers"]:
+        if period_of(m["f"]) != m.get("p") or m["t"] not in MARKER_TYPES or m["team"] not in (0, 1):
+            _fail(f"marker {m!r} is outside its half or of an unknown type")
+    sk = p["seek"]
+    if sk is not None and not (isinstance(sk.get("token"), int) and p["first"] <= sk.get("frame", -1) <= p["last"]
+                               and all(sk.get(k) is None or p["first"] <= sk[k] <= p["last"]
+                                       for k in ("stop", "marker"))):
+        _fail(f"seek {sk!r} needs an int token and frame, stop and marker inside the half")
+    o = p["opts"]
+    if (o.get("lead") not in LEADS or not all(isinstance(o.get(b), bool) for b in ("stop", "skip", "flip"))
+            or not set(o.get("types", [])) <= set(MARKER_TYPES)):
+        _fail(f"opts {o!r} need lead in {LEADS}, stop/skip/flip booleans and known marker types")
+    style_missing = [k for k in STYLE_KEYS if k not in p["style"]]
+    if style_missing or len(p["style"]["teams"]) != 2:
+        _fail(f"style needs {STYLE_KEYS} with two team colours (missing {style_missing})")
+
+
+def clean_opts(o: Any) -> dict:
+    """Options as the player reported them, with the defaults for anything missing or malformed."""
+    o = o if isinstance(o, dict) else {}
+    out = dict(DEFAULT_OPTS)
+    if o.get("lead") in LEADS:
+        out["lead"] = o["lead"]
+    for b in ("stop", "skip", "flip"):
+        if isinstance(o.get(b), bool):
+            out[b] = o[b]
+    if isinstance(o.get("types"), list):
+        out["types"] = [t for t in MARKER_TYPES if t in o["types"]]
+    return out
+
+
+def data_frame_at(elapsed_s: float, fps: float, speed: float, n_frames: int) -> int:
+    """Index of the data frame shown `elapsed_s` seconds after play started from the first frame (the timing rule)."""
+    if not SPEED_MIN <= speed <= SPEED_MAX:
+        raise ValueError(f"speed {speed} outside {SPEED_MIN}-{SPEED_MAX}")
+    return min(n_frames - 1, math.floor(elapsed_s * fps * speed + 1e-9))
+
+
+def speed_from_slider(u: float) -> float:
+    """Slider position 0..1 -> speed on a log scale, 0.1x at 0, 1x at 0.5, 10x at 1."""
+    return SPEED_MIN * (SPEED_MAX / SPEED_MIN) ** min(1.0, max(0.0, u))
+
+
+_component = st.components.v2.component(
+    "pitchside_player",
+    html='<div class="ps-player" tabindex="0"></div>',
+    css=(HERE / "player.css").read_text(encoding="utf-8"),
+    js=(HERE / "player.js").read_text(encoding="utf-8"),
+)
+
+
+def pitch_player(payload: dict[str, Any], *, key: str) -> dict[str, Any]:
+    """Draw the player. Returns what Python last heard: {"frame": shown when playback stopped, or None; "chunk":
+    {k, token} the playhead is in, or None; "opts": the viewer's options, or None; "goto": a moment asked for in
+    another half, or None; "clicked": a player's id clicked on this run, or None}."""
+    check_payload(payload)
+    res = _component(key=key, data=payload, default={"frame": None, "chunk": None, "opts": None, "goto": None},
+                     on_frame_change=lambda: None, on_chunk_change=lambda: None, on_opts_change=lambda: None,
+                     on_goto_change=lambda: None, on_clicked_change=lambda: None)
+    return {k: getattr(res, k, None) for k in ("frame", "chunk", "opts", "goto", "clicked")}
