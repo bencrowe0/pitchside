@@ -33,10 +33,11 @@ CONTRACTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "shape": (("player_id", "number", "player", "x", "y"), ("sd_x", "sd_y", "role", "minutes", "seen_share")),
     "engagements": (("team_id", "player_id", "number", "player", "minute", "x", "y", "outcome"), ("subtype",)),
     # playback (football/window.py): tracking in the fixed tracking frame, not the attacking frame.
-    # event_index: one row per event as a moment to play (frames, arrow `a` [x0, y0, x1, y1] or None, team 0/1 home or
+    # event_index: one row per event as a moment to play (frames, arrow `a` [x0, y0, x1, y1] or None, the carry leg
+    # before it `c` (same shape, or None), team 0/1 home or
     # away, `types` a tuple of plain types it matches); the finder and its playlist read only this
     "event_index": (("event_id", "period", "start", "end", "f", "f1", "team", "team_name", "player_id", "player",
-                     "what", "clock", "label", "types"), ("a", "detail", "xthreat", "match_id")),
+                     "what", "clock", "label", "types"), ("a", "c", "detail", "xthreat", "match_id")),
     "window": (("frame", "player_id", "team_id", "x", "y", "seen"), ("unseen_s", "speed")),
     "window_frames": (("frame", "period", "period_time_s", "ball_x", "ball_y", "is_empty"),
                       ("ball_z", "ball_detected", "possession_team_id", "x_top_left", "y_top_left", "x_top_right", "y_top_right",

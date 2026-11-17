@@ -51,12 +51,13 @@ PAYLOAD_KEYS = {
     "chunks": "[{k, data}] in order of k; data is the chunk as a JSON string: {k, f0, n, p, x, y, seen, unseen, "
               "speed, ball, cam}; ball rows are [x, y, z, seen] or null",
     "strip": "the whole match: {halves: [{period, first, last, clock0}], runs: [[f0, f1, kind]] covering each half, "
-             "markers: [{f, t, team, label, a, f1, p, s?, e?}]} in frame order; a jump to a marker leads in from `s` "
+             "markers: [{f, t, team, label, a, f1, p, s?, e?, c?}]} in frame order (`c`: a carry leg drawn solid before "
+             "the arrow `a`); a jump to a marker leads in from `s` "
              "(else `f`) and stops at `e` (else `f`); type `finder` markers are the event finder's playlist",
     "seek": "{frame, token, stop?, marker?, event?} to show, or null; a new token moves the player there (paused), "
             "with `stop` the frame to stop on, `marker` the frame of the strip event it was a jump to, and `event` an "
             "arrow for an event from a chart: {s (start: the lead-in counts from it), f (solid from), f1 (drawn "
-            "until), a (x0, y0, x1, y1 or null), team}",
+            "until), a (x0, y0, x1, y1 or null), c (a carry leg before it, same shape, or null), team}",
     "opts": "the viewer's options: see DEFAULT_OPTS",
     "style": "colours and font: see STYLE_KEYS",
 }
@@ -100,6 +101,11 @@ def check_chunk(c: dict, p: dict) -> None:
         _fail(f"chunk {k}: ball rows need [x, y, z, seen 0/1/null] or null, and camera rows 8 corners or null")
 
 
+def _leg_ok(v) -> bool:
+    """An arrow leg: [x0, y0, x1, y1] or None."""
+    return v is None or (isinstance(v, list) and len(v) == 4)
+
+
 def check_payload(p: dict[str, Any]) -> None:
     """Raise ValueError naming the first thing wrong with a payload."""
     missing = [k for k in PAYLOAD_KEYS if k not in p]
@@ -139,7 +145,7 @@ def check_payload(p: dict[str, Any]) -> None:
         _fail("strip runs must be in frame order")
     period_of = lambda f: next((h["period"] for h in halves if h["first"] <= f <= h["last"]), None)  # noqa: E731
     for m in p["strip"]["markers"]:
-        if period_of(m["f"]) != m.get("p") or m["t"] not in MARKER_TYPES or m["team"] not in (0, 1)                 or any(m.get(k) is not None and period_of(m[k]) != m["p"] for k in ("s", "e")):
+        if period_of(m["f"]) != m.get("p") or m["t"] not in MARKER_TYPES or m["team"] not in (0, 1)                 or any(m.get(k) is not None and period_of(m[k]) != m["p"] for k in ("s", "e"))                 or not all(_leg_ok(m.get(k)) for k in ("a", "c")):
             _fail(f"marker {m!r} is outside its half or of an unknown type")
     if [m["f"] for m in p["strip"]["markers"]] != sorted(m["f"] for m in p["strip"]["markers"]):
         _fail("strip markers must be in frame order")
@@ -152,8 +158,9 @@ def check_payload(p: dict[str, Any]) -> None:
     if ev is not None and not (isinstance(ev, dict)
                                and all(p["first"] <= ev.get(k, -1) <= p["last"] for k in ("s", "f", "f1"))
                                and ev.get("team") in (0, 1)
-                               and (ev.get("a") is None or (isinstance(ev["a"], list) and len(ev["a"]) == 4))):
-        _fail(f"seek event {ev!r} needs s, f and f1 inside the half, team 0 or 1, and an arrow of 4 numbers or null")
+                               and all(_leg_ok(ev.get(k)) for k in ("a", "c"))):
+        _fail(f"seek event {ev!r} needs s, f and f1 inside the half, team 0 or 1, and arrows (a, c) of 4 numbers "
+              "or null")
     o = p["opts"]
     if (o.get("lead") not in LEADS or not all(isinstance(o.get(b), bool) for b in ("stop", "skip", "flip"))
             or not set(o.get("types", [])) <= set(MARKER_TYPES)):

@@ -585,20 +585,27 @@ function message(ctx, st, L, line1, line2) {
   ctx.fillText(line2, L.w / 2, L.h / 2 + 11);
 }
 
-// The event last jumped to, as a dashed arrow, from its lead-in until its arrow's end frame (faint until it happens).
+// The event last jumped to, from its lead-in until its arrow's end frame (faint until it happens): a carry leg `c`
+// first, solid (as carries are in the reports), from the possession's start, then the pass or shot `a`, dashed, from
+// the release. A possession that carried into the box and then passed shows both (17 Nov: Ben saw only the pass).
 function drawArrow(s, ctx, st, L, fr) {
   const d = s.data, m = currentArrow(d.strip.markers, s.active, s.oneoff);
   // drawn from the lead-in before the action starts (`s`; strip markers start at their frame) to its end frame
-  if (!m || !m.a || fr < leadIn(m.s ?? m.f, s.opts.lead, d.fps, d.first) || fr > m.f1) return;
-  const [x0, y0, x1, y1] = [L.px(m.a[0]), L.py(m.a[1]), L.px(m.a[2]), L.py(m.a[3])];
-  const colour = st.teams[m.team], ang = Math.atan2(y1 - y0, x1 - x0), hd = 9;
+  if (!m || !(m.a || m.c) || fr < leadIn(m.s ?? m.f, s.opts.lead, d.fps, d.first) || fr > m.f1) return;
+  const colour = st.teams[m.team], hd = 9;
+  const leg = (v, dashed, on) => {
+    const [x0, y0, x1, y1] = [L.px(v[0]), L.py(v[1]), L.px(v[2]), L.py(v[3])], ang = Math.atan2(y1 - y0, x1 - x0);
+    ctx.globalAlpha = on ? 0.95 : 0.45;
+    ctx.lineWidth = 2.5; ctx.setLineDash(dashed ? [7, 5] : []);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(x1, y1);
+    ctx.lineTo(x1 - hd * Math.cos(ang - 0.45), y1 - hd * Math.sin(ang - 0.45));
+    ctx.lineTo(x1 - hd * Math.cos(ang + 0.45), y1 - hd * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill();
+  };
   ctx.save();
-  ctx.globalAlpha = fr >= m.f ? 0.95 : 0.45;
-  ctx.strokeStyle = colour; ctx.fillStyle = colour; ctx.lineWidth = 2.5; ctx.setLineDash([7, 5]);
-  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.setLineDash([]);
-  ctx.beginPath(); ctx.moveTo(x1, y1);
-  ctx.lineTo(x1 - hd * Math.cos(ang - 0.45), y1 - hd * Math.sin(ang - 0.45));
-  ctx.lineTo(x1 - hd * Math.cos(ang + 0.45), y1 - hd * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = colour; ctx.fillStyle = colour;
+  if (m.c) leg(m.c, false, fr >= (m.s ?? m.f));
+  if (m.a) leg(m.a, true, fr >= m.f);
   ctx.restore();
 }
 

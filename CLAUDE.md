@@ -399,6 +399,12 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
     payload (`remapActive`); a seek prefers the list's own marker at a frame (`seekMarker`);
   - checked in the browser: "run in behind" gives 45 list markers; ⏭ lands 30 s before each run and stops at its
     end, skipping the shots and regains between; a picked row plays with `&event=` in the URL.
+- 2026-11-17, Ben's first look at the finder: **"carry into the box" listed passes and shots**. Right events, wrong
+  words: SkillCorner flags `carry` on a whole player possession, which then ends in a pass or shot (all 15 in match
+  1874553). A possession is now described whole: `what` = "carry, then pass" / "regain, carry, then shot", the
+  detail says where he carried it ("carried into the box"; the box wins over the final third), and the moment has a
+  carry leg `c` (start to release, drawn solid like the reports' carries) before the dashed pass or shot arrow `a`.
+  This also changes "Play this moment" labels and arrows (same `_moment`). Test: `test_finder` "described whole".
 - Gotcha (17 Nov): Cup `unseen_s` is NULL for estimated rows not seen since a broadcast cut (61,778 of 409,367
   estimated rows in match 1874553). Never infer seen from `unseen_s`; use `detected` (the player's `seen` array).
   Defaulting NULL to 0 drew 12% of a window's player-frames as seen.

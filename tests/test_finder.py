@@ -127,3 +127,30 @@ def test_a_picked_row_is_acted_on_once(monkeypatch):
     state[key] = {"selection": {"rows": [2], "columns": []}}
     assert PB.picked(K, sub, ch) == "c"
     assert PB._table_key(K, {**ch, "types": ["pass"]}) != key   # a new filter, a new table (nothing picked)
+
+
+def test_a_possession_is_described_whole(cup):
+    """17 Nov, Ben: "carry into the box" listed passes and shots. SkillCorner flags the carry on a possession that
+    then ends in a pass or shot, so the finder says "carry, then pass", the detail says where he carried it, and the
+    moment draws the carry leg (start to release, SkillCorner's tracking-frame columns) before the pass or shot."""
+    _, db = cup
+    idx = W.event_index(db, MID)
+    box = W.filter_index(idx, types=["carry into the box"])
+    assert len(box) == 15
+    ev = db.df(f"SELECT event_id, start_x, start_y, end_x, end_y, end_type FROM events WHERE match_id = {MID}") \
+        .set_index("event_id")
+    for r in box.itertuples():
+        e = ev.loc[r.event_id]
+        assert "carried into the box" in r.detail and "carried into the final third" not in r.detail, r.detail
+        if e.end_type in ("pass", "shot"):
+            assert ", then " in r.what and r.what.startswith(("carry", "regain, carry")), r.what
+            assert r.c == pytest.approx([e.start_x, e.start_y, e.end_x, e.end_y], abs=0.01)
+            assert r.a is None or r.a[:2] == pytest.approx([e.end_x, e.end_y], abs=0.01)   # the pass leaves where it ended
+        else:
+            assert r.c is None and r.what.startswith(("carry", "regain"))
+    em = W.event_moment(db, MID, box.event_id.iloc[0])
+    assert em["c"] == box.c.iloc[0] and em["what"] == box.what.iloc[0]
+    # a pass with no carry has no carry leg
+    plain = W.filter_index(idx, types=["pass"])
+    plain = plain[~plain.types.map(lambda ts: "carry" in ts or "regain" in ts)]
+    assert plain.c.isna().all() and (plain.what.isin(["pass", "line-breaking pass"])).all()

@@ -427,12 +427,20 @@ _EVENT_SQL = """
 
 def _moment(r, h: Half, m, goal_ids: set, names: dict) -> dict:
     """One event row (`_EVENT_SQL`) as a moment to play. The single definition behind "Play this moment"
-    (`event_moment`), the event finder (`event_index`) and its playlist, so all three draw the same arrow and stop."""
+    (`event_moment`), the event finder (`event_index`) and its playlist, so all three draw the same arrow and stop.
+
+    A player possession is described whole (17 Nov, Ben: "carry into the box" listed passes and shots): SkillCorner
+    flags a carry on the possession, which then ends in a pass or shot, so `what` reads "carry, then pass" (or
+    "regain, carry, then shot"), and `c` is the carry's own leg (start to where he released the ball, tracking frame)
+    drawn before the pass or shot arrow `a`. `c` is None when there's no carry or it has no length."""
     team = 0 if int(r.team_id) == m.home_id else 1
     d = h.team_dir(team)
     start, end = int(r.frame_start), int(r.frame_end)
     pt = lambda x, y: None if pd.isna(x) or pd.isna(y) else (float(x), float(y))   # noqa: E731
-    a, f = None, start
+    a, f, c = None, start, None
+    lead = []                          # what came before a possession's pass or shot
+    if r.type == "player_possession":
+        lead = (["regain"] if r.start_type in R.REGAIN_STARTS else []) + (["carry"] if _true(r.carry) else [])
     if r.type == "player_possession" and r.end_type == "pass":
         what = "line-breaking pass" if r.line_break else "pass"
         p0, p1 = pt(r.end_x, r.end_y), pt(*to_tracking(r.tx, r.ty, d)) if pd.notna(r.tx) else None
@@ -441,7 +449,7 @@ def _moment(r, h: Half, m, goal_ids: set, names: dict) -> dict:
         what = "goal" if r.event_id in goal_ids else "shot"
         a, f = (pt(r.end_x, r.end_y), to_tracking(m.length / 2, 0.0, d)), end
     elif r.type == "player_possession":
-        what = ("regain" if r.start_type in R.REGAIN_STARTS else "carry" if _true(r.carry) else "possession")
+        what = ", ".join(lead) or "possession"
         a = (pt(r.start_x, r.start_y), pt(r.end_x, r.end_y))
     elif r.type == "off_ball_run":
         what = run_kind(r.subtype)
@@ -451,14 +459,23 @@ def _moment(r, h: Half, m, goal_ids: set, names: dict) -> dict:
         a = (pt(r.start_x, r.start_y), pt(r.end_x, r.end_y))
     else:
         what = str(r.type).replace("_", " ")
-    arrow = None
-    if a and a[0] is not None and a[1] is not None and a[0] != a[1]:
-        arrow = [round(a[0][0], 2), round(a[0][1], 2), round(float(a[1][0]), 2), round(float(a[1][1]), 2)]
+    if r.type == "player_possession" and r.end_type in ("pass", "shot") and lead:
+        what = f"{', '.join(lead)}, then {what}"
+        if "carry" in lead:
+            c = _leg((pt(r.start_x, r.start_y), pt(r.end_x, r.end_y)))
+    arrow = _leg(a)
     name = names.get(int(r.player_id), "unknown") if pd.notna(r.player_id) else "unknown"
     hold = int(ARROW_HOLD_S * h.fps)
     return {"event_id": str(r.event_id), "period": h.period, "start": start, "end": end, "f": min(f, h.last),
-            "f1": min(max(end, f) + hold, h.last), "a": arrow, "team": team, "what": what, "player": name,
+            "f1": min(max(end, f) + hold, h.last), "a": arrow, "c": c, "team": team, "what": what, "player": name,
             "clock": h.clock(start), "label": f"{name}, {what}, {h.clock(start)}"}
+
+
+def _leg(a) -> list | None:
+    """(start, end) points as [x0, y0, x1, y1] to the centimetre, or None when a point is missing or they coincide."""
+    if not a or a[0] is None or a[1] is None or a[0] == a[1]:
+        return None
+    return [round(a[0][0], 2), round(a[0][1], 2), round(float(a[1][0]), 2), round(float(a[1][1]), 2)]
 
 
 def _true(v) -> bool:
@@ -556,6 +573,8 @@ def event_index(db, mid: int) -> pd.DataFrame:
                 done = r.pass_outcome == "successful"
                 detail = (f"complete to {tgt}" if done else f"incomplete, meant for {tgt}" if tgt
                           else "complete" if done else "incomplete")
+                into = [t.removeprefix("pass ") for t in types if t.startswith("pass into")][-1:]   # the box wins
+                detail = "; ".join([detail, *into])
             elif r.end_type == "shot":
                 types.append("shot")
                 if r.event_id in goal_ids and r.event_id not in own:
@@ -565,14 +584,18 @@ def event_index(db, mid: int) -> pd.DataFrame:
                 types.append("carry")
                 if r.event_id in c.index:
                     cr = c.loc[r.event_id]
-                    types += [t for t, on in (("carry into the final third", cr.into_final_third),
-                                              ("carry into the box", cr.into_box)) if on]
+                    went = [t for t, on in (("carry into the final third", cr.into_final_third),
+                                            ("carry into the box", cr.into_box)) if on]
+                    types += went
+                    went = went[-1:]                    # into the box says enough; it's in the final third too
+                    detail = "; ".join(x for x in ([t.replace("carry", "carried", 1) for t in went] + [detail]) if x)
             if r.start_type in R.REGAIN_STARTS:
                 types.append("regain")
                 detail = "; ".join(x for x in (str(r.start_type).replace("_", " "), detail) if x)
             if not types:
                 types.append("other possession")
-                detail = str(r.end_type).replace("_", " ") if pd.notna(r.end_type) else ""
+            if r.end_type not in ("pass", "shot") and pd.notna(r.end_type):     # how it ended: loss, clearance...
+                detail = "; ".join(x for x in (detail, str(r.end_type).replace("_", " ")) if x)
             if r.event_id in own:
                 types.append("own goal")
                 detail = "; ".join(x for x in (detail, "own goal") if x)
@@ -614,12 +637,16 @@ def filter_index(idx: pd.DataFrame, types=(), teams=(), players=(), periods=()) 
     return idx[keep]
 
 
+def _listed(v) -> list | None:
+    return None if v is None or (isinstance(v, float) and np.isnan(v)) else list(v)
+
+
 def playlist(sub: pd.DataFrame) -> list[dict]:
     """Strip markers (type "finder") for a finder's results, at most PLAYLIST_MAX, in time order. Each marker jumps
     like "Play this moment": a lead-in before its start (`s`), a stop at its end (`e`), its arrow solid from `f`."""
     out = []
     for r in sub.head(PLAYLIST_MAX).itertuples(index=False):
         out.append({"f": int(r.f), "t": "finder", "team": int(r.team), "label": r.label,
-                    "a": None if r.a is None or (isinstance(r.a, float) and np.isnan(r.a)) else list(r.a),
+                    "a": _listed(r.a), "c": _listed(r.c),
                     "f1": int(r.f1), "p": int(r.period), "s": int(r.start), "e": int(r.end)})
     return sorted(out, key=lambda x: x["f"])
