@@ -307,7 +307,7 @@ export const LAYER_NOTES = {
     'Formations section reads it.',
   backline: (o) => (o.bl === 'deepest' ? 'Back line: the four deepest outfield players'
     : 'Back line: the players in the back line of the team\'s shape') + ', height in metres from halfway.',
-  ghost: (o) => `Earlier: hollow rings where the players were ${o.ghost} s ago.`,
+  ghost: (o) => `Earlier: faint discs where the players were ${o.ghost} s ago.`,
   halo: () => `Uncertainty (an assumption): a ring around an estimated player growing 1 m per second unseen, up to ` +
     `${HALO_MAX} m; dashed when the time unseen is unknown. SkillCorner publishes no error figure; one published ` +
     'method stays under 10 m on average with up to 10 s to the nearest sighting (Penn, Donnelly & Bhatt 2023).',
@@ -824,11 +824,12 @@ function drawLayers(s, ctx, st, L, fd, fr) {
   if (on('ghost')) {
     const then = positionsAt(s.store, d, fr - Math.round(s.opts.ghost * d.fps));
     if (then) {
-      ctx.lineWidth = 1.5; ctx.globalAlpha = 0.45;
+      // faint filled discs: hollow rings would look like estimated players (17 Nov, seen in the browser)
+      ctx.globalAlpha = 0.28;
       for (const [j, q] of then) {
         if (s.opts.seen_only && !q.seen) continue;
-        ctx.strokeStyle = st.teams[P[j].team];
-        ctx.beginPath(); ctx.arc(L.px(q.x), L.py(q.y), L.r * 0.75, 0, 2 * Math.PI); ctx.stroke();
+        ctx.fillStyle = st.teams[P[j].team];
+        ctx.beginPath(); ctx.arc(L.px(q.x), L.py(q.y), L.r * 0.75, 0, 2 * Math.PI); ctx.fill();
       }
     }
   }

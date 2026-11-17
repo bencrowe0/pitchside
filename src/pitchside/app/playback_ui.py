@@ -24,7 +24,7 @@ import pandas as pd
 import streamlit as st
 
 from pitchside import style
-from pitchside.app import nav
+from pitchside.app import nav, prefs
 from pitchside.app import report_ui as UI
 from pitchside.app.widgets import init, pick_many
 from pitchside.core.sources import Capability
@@ -369,6 +369,8 @@ def render(name: str, db, src, mid: int) -> None:
             o = clean_opts(o)
             for k in DEFAULT_OPTS:
                 st.session_state[K[k]] = o[k]
+            # saved now: main.py saves only on full runs, and a reload before the next one lost the change (17 Nov)
+            prefs.save()
         gt = get("goto")
         if isinstance(gt, dict) and gt.get("n") is not None and gt.get("n") != st.session_state.get(K["gotoseen"]):
             # a click on the other half of the match strip, or a jump to an event there: the half is chosen outside

@@ -108,3 +108,15 @@ def test_play_a_listed_event_with_more_state():
     assert st.session_state["rp_pb_find_player_cup__sel"] == [42]
     assert st.session_state["rp_match_cup"] == 7 and st.session_state["rp_view_cup"] == "Playback"
     assert st.session_state[nav.STACK][-1]["state"]["rp_pb_find_player_cup__sel"] == [1]
+
+
+def test_a_fragment_that_keeps_player_options_saves_them():
+    """main.py saves the choices only on full runs; the player's options arrive in a fragment rerun, so a reload
+    before the next full run lost them (17 Nov). Every fragment that writes the player's options saves at once."""
+    import ast
+    from pathlib import Path
+    src = Path(nav.__file__).with_name("playback_ui.py").read_text(encoding="utf-8")
+    frags = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef)
+             and any(ast.unparse(d) == "st.fragment" for d in n.decorator_list)]
+    writes = [f for f in frags if "clean_opts(o)" in ast.unparse(f)]
+    assert writes and all("prefs.save()" in ast.unparse(f) for f in writes)
