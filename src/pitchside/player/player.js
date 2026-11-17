@@ -23,7 +23,7 @@ const STRIP_H = 34, MARK_ROW = 14; // strip height and its marker row, px
 const HALF_GAP = 8;               // px between the halves on the match strip
 const HOVER_ID = 'ps-player-hover';
 const TYPES = { goal: 'Goals', shot: 'Shots', line_break: 'Line-breaking passes', run_behind: 'Runs in behind',
-  regain: 'Regains' };
+  regain: 'Regains', finder: 'Finder list' };
 
 // -- rules (exported for the tests) -----------------------------------------------------------------------------------
 
@@ -79,6 +79,29 @@ export function nextMarker(markers, ref, types, dir) {
   if (dir > 0) { for (let i = 0; i < markers.length; i++) if (markers[i].f > ref && types.includes(markers[i].t)) return i; }
   else { for (let i = markers.length - 1; i >= 0; i--) if (markers[i].f < ref && types.includes(markers[i].t)) return i; }
   return -1;
+}
+
+// The types next/previous step through: the finder's list alone while it's ticked and holds events (a playlist:
+// "all of his runs in behind" steps run to run, not via every goal and shot between), else the ticked types.
+export function stepTypes(markers, types) {
+  return types.includes('finder') && markers.some((m) => m.t === 'finder') ? ['finder'] : types;
+}
+
+// The marker a seek from Python names by its frame: the finder's own marker when its list is in use (a row picked
+// in the finder, or a jump to a list event in the other half), else the first marker at that frame.
+export function seekMarker(markers, frame, period, types) {
+  const at = (m) => m.f === frame && m.p === period;
+  const i = stepTypes(markers, types)[0] === 'finder' ? markers.findIndex((m) => at(m) && m.t === 'finder') : -1;
+  return i >= 0 ? i : markers.findIndex(at);
+}
+
+// After a new payload, the index of the marker that was active in the old one (the finder's list may have changed
+// around it), or null when it's gone.
+export function remapActive(oldMarkers, active, newMarkers) {
+  if (active === null || active < 0 || !oldMarkers || !oldMarkers[active]) return null;
+  const a = oldMarkers[active];
+  const i = newMarkers.findIndex((m) => m.f === a.f && m.t === a.t && m.p === a.p && m.label === a.label);
+  return i >= 0 ? i : null;
 }
 
 // The frame next/previous counts from: the event last jumped to while its moment is still on, else the playhead.
@@ -197,11 +220,19 @@ export default function (component) {
   let s = parentElement.__psPlayer;
   if (!s || s.id !== data.id) {
     s = { id: data.id, pos: data.first, playing: false, speed: 1, last: null, raf: null, token: null, stopAt: null,
-      active: null, reqK: null, waiting: false, store: new Map(), opts: { ...data.opts, types: [...data.opts.types] } };
+      active: null, reqK: null, waiting: false, store: new Map(), opts: { ...data.opts, types: [...data.opts.types] },
+      // the list size the viewer has already seen: a half switch with the same list mustn't re-tick a chip unticked
+      finderN: data.strip.markers.filter((m) => m.t === 'finder').length };
     parentElement.__psPlayer = s;
   }
+  if (s.data && s.data.strip !== data.strip) s.active = remapActive(s.data.strip.markers, s.active, data.strip.markers);
+  const nFinder = data.strip.markers.filter((m) => m.t === 'finder').length;
+  // a new finder list switches its chip on, so [ ] step through it at once (Ben can untick it)
+  const tickFinder = nFinder > 0 && !s.finderN && !s.opts.types.includes('finder');
+  s.finderN = nFinder;
   s.data = data;
   s.send = { setStateValue, setTriggerValue };
+  if (tickFinder) { s.opts.types = [...s.opts.types, 'finder']; sendOpts(s); }
   s.store = mergeChunks(s.store, data.chunks);
   if (data.seek && data.seek.token !== s.token) {          // Python moved the player (a moment, a bookmark, Back)
     s.token = data.seek.token; s.pos = Math.min(data.last, Math.max(data.first, data.seek.frame));
@@ -209,7 +240,7 @@ export default function (component) {
     s.stopAt = data.seek.stop ?? null;
     s.oneoff = data.seek.event ?? null;
     const mi = data.seek.marker == null ? -1
-      : data.strip.markers.findIndex((m) => m.f === data.seek.marker && m.p === data.period);
+      : seekMarker(data.strip.markers, data.seek.marker, data.period, s.opts.types);
     s.active = mi >= 0 ? mi : null;
   }
   const cur = () => parentElement.__psPlayer;
@@ -353,6 +384,7 @@ function styleControls(s, el) {
   el.flip.checked = s.opts.flip;
   for (const b of el.chips.children) {
     const on = s.opts.types.includes(b.dataset.t);
+    if (b.dataset.t === 'finder') b.style.display = s.finderN ? '' : 'none';    // only when the finder has a list
     b.style.background = on ? st.panel : 'transparent'; b.style.color = on ? st.text : st.muted;
     b.style.border = `1px solid ${on ? st.accent : st.border}`;
   }
@@ -376,12 +408,12 @@ function jumpTo(s, el, i) {
   s.oneoff = null;
   if (m.p !== d.period) {                                  // an event in another half: Python switches half
     const h = d.strip.halves.find((x) => x.period === m.p);
-    sendGoto(s, leadIn(m.f, s.opts.lead, d.fps, h.first), s.opts.stop ? m.f : null, m.f);
+    sendGoto(s, leadIn(m.s ?? m.f, s.opts.lead, d.fps, h.first), s.opts.stop ? m.e ?? m.f : null, m.f);
     return;
   }
   s.active = i;
-  s.pos = leadIn(m.f, s.opts.lead, d.fps, d.first);
-  s.stopAt = s.opts.stop ? m.f : null;
+  s.pos = leadIn(m.s ?? m.f, s.opts.lead, d.fps, d.first);    // a list event leads in from its start, stops at its end
+  s.stopAt = s.opts.stop ? m.e ?? m.f : null;
   if (s.playing) s.last = performance.now();
   request(s); draw(s, el);
   if (!s.playing) sendFrame(s);
@@ -411,7 +443,7 @@ function doAction(s, el, cur, a) {
       seek(s, el, frameAt(s.pos) + (a === 'frameFwd' ? 1 : -1)); sendFrame(s); break;
     case 'prevEvent': case 'nextEvent': {
       const ref = markerRef(d.strip.markers, s.active, frameAt(s.pos));
-      const i = nextMarker(d.strip.markers, ref, s.opts.types, a === 'nextEvent' ? 1 : -1);
+      const i = nextMarker(d.strip.markers, ref, stepTypes(d.strip.markers, s.opts.types), a === 'nextEvent' ? 1 : -1);
       if (i >= 0) jumpTo(s, el, i);
       break;
     }
@@ -591,6 +623,10 @@ function drawStrip(s, el) {
     if (!s.opts.types.includes(m.t)) return;
     const x = X(m.f);
     if (m.t === 'goal') { c.globalAlpha = dim(m.f); c.font = '12px sans-serif'; c.fillText('⚽', x, MARK_ROW / 2 + 1); return; }
+    if (m.t === 'finder') {                  // the finder's list: an accent dot on top of the marker row
+      c.globalAlpha = (i === s.active ? 1 : 0.85) * dim(m.f); c.fillStyle = st.accent;
+      c.beginPath(); c.arc(x, 3.5, i === s.active ? 3.5 : 2.5, 0, 2 * Math.PI); c.fill(); return;
+    }
     c.fillStyle = st.teams[m.team]; c.globalAlpha = (i === s.active ? 1 : 0.8) * dim(m.f);
     const h = m.t === 'shot' ? MARK_ROW - 2 : m.t === 'line_break' ? 8 : 5, wd = m.t === 'shot' ? 3 : 2;
     c.fillRect(x - wd / 2, MARK_ROW - h, wd, h);
@@ -625,7 +661,8 @@ function stripHover(s, el) {
     return;
   }
   const m = d.strip.markers[i];
-  showBox(s, [`<b>${esc(m.label)}</b>`, `click to jump to ${s.opts.lead} s before it`], d.style.teams[m.team],
+  showBox(s, [`<b>${m.t === 'finder' ? 'Finder list: ' : ''}${esc(m.label)}</b>`,
+    `click to jump to ${s.opts.lead} s before it`], d.style.teams[m.team],
     r.left + SL.x(m.f), r.top, r, true);
 }
 

@@ -9,17 +9,24 @@ The URL holds the match and the frame (`?match=&frame=`), so the browser's back 
 moment; a bookmark with a frame opens the match report on this section (`bookmarked`). Other pages open a frame
 with `nav.play(source, match_id, frame)`, and an event with `nav.play(source, match_id, event=id)` (the charts' "Play
 this moment"): a lead-in before the action, a stop where it ends, its arrow drawn, and `&event=` in the URL.
+
+Under the player, the event finder (PLAN.md phase 2, ways in, step 2) lists the match's events (`window.event_index`)
+by type, team, player and half. Picking a row plays that event like "Play this moment". With any filter set, the
+list is also a playlist: its events go on the strip as "Finder list" markers, and previous/next (and `[` `]`) step
+through the list alone while its chip is ticked.
 """
 from __future__ import annotations
 
+import json
 import re
 
+import pandas as pd
 import streamlit as st
 
 from pitchside import style
 from pitchside.app import nav
 from pitchside.app import report_ui as UI
-from pitchside.app.widgets import init
+from pitchside.app.widgets import init, pick_many
 from pitchside.core.sources import Capability
 from pitchside.football import report as R
 from pitchside.football import takeaways as TK
@@ -39,7 +46,9 @@ def keys(name: str) -> dict:
     k.update(match=f"rp_match_{name}", goto=f"nav__goto_{name}", clicked=f"nav__pb_clicked_{name}",
              gotoseen=f"nav__pb_gotoseen_{name}", seekstop=f"nav__pb_seekstop_{name}",
              seekmark=f"nav__pb_seekmark_{name}", seekevent=f"nav__pb_seekevent_{name}",
-             player=f"ch_player_{name}")
+             player=f"ch_player_{name}", picked=f"nav__pb_picked_{name}", table=f"ch_pb_finder_{name}")
+    # the finder's filters: pick_many keys (their choice is saved with the report's other choices)
+    k.update({f"f{x}": f"rp_pb_find_{x}_{name}" for x in ("type", "team", "player", "half")})
     return k
 
 
@@ -75,7 +84,9 @@ def resolve(db, mid: int, goto, lead_s: float, stop_on: bool):
         em = W.event_moment(db, mid, str(goto["event"]))
         if em is None:
             return "no event", None, None, None
-        return lead_in(db, mid, em["start"], lead_s), em["end"] if stop_on else None, None, em
+        # a row picked in the finder names its list marker too, so next/previous carry on from it
+        return (lead_in(db, mid, em["start"], lead_s), em["end"] if stop_on else None,
+                em["f"] if goto.get("marker") else None, em)
     if "at" in goto and isinstance(goto["at"], int):
         f = goto["at"]
         return lead_in(db, mid, f, lead_s), f if stop_on else None, None, None
@@ -95,6 +106,92 @@ def _parse_time(text: str) -> int | None:
     if not m or (m.group(2) and int(m.group(2)) > 59):
         return None
     return int(m.group(1)) * 60 + int(m.group(2) or 0)
+
+
+# -- the event finder ---------------------------------------------------------------------------------------------------
+SHORT_HALF = {1: "1st", 2: "2nd", 3: "ET 1st", 4: "ET 2nd"}
+
+
+def finder_state(K: dict, idx: pd.DataFrame) -> tuple[dict, dict]:
+    """The finder's filters (as `window.filter_index` takes them) and the options each offers. Options follow the
+    other filters (house rule): players follow team and half, types follow team, player and half. A choice that no
+    longer fits is dropped here, as `pick_many` drops it, so the list and the widgets agree on this run."""
+    get = lambda k: list(st.session_state.get(f"{K[k]}__sel", []))   # noqa: E731
+    ch = {"types": get("ftype"), "teams": get("fteam"), "players": get("fplayer"), "periods": get("fhalf")}
+    opts = {"teams": list(dict.fromkeys(idx.team_name)), "periods": sorted(int(p) for p in idx.period.unique())}
+    ch["teams"] = [t for t in ch["teams"] if t in opts["teams"]]
+    ch["periods"] = [p for p in ch["periods"] if p in opts["periods"]]
+    who = W.filter_index(idx, teams=ch["teams"], periods=ch["periods"]).dropna(subset=["player_id"])
+    who = who.drop_duplicates("player_id").sort_values(["team", "player"])
+    opts["players"] = {int(r.player_id): r.player for r in who.itertuples()}
+    ch["players"] = [x for x in ch["players"] if x in opts["players"]]
+    opts["types"] = W.finder_types(W.filter_index(idx, teams=ch["teams"], players=ch["players"], periods=ch["periods"]))
+    ch["types"] = [t for t in ch["types"] if t in opts["types"]]
+    return ch, opts
+
+
+def _table_key(K: dict, ch: dict) -> str:
+    """The results table's key changes with the filters, so a new list starts with nothing picked."""
+    return f"{K['table']}_{abs(hash(json.dumps(ch, sort_keys=True, default=str))) % 10**8}"
+
+
+def _rows(sel) -> list:
+    try:
+        return list(sel["selection"]["rows"])
+    except (KeyError, TypeError):
+        return []
+
+
+def picked(K: dict, sub: pd.DataFrame, ch: dict) -> str | None:
+    """The event id of a row newly picked in the finder's table, else None. Each pick is acted on once: the table
+    keeps its selection across reruns, and the playhead may have moved on since."""
+    rows = _rows(st.session_state.get(_table_key(K, ch)))
+    eid = str(sub.event_id.iloc[rows[0]]) if rows and 0 <= rows[0] < len(sub) else None
+    if eid == st.session_state.get(K["picked"]):
+        return None
+    st.session_state[K["picked"]] = eid
+    return eid
+
+
+def finder(K: dict, idx: pd.DataFrame, ch: dict, opts: dict, sub: pd.DataFrame) -> None:
+    """The finder's card: filters, what the list holds, and the results table (a picked row plays)."""
+    UI.heading("Event finder", "Every event in this match: pick a row to play it. Any filter makes the list a "
+                               "playlist on the strip")
+    with UI.card():
+        if idx.empty:
+            st.info("This source has no events to find.")
+            return
+        c = st.columns(4)
+        with c[0]:
+            pick_many("Event", opts["types"], K["ftype"], empty_means_all=True,
+                      help="An event matches every type that fits it: a line-breaking pass into the box is a pass, "
+                           "a line-breaking pass and a pass into the box")
+        with c[1]:
+            pick_many("Team", opts["teams"], K["fteam"], empty_means_all=True)
+        with c[2]:
+            pick_many("Player", list(opts["players"]), K["fplayer"], format_func=opts["players"].get,
+                      empty_means_all=True)
+        with c[3]:
+            pick_many("Half", opts["periods"], K["fhalf"], format_func=HALVES.get, empty_means_all=True)
+        n = len(sub)
+        if any(ch.values()) and n:
+            cut = f" (the first {W.PLAYLIST_MAX:,} are on it)" if n > W.PLAYLIST_MAX else ""
+            st.caption(f"**{n:,}** of {len(idx):,} events. They're the playlist on the strip{cut}: accent dots, "
+                       f"and ⏮ ⏭ or [ ] step through them alone while the Finder list chip is ticked.")
+        else:
+            st.caption(f"**{n:,}** of {len(idx):,} events. Set a filter to make the list a playlist on the strip.")
+        if not n:
+            st.info("No events match these filters.")
+            return
+        df = pd.DataFrame({"Time": sub.clock, "Half": sub.period.map(SHORT_HALF), "Team": sub.team_name,
+                           "Player": sub.player, "Event": sub.what, "Detail": sub.detail, "xThreat": sub.xthreat})
+        st.dataframe(df, key=_table_key(K, ch), on_select="rerun", selection_mode="single-row", hide_index=True,
+                     height=320, width="stretch",
+                     column_config={"xThreat": st.column_config.NumberColumn("xThreat", format="%.3f",
+                                                                             help="SkillCorner's xThreat of the "
+                                                                                  "pass's target")})
+        st.caption("Event types and outcomes are SkillCorner's dynamic events; entries use the match report's "
+                   "definitions. Passing options (passes not made) are left out.")
 
 
 def render(name: str, db, src, mid: int) -> None:
@@ -125,6 +222,15 @@ def render(name: str, db, src, mid: int) -> None:
                 st.session_state[K["goto"]] = h_.first + int(round((secs - h_.clock0) * h_.fps))
                 return
         st.session_state[K["goto"]] = "outside"
+
+    # -- the finder's list, and a row picked in it (played like "Play this moment") -------------------------------------
+    idx = W.event_index(db, mid)
+    ch, fopts = finder_state(K, idx)
+    sub = W.filter_index(idx, **ch)
+    plist = W.playlist(sub) if any(ch.values()) else []
+    pk = picked(K, sub, ch)
+    if pk is not None:
+        st.session_state[K["goto"]] = {"event": pk, "marker": bool(plist)}
 
     # -- which half and frame ---------------------------------------------------------------------------------------
     # A URL frame the page didn't write (back/forward, a bookmark) wins; then a moment asked for (another page, the
@@ -223,7 +329,7 @@ def render(name: str, db, src, mid: int) -> None:
                                       "stop": st.session_state.get(K["seekstop"]),
                                       "marker": st.session_state.get(K["seekmark"]),
                                       "event": _event_arrow(st.session_state.get(K["seekevent"]))}, opts=opts(),
-                                style=style.player_style())
+                                style=style.player_style(), extra_markers=plist)
             out = pitch_player(payload, key=K["player"])
             if out.get("clicked") is not None:
                 st.session_state[K["clicked"]] = int(out["clicked"])
@@ -244,3 +350,4 @@ def render(name: str, db, src, mid: int) -> None:
                        "(click one to jump to it). Takeaways describe the frame shown when playback stopped.")
 
     player_card()
+    finder(K, idx, ch, fopts, sub)

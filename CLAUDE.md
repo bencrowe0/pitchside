@@ -383,6 +383,22 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
     move with the stop on the shot, the arrow and "Moment: #18 J. Brazete, shot, 87:20"; Back returns to Shots.
     In the browser pane the first scripted click on a chart point didn't select it and the second did (probably the
     automation clicking without moving the pointer there first; not checked against the old click-through).
+- 2026-11-17, **ways in, step 2: the event finder** (PLAN.md phase 2 "Ways in"; Ben: "event finder next"):
+  - **one definition of a moment**: `window._moment` turns an event row into frames, arrow and label; `event_moment`
+    ("Play this moment") and `event_index` (the finder) both call it, and `test_finder` checks they agree on every match;
+  - each event carries **every type that fits** (`types` tuple): ticking "pass into the box" or "line-breaking pass"
+    finds the same pass. Entries come from `report.passes`/`carries`, goals and own goals from `report.goals`, so the
+    finder agrees with the reports (tested on all 20 matches, and runs in behind = the strip's);
+  - the finder sits **outside the player's fragment**: a filter change or a pick needs a full run anyway (the
+    playlist goes in the payload; a pick may switch half). A pick goes through `nav__goto` as `{event, marker}`, so
+    it plays exactly as "Play this moment" and its list marker is active for next/previous; `picked` acts on each
+    selection once (the table keeps it across reruns), and the table key changes with the filters;
+  - **playlist**: any filter makes the list markers of type `finder` (`s`/`e` = the event's start and end, so a jump
+    leads in from the start and stops at the end). While its chip is ticked and the list holds events, previous/next
+    step through **the list alone** (`stepTypes`); a new list ticks the chip; the active marker survives a new
+    payload (`remapActive`); a seek prefers the list's own marker at a frame (`seekMarker`);
+  - checked in the browser: "run in behind" gives 45 list markers; ⏭ lands 30 s before each run and stops at its
+    end, skipping the shots and regains between; a picked row plays with `&event=` in the URL.
 - Gotcha (17 Nov): Cup `unseen_s` is NULL for estimated rows not seen since a broadcast cut (61,778 of 409,367
   estimated rows in match 1874553). Never infer seen from `unseen_s`; use `detected` (the player's `seen` array).
   Defaulting NULL to 0 drew 12% of a window's player-frames as seen.

@@ -82,15 +82,16 @@ PHASES = [
         "Playback, a section of the match report (built 17 Nov; its own page until your first look): pick a "
         "half, or type a match time. "
         "Broadcast replays and camera cuts (a quarter of the frames have no tracking) are named on the pitch, not "
-        "left blank. Still to come after your look: 'Play this moment' in the reports, the event finder, player "
-        "focus moments.",
+        "left blank.",
         "Plays on through the whole half from any moment: frames arrive in 30 s chunks, the next one already loaded, "
         "so a match is never sent to the browser at once.",
         "Built 17 Nov: 'Play this moment' when you click an event on a report chart (shots, goals, threatening "
         "passes, entries, carries, runs, engagements) in the match, player and team reports. It opens Playback a "
-        "lead-in before the action, stops where it ends and draws its arrow; Back returns to the chart. Next: an "
-        "event finder under the pitch (filter by type, team, player, half) whose list becomes a playlist for "
-        "previous/next, then 'His moments in this match' in player focus.",
+        "lead-in before the action, stops where it ends and draws its arrow; Back returns to the chart.",
+        "Built 17 Nov, to try: an event finder under the pitch. Every event in the match (about 2,400) by type, "
+        "team, player and half; pick a row to play it like 'Play this moment'. With any filter set the list is a "
+        "playlist: accent dots on the strip, and previous/next or [ ] step through it alone ('all of his runs in "
+        "behind'). Next: 'His moments in this match' in player focus.",
         "Pitch in a card, like the reports: shirt numbers in the dots, team colours as in the match report, "
         "estimated players hollow and fading, ball, camera view, event arrow; hover with name, role and time unseen.",
         "Play at real speed with a 0.1x-10x slider, scrub, pause; click a player for his report or focus; takeaways "
@@ -149,7 +150,8 @@ st.markdown("""
 - **Positions and formations:** a player you know in the Position section; a team's Formations by phase.
 - **Playback (match report):** play a half at a few speeds; click markers on the strip and use previous/next; try the keys (click
   the pitch first); hover and click players; pause and check the takeaways; bookmark a moment and reopen it. Is the
-  look right before "Play this moment" goes into every report?
+  look right before "Play this moment" goes into every report? The event finder under the pitch: filter to one
+  player's runs in behind and step through them with ⏭; pick rows from the table.
 - Anything slow, confusing or missing: say so before phase 2. Phase 2 copies the reports' look and clicks, so
   anything you'd change there is cheaper to change now.
 """)

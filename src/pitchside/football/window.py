@@ -312,9 +312,14 @@ def _plain(v):
 
 
 def payload(db, mid: int, period: int, around: int, *, version: str, seek: dict | None, opts: dict,
-            style: dict) -> dict:
+            style: dict, extra_markers: list | None = None) -> dict:
     """The player's payload (`pitchside.player.PAYLOAD_KEYS`) for one half, with the chunks around frame `around`.
-    `version` names the data (the source's cache fingerprint) so the player never mixes chunks from two versions."""
+    `version` names the data (the source's cache fingerprint) so the player never mixes chunks from two versions.
+    `extra_markers` (the event finder's `playlist`) join the strip's markers in frame order; the cached strip itself
+    is never changed."""
+    strip = strip_data(db, mid)
+    if extra_markers:
+        strip = {**strip, "markers": sorted(strip["markers"] + list(extra_markers), key=lambda x: x["f"])}
     h = halves(db, mid)[period]
     m = R.info(db, mid)
     pl = players(db, mid, period)
@@ -326,7 +331,7 @@ def payload(db, mid: int, period: int, around: int, *, version: str, seek: dict 
                      "number": None if pd.isna(r.number) else int(r.number), "name": _plain(r.name),
                      "role": _plain(r.role), "match_role": _plain(r.match_role)} for r in pl.itertuples()],
         "chunks": [{"k": k, "data": chunk_json(db, mid, period, k)} for k in chunks_around(h, around)],
-        "strip": strip_data(db, mid), "seek": seek, "opts": opts, "style": style,
+        "strip": strip, "seek": seek, "opts": opts, "style": style,
     }
 
 
@@ -409,29 +414,20 @@ def moment(db, mid: int, frame: int) -> dict:
     return out
 
 
-@R._memo   # asked on every rerun of Playback while a moment from a chart is showing
-def event_moment(db, mid: int, event_id: str) -> dict | None:
-    """One event as a moment to play (the ways in: "Play this moment" on a report chart): its half, `start` and `end`
-    frames (`frame_start`, `frame_end`), the frame its arrow turns solid (`f`: the release for a pass or shot, the
-    start for a run, carry or engagement), the last frame it's drawn (`f1`), the arrow in the tracking frame (`a`:
-    x0, y0, x1, y1, or None), the team (0 home, 1 away) and a label ('#9 Name, run in behind, 34:12').
-    None when the match has no such event or no SkillCorner-style events, or the event falls outside a half."""
-    if not R.supported(db):
-        return None
-    e = db.df("""SELECT event_id, type, subtype, end_type, start_type, frame_start, frame_end, team_id, player_id,
-                        start_x, start_y, end_x, end_y, carry, game_interruption_after,
-                        coalesce(player_targeted_x_reception, player_targeted_x_pass) AS tx,
-                        coalesce(player_targeted_y_reception, player_targeted_y_pass) AS ty,
-                        coalesce(first_line_break, false) OR coalesce(second_last_line_break, false)
-                          OR coalesce(last_line_break, false) AS line_break
-                 FROM events WHERE match_id = ? AND event_id = ?""", [int(mid), str(event_id)])
-    if e.empty:
-        return None
-    r = e.iloc[0]
-    h = half_of(db, mid, int(r.frame_start))
-    if h is None:
-        return None
-    m = R.info(db, mid)
+_EVENT_SQL = """
+    SELECT event_id, type, subtype, end_type, start_type, frame_start, frame_end, team_id, player_id,
+           start_x, start_y, end_x, end_y, carry, pass_outcome, targeted, received,
+           player_targeted_id::BIGINT AS target_id, player_targeted_xthreat AS xthreat,
+           coalesce(player_targeted_x_reception, player_targeted_x_pass) AS tx,
+           coalesce(player_targeted_y_reception, player_targeted_y_pass) AS ty,
+           coalesce(first_line_break, false) OR coalesce(second_last_line_break, false)
+             OR coalesce(last_line_break, false) AS line_break
+    FROM events WHERE match_id = ? AND type <> 'passing_option' {where} ORDER BY frame_start, event_id"""
+
+
+def _moment(r, h: Half, m, goal_ids: set, names: dict) -> dict:
+    """One event row (`_EVENT_SQL`) as a moment to play. The single definition behind "Play this moment"
+    (`event_moment`), the event finder (`event_index`) and its playlist, so all three draw the same arrow and stop."""
     team = 0 if int(r.team_id) == m.home_id else 1
     d = h.team_dir(team)
     start, end = int(r.frame_start), int(r.frame_end)
@@ -442,14 +438,13 @@ def event_moment(db, mid: int, event_id: str) -> dict | None:
         p0, p1 = pt(r.end_x, r.end_y), pt(*to_tracking(r.tx, r.ty, d)) if pd.notna(r.tx) else None
         a, f = (p0, p1), end
     elif r.type == "player_possession" and r.end_type == "shot":
-        goal = int(event_id in set(R.goals(db, mid).event_id.dropna()))
-        what = "goal" if goal else "shot"
+        what = "goal" if r.event_id in goal_ids else "shot"
         a, f = (pt(r.end_x, r.end_y), to_tracking(m.length / 2, 0.0, d)), end
     elif r.type == "player_possession":
-        what = ("regain" if r.start_type in R.REGAIN_STARTS else "carry" if bool(r.carry) else "possession")
+        what = ("regain" if r.start_type in R.REGAIN_STARTS else "carry" if _true(r.carry) else "possession")
         a = (pt(r.start_x, r.start_y), pt(r.end_x, r.end_y))
     elif r.type == "off_ball_run":
-        what = "run in behind" if r.subtype == "behind" else f"run ({str(r.subtype).replace('_', ' ')})"
+        what = run_kind(r.subtype)
         a = (pt(r.start_x, r.start_y), pt(r.end_x, r.end_y))
     elif r.type == "on_ball_engagement":
         what = str(r.subtype).replace("_", " ") if pd.notna(r.subtype) else "engagement"
@@ -459,9 +454,172 @@ def event_moment(db, mid: int, event_id: str) -> dict | None:
     arrow = None
     if a and a[0] is not None and a[1] is not None and a[0] != a[1]:
         arrow = [round(a[0][0], 2), round(a[0][1], 2), round(float(a[1][0]), 2), round(float(a[1][1]), 2)]
-    name = dict(zip(FR.lineup(db, mid).player_id, FR.lineup(db, mid).label)).get(int(r.player_id), "unknown") \
-        if pd.notna(r.player_id) else "unknown"
+    name = names.get(int(r.player_id), "unknown") if pd.notna(r.player_id) else "unknown"
     hold = int(ARROW_HOLD_S * h.fps)
-    return {"event_id": str(event_id), "period": h.period, "start": start, "end": end, "f": min(f, h.last),
-            "f1": min(max(end, f) + hold, h.last), "a": arrow, "team": team,
-            "label": f"{name}, {what}, {h.clock(start)}"}
+    return {"event_id": str(r.event_id), "period": h.period, "start": start, "end": end, "f": min(f, h.last),
+            "f1": min(max(end, f) + hold, h.last), "a": arrow, "team": team, "what": what, "player": name,
+            "clock": h.clock(start), "label": f"{name}, {what}, {h.clock(start)}"}
+
+
+def _true(v) -> bool:
+    """A flag that may be missing (NULL counts as false)."""
+    return v is not None and not pd.isna(v) and bool(v)
+
+
+def run_kind(subtype) -> str:
+    """An off-ball run's plain name: 'run in behind', or 'run (coming short)' etc."""
+    if subtype == "behind":
+        return "run in behind"
+    kind = str(subtype).replace("_", " ")
+    return kind if kind.startswith("run ") else f"run ({kind})"
+
+
+def _moment_context(db, mid: int) -> tuple:
+    lu = FR.lineup(db, mid)
+    return R.info(db, mid), set(R.goals(db, mid).event_id.dropna()), dict(zip(lu.player_id, lu.label))
+
+
+@R._memo   # asked on every rerun of Playback while a moment from a chart is showing
+def event_moment(db, mid: int, event_id: str) -> dict | None:
+    """One event as a moment to play (the ways in: "Play this moment" on a report chart): its half, `start` and `end`
+    frames (`frame_start`, `frame_end`), the frame its arrow turns solid (`f`: the release for a pass or shot, the
+    start for a run, carry or engagement), the last frame it's drawn (`f1`), the arrow in the tracking frame (`a`:
+    x0, y0, x1, y1, or None), the team (0 home, 1 away), what it was, the player, the clock and a label
+    ('#9 Name, run in behind, 34:12').
+    None when the match has no such event or no SkillCorner-style events, or the event falls outside a half."""
+    if not R.supported(db):
+        return None
+    e = db.df(_EVENT_SQL.format(where="AND event_id = ?"), [int(mid), str(event_id)])
+    if e.empty:
+        return None
+    r = e.iloc[0]
+    h = half_of(db, mid, int(r.frame_start))
+    if h is None:
+        return None
+    return _moment(r, h, *_moment_context(db, mid))
+
+
+# -- the event finder (PLAN.md phase 2, ways in, step 2) ---------------------------------------------------------------
+# Plain types an event can match, in the order the finder offers them. An event carries every type that fits it (a
+# line-breaking pass into the box is a pass, a line-breaking pass and a pass into the box), so ticking any one finds it.
+# Entries use report.py's definitions (`passes`, `carries`), so the finder agrees with the reports' entry charts.
+FINDER_TYPES = ("goal", "own goal", "shot", "pass", "line-breaking pass", "pass into the final third",
+                "pass into the box", "carry", "carry into the final third", "carry into the box", "regain",
+                "other possession", "run in behind")          # then the other run kinds, then engagements by outcome
+ENGAGEMENT_OUTCOMES = {"regain": "engagement: won the ball", "disruption": "engagement: disrupted",
+                       "foul": "engagement: foul", "none": "engagement: no outcome"}
+PLAYLIST_MAX = 1000                  # playlist markers sent to the player (~130 bytes each); the list says when it's cut
+
+
+def _engagement_outcome(end_type) -> str:
+    """report.engagements' outcome groups, from an engagement's end_type."""
+    e = "" if pd.isna(end_type) else str(end_type)
+    return ("regain" if e.endswith("regain") else "disruption" if e.endswith("disruption")
+            else "foul" if e == "foul_committed" else "none")
+
+
+@R._memo
+def event_index(db, mid: int) -> pd.DataFrame:
+    """Every event of the match as a playable moment, in time order (frames contract "event_index"): its moment
+    (`_moment`: period, start, end, f, f1, arrow, team 0/1, what, player label, clock, label), plus `team_name`,
+    `player_id`, `types` (a tuple of the FINDER_TYPES and run and engagement kinds it matches), `detail` (outcome and
+    target, in words) and `xthreat` (SkillCorner's xThreat of the pass, where it's one). Passing options (passes not
+    made) are left out. Empty, with the columns, when the source has no SkillCorner-style events."""
+    cols = list(FR.CONTRACTS["event_index"][0]) + list(FR.CONTRACTS["event_index"][1])
+    if not R.supported(db):
+        return pd.DataFrame(columns=cols)
+    ctx = _moment_context(db, mid)
+    m, goal_ids, names = ctx
+    hv = sorted(halves(db, mid).values(), key=lambda h: h.first)
+    ev = db.df(_EVENT_SQL.format(where=""), [int(mid)])
+    p = R.passes(db, mid).set_index("event_id")
+    c = R.carries(db, mid).set_index("event_id")
+    g = R.goals(db, mid)
+    own = set(g.event_id[g.own_goal].dropna())
+    rows = []
+    for r in ev.itertuples(index=False):
+        h = next((x for x in hv if x.first <= int(r.frame_start) <= x.last), None)
+        if h is None:                                   # outside a half (none in the Cup data)
+            continue
+        mo = _moment(r, h, *ctx)
+        types, detail = [], ""
+        if r.type == "player_possession":
+            if r.end_type == "pass":
+                types.append("pass")
+                if r.line_break:
+                    types.append("line-breaking pass")
+                if r.event_id in p.index:
+                    pr = p.loc[r.event_id]
+                    types += [t for t, on in (("pass into the final third", pr.into_final_third),
+                                              ("pass into the box", pr.into_box)) if on]
+                tgt = names.get(int(r.target_id), "unknown") if pd.notna(r.target_id) else None
+                done = r.pass_outcome == "successful"
+                detail = (f"complete to {tgt}" if done else f"incomplete, meant for {tgt}" if tgt
+                          else "complete" if done else "incomplete")
+            elif r.end_type == "shot":
+                types.append("shot")
+                if r.event_id in goal_ids and r.event_id not in own:
+                    types.append("goal")
+                    detail = "goal"
+            if _true(r.carry):
+                types.append("carry")
+                if r.event_id in c.index:
+                    cr = c.loc[r.event_id]
+                    types += [t for t, on in (("carry into the final third", cr.into_final_third),
+                                              ("carry into the box", cr.into_box)) if on]
+            if r.start_type in R.REGAIN_STARTS:
+                types.append("regain")
+                detail = "; ".join(x for x in (str(r.start_type).replace("_", " "), detail) if x)
+            if not types:
+                types.append("other possession")
+                detail = str(r.end_type).replace("_", " ") if pd.notna(r.end_type) else ""
+            if r.event_id in own:
+                types.append("own goal")
+                detail = "; ".join(x for x in (detail, "own goal") if x)
+        elif r.type == "off_ball_run":
+            types.append(run_kind(r.subtype))
+            detail = ("targeted, received" if _true(r.received) else "targeted, not received" if _true(r.targeted)
+                      else "not targeted")
+        elif r.type == "on_ball_engagement":
+            types.append(ENGAGEMENT_OUTCOMES[_engagement_outcome(r.end_type)])
+            detail = mo["what"]
+        rows.append({**mo, "match_id": int(mid), "team_name": m.home if mo["team"] == 0 else m.away,
+                     "player_id": None if pd.isna(r.player_id) else int(r.player_id), "types": tuple(types),
+                     "detail": detail, "xthreat": float(r.xthreat) if r.end_type == "pass" and pd.notna(r.xthreat)
+                     else np.nan})
+    return FR.check(pd.DataFrame(rows, columns=cols), "event_index")
+
+
+def finder_types(idx: pd.DataFrame) -> list[str]:
+    """The types present in `idx`, in the finder's order: FINDER_TYPES, run kinds, engagement outcomes."""
+    have = {t for ts in idx.types for t in ts}
+    runs_ = sorted(t for t in have if t.startswith("run ") and t != "run in behind")
+    order = list(FINDER_TYPES) + runs_ + list(ENGAGEMENT_OUTCOMES.values())
+    return [t for t in order if t in have]
+
+
+def filter_index(idx: pd.DataFrame, types=(), teams=(), players=(), periods=()) -> pd.DataFrame:
+    """The events matching every filter given (an empty filter lets everything through): any of `types`, a team
+    name in `teams`, a player id in `players`, a period in `periods`."""
+    keep = pd.Series(True, index=idx.index)
+    if types:
+        ts = set(types)
+        keep &= idx.types.map(lambda x: bool(ts.intersection(x)))
+    if teams:
+        keep &= idx.team_name.isin(list(teams))
+    if players:
+        keep &= idx.player_id.isin(list(players))
+    if periods:
+        keep &= idx.period.isin(list(periods))
+    return idx[keep]
+
+
+def playlist(sub: pd.DataFrame) -> list[dict]:
+    """Strip markers (type "finder") for a finder's results, at most PLAYLIST_MAX, in time order. Each marker jumps
+    like "Play this moment": a lead-in before its start (`s`), a stop at its end (`e`), its arrow solid from `f`."""
+    out = []
+    for r in sub.head(PLAYLIST_MAX).itertuples(index=False):
+        out.append({"f": int(r.f), "t": "finder", "team": int(r.team), "label": r.label,
+                    "a": None if r.a is None or (isinstance(r.a, float) and np.isnan(r.a)) else list(r.a),
+                    "f1": int(r.f1), "p": int(r.period), "s": int(r.start), "e": int(r.end)})
+    return sorted(out, key=lambda x: x["f"])

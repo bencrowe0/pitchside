@@ -159,3 +159,31 @@ def test_playing_an_event_from_a_chart(cup, monkeypatch, tmp_path):
     at2.session_state["rp_view_cup"] = "Overview"
     at2.run()
     assert "frame" not in at2.query_params and "event" not in at2.query_params
+
+
+@pytest.mark.slow
+def test_the_event_finder_makes_a_playlist_and_a_pick_plays(cup, monkeypatch, tmp_path):
+    """The finder under the player: filters cut the list and make it a playlist; a picked row (as `picked` hands it
+    on) plays like "Play this moment" and names its list marker, so next/previous carry on from it."""
+    from pitchside.football import window as W
+    at = _app(monkeypatch, tmp_path)
+    at.run()
+    mid = at.session_state["rp_match_cup"]
+    at.session_state["rp_view_cup"] = "Playback"
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    idx = W.event_index(cup[1], mid)
+    assert any(f"of {len(idx):,} events. Set a filter" in c.value for c in at.caption)
+    at.session_state["rp_pb_find_type_cup__sel"] = ["run in behind"]
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    runs = W.filter_index(idx, types=["run in behind"])
+    assert any(f"**{len(runs):,}** of" in c.value and "playlist on the strip" in c.value for c in at.caption)
+    em = W.event_moment(cup[1], mid, runs.event_id.iloc[-1])
+    at.session_state["nav__goto_cup"] = {"event": em["event_id"], "marker": True}
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["rp_pb_half_cup"] == em["period"]
+    assert at.session_state["nav__pb_seekstop_cup"] == em["end"]
+    assert at.session_state["nav__pb_seekmark_cup"] == em["f"]
+    assert at.query_params["event"] == em["event_id"]

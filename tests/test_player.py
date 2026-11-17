@@ -330,3 +330,27 @@ def test_javascript_mirrors_the_python_rule():
     # estimated vs seen comes from the 'seen' array, never from unseen being 0 or null
     assert "seen: c.seen[i][q]" in js and "!pl.seen" in js and "pl.seen ? 'seen'" in js
     assert not re.search(r"\b(un|unseen)\[[^\]]*\](\[[^\]]*\])?\s*\|\|", js), "an unseen value defaulted with ||"
+
+
+def test_javascript_finder_playlist_rules():
+    """The finder's list: next/previous step through it alone while its chip is ticked and it holds events; a seek
+    naming a frame picks the list's own marker; an active marker survives a new list around it."""
+    r = _node("""
+const mk = [{f: 160, t: 'shot', p: 1, label: 'A'}, {f: 170, t: 'finder', p: 1, label: 'B'},
+            {f: 220, t: 'regain', p: 1, label: 'C'}, {f: 220, t: 'finder', p: 1, label: 'D'},
+            {f: 300, t: 'finder', p: 1, label: 'E'}];
+const all = ['shot', 'regain', 'finder'];
+const newer = [{f: 100, t: 'finder', p: 1, label: 'Z'}, ...mk];
+console.log(JSON.stringify({
+  step: [m.stepTypes(mk, all), m.stepTypes(mk, ['shot', 'regain']), m.stepTypes(mk.filter((x) => x.t !== 'finder'), all)],
+  next: [m.nextMarker(mk, 160, m.stepTypes(mk, all), 1), m.nextMarker(mk, 170, m.stepTypes(mk, all), 1),
+         m.nextMarker(mk, 220, m.stepTypes(mk, all), -1)],
+  seek: [m.seekMarker(mk, 220, 1, all), m.seekMarker(mk, 220, 1, ['regain']), m.seekMarker(mk, 220, 2, all),
+         m.seekMarker(mk, 160, 1, all)],
+  remap: [m.remapActive(mk, 3, newer), m.remapActive(mk, 3, mk.slice(0, 3)), m.remapActive(mk, null, newer)],
+}));
+""")
+    assert r["step"] == [["finder"], ["shot", "regain"], ["shot", "regain", "finder"]]
+    assert r["next"] == [1, 3, 1]                  # 160 -> the list's 170, 170 -> 220 (list), back from 220 -> 170
+    assert r["seek"] == [3, 2, -1, 0]              # the list's marker at 220 when the list is in use, else the first
+    assert r["remap"] == [4, None, None]

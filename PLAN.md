@@ -501,8 +501,15 @@ first and the player supports its EDA. Ben decides.
     flow, most threatening passes, entries, engagements, and the same in player focus) offers "Play this moment".
     Because a moment is looked up by event id, the player report's pass map, runs, entries, threatening passes,
     shots and engagements, and the team report's threatening passes and shots, got it too (their rows carry
-    `match_id`; passes, carries and engagements frames now always do). Left: the finder with the playlist, then
-    player focus.
+    `match_id`; passes, carries and engagements frames now always do).
+  - **Status (17 Nov, later):** step 2 built: the event finder card under the player (`playback_ui.finder`), the
+    index `window.event_index` (contract `event_index`; 2,372 events and 0.36 s for match 1874553, 1.7 s at worst
+    cold, memoised), `filter_index`, `finder_types` and `playlist` (markers type `finder` with `s`/`e`, at most
+    `PLAYLIST_MAX` 1,000; every pass of a match is 117 KB). Each event carries every type that fits it (a
+    line-breaking pass into the box is a pass, a line-breaking pass and a pass into the box); entries use
+    `report.passes`/`carries`; engagements are grouped by outcome, runs by kind. Picking a row sends
+    `{event, marker}` through `nav__goto`, so it plays exactly as "Play this moment" and the list's marker is active.
+    Left: step 3, player focus.
 - **Credit:** SkillCorner's tracking viewer (MIT, © 2020 SkillCorner; its notice stays in any file borrowed from) and
   d3 / d3-delaunay (vendored with their licences) go in the README's "Credits and sources".
 - **Tests:**

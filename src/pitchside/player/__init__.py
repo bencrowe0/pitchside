@@ -32,7 +32,7 @@ import streamlit as st
 HERE = Path(__file__).parent
 SPEED_MIN, SPEED_MAX = 0.1, 10.0          # the slider runs 0.1x-10x on a log scale, 1x in the middle
 LEADS = (5, 10, 30)                       # seconds of lead-in before a key event
-MARKER_TYPES = ("goal", "shot", "line_break", "run_behind", "regain")
+MARKER_TYPES = ("goal", "shot", "line_break", "run_behind", "regain", "finder")   # finder: the event finder's list
 RUN_KINDS = (0, 1, 2, 3)                  # home ball, away ball, nobody's ball, no tracking (football/window.py)
 DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": list(MARKER_TYPES)}
 
@@ -51,7 +51,8 @@ PAYLOAD_KEYS = {
     "chunks": "[{k, data}] in order of k; data is the chunk as a JSON string: {k, f0, n, p, x, y, seen, unseen, "
               "speed, ball, cam}; ball rows are [x, y, z, seen] or null",
     "strip": "the whole match: {halves: [{period, first, last, clock0}], runs: [[f0, f1, kind]] covering each half, "
-             "markers: [{f, t, team, label, a, f1, p}]}",
+             "markers: [{f, t, team, label, a, f1, p, s?, e?}]} in frame order; a jump to a marker leads in from `s` "
+             "(else `f`) and stops at `e` (else `f`); type `finder` markers are the event finder's playlist",
     "seek": "{frame, token, stop?, marker?, event?} to show, or null; a new token moves the player there (paused), "
             "with `stop` the frame to stop on, `marker` the frame of the strip event it was a jump to, and `event` an "
             "arrow for an event from a chart: {s (start: the lead-in counts from it), f (solid from), f1 (drawn "
@@ -138,8 +139,10 @@ def check_payload(p: dict[str, Any]) -> None:
         _fail("strip runs must be in frame order")
     period_of = lambda f: next((h["period"] for h in halves if h["first"] <= f <= h["last"]), None)  # noqa: E731
     for m in p["strip"]["markers"]:
-        if period_of(m["f"]) != m.get("p") or m["t"] not in MARKER_TYPES or m["team"] not in (0, 1):
+        if period_of(m["f"]) != m.get("p") or m["t"] not in MARKER_TYPES or m["team"] not in (0, 1)                 or any(m.get(k) is not None and period_of(m[k]) != m["p"] for k in ("s", "e")):
             _fail(f"marker {m!r} is outside its half or of an unknown type")
+    if [m["f"] for m in p["strip"]["markers"]] != sorted(m["f"] for m in p["strip"]["markers"]):
+        _fail("strip markers must be in frame order")
     sk = p["seek"]
     if sk is not None and not (isinstance(sk.get("token"), int) and p["first"] <= sk.get("frame", -1) <= p["last"]
                                and all(sk.get(k) is None or p["first"] <= sk[k] <= p["last"]
