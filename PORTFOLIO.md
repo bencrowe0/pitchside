@@ -3,8 +3,8 @@ title: pitchside, a football tracking and event data viewer
 date: 2026-11
 status: in progress
 skills: [python, sql, databases, etl, data-visualisation]
-football: [tracking-data, event-data]
-tools: [streamlit, plotly, duckdb, pandas, pyarrow, pytest]
+football: [tracking-data, event-data, match-analysis, team-analysis, player-profiling, passing-analysis, xt]
+tools: [streamlit, plotly, duckdb, pandas, pyarrow, scipy, mplsoccer, matplotlib, javascript, pytest]
 repo: https://github.com/bencrowe0/pitchside
 ---
 
@@ -17,4 +17,7 @@ This repo lives in `football-analytics/projects/`, but football-analytics doesn'
 A local Streamlit app for exploring football tracking and event data: a generic table layer over any parquet folder
 or DuckDB file, a standard tracking model that provider adapters convert into (SkillCorner first, checked by an
 adapter contract), a frame-sorted on-disk cache, table/explore/SQL pages with linked filters and pitch charts.
-Playback with overlays, team measures, a match report and clip export are planned (PLAN.md).
+Match, player and team reports (interactive pitch charts with click-through, takeaways against the league,
+positions and formations read from tracking), and playback in the match report: a custom canvas component fed in
+30 s chunks, with a strip of the whole match and "Play this moment" from any report chart. Overlays, team measures
+over time and clip export are planned (PLAN.md).
