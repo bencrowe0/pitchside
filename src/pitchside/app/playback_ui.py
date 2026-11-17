@@ -422,7 +422,10 @@ def render(name: str, db, src, mid: int) -> None:
                     nav.action_bar("player", pid, f"{'#' + str(p['number']) + ' ' if p['number'] else ''}"
                                    f"{p['name']} ({team})", name, compare_key=f"pl_compare_{name}", focus_match=mid,
                                    key="pb")
-            UI.bullets(TK.moment(f))
+            o_ = opts()
+            drawn = (W.layer_facts(db, mid, frame, o_["bl"], o_["seen_only"])
+                     if {"backline", "hull"} & set(o_["layers"]) else None)
+            UI.bullets(TK.moment(f, drawn, o_["layers"], o_["bl"]))
             st.caption("Positions are SkillCorner's broadcast tracking, smoothed. Hollow dots are players out of the "
                        "camera's view, placed by SkillCorner's estimate; a hollow ball is one the camera didn't see. "
                        "The strip under the pitch is the whole match (the other half dimmed: click it to go there): "

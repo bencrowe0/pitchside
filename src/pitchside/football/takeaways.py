@@ -325,9 +325,44 @@ def focus_shots(s: pd.DataFrame, pid: int) -> list[str]:
     return [f"Shots: {len(q)}; goals {int((q.outcome == 'goal').sum())}; median {q.distance.median():.0f} m out"]
 
 
-def moment(f: dict) -> list[str]:
+def moment(f: dict, drawn: list[dict] | None = None, layers=(), bl: str = "deepest") -> list[str]:
     """Takeaways under the match report's Playback pitch for one frame, from `window.moment`: who has the ball and for how long, the
-    defending team's back line against its usual height in this phase, and how many defenders are goal-side."""
+    defending team's back line against its usual height in this phase, and how many defenders are goal-side.
+
+    With layers on the pitch (PLAN.md phase 3), the takeaways give what is drawn (`window.layer_facts`, measured as
+    the player measures it): with the back line on, the back line line gives both teams' drawn back lines instead of
+    the frame's deepest line; with the block outline on, a line gives each block's length and width."""
+    out = moment_base(f)
+    return _with_layers(out, drawn, layers, bl) if drawn else out
+
+
+def _where(v: float) -> str:
+    return f"{abs(v):.1f} m {'inside their own half' if v < 0 else 'into the opponents’ half'}"
+
+
+def _with_layers(out: list[str], drawn: list[dict], layers, bl: str) -> list[str]:
+    """`out` with the drawn layers' measures: the back line line replaced by both teams' drawn back lines, a block
+    line added."""
+    def team_text(t, text):
+        return (f"{t['name']} not drawn ({t['hidden']} of {t['outfield']} not seen)" if t["hidden"]
+                else f"{t['name']} {text(t)}")
+    if "backline" in layers:
+        how = "four deepest" if bl == "deepest" else "back-line roles"
+        line = f"Back line as drawn ({how}): " + "; ".join(
+            team_text(t, lambda t: _where(t["back_line"]) if t["back_line"] is not None else "not read")
+            for t in drawn)
+        out = [line if x.startswith("Back line") else x for x in out]
+        if not any(x.startswith("Back line as drawn") for x in out):
+            out.insert(1, line)
+    if "hull" in layers:
+        out.insert(2, "Block: " + "; ".join(
+            team_text(t, lambda t: f"{t['length']:.0f} m deep, {t['width']:.0f} m wide" if t["length"] is not None
+                      else "not read") for t in drawn))
+    return out[:MAX]
+
+
+def moment_base(f: dict) -> list[str]:
+    """`moment` before any layer: the frame's own reading."""
     out = []
     if f.get("clock") is None:
         return out

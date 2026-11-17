@@ -256,3 +256,46 @@ console.log(JSON.stringify({
     assert all(isinstance(t, str) and len(t) > 20 for t in r["notes"].values()), r["notes"]
     assert "Penn, Donnelly & Bhatt 2023" in r["notes"]["halo"] and "assumption" in r["notes"]["halo"]
     assert "3 s" in r["notes"]["trails"] and "back line of the team's shape" in r["notes"]["backline"]
+
+
+# -- takeaways follow the layers (R6) ------------------------------------------------------------------------------------
+def test_takeaways_give_the_drawn_back_line_and_block(cup):
+    """With the back line or block outline on, the paused frame's takeaways give what is drawn: `layer_facts` measures
+    each team as the player does (same positions, outfield players, lines by who has the ball, geometry.py), and the
+    text carries those numbers; with the layers off the takeaways are as before."""
+    from pitchside.football import frames as FR
+    from pitchside.football import takeaways as TK
+    _, db = cup
+    h = W.halves(db, MID)[2]
+    m = R.info(db, MID)
+    fr = db.df(f"SELECT frame FROM frames WHERE match_id = {MID} AND frame BETWEEN {h.first} AND {h.last} "
+               "AND NOT is_empty AND possession_team_id IS NOT NULL ORDER BY frame LIMIT 1 OFFSET 4000").frame.iloc[0]
+    fr = int(fr)
+    pl = W.players(db, MID, 2).set_index("player_id")
+    pos, frs = FR.window(db, MID, fr, fr)
+    poss = int(frs.possession_team_id.iloc[0])
+    for bl in ("deepest", "roles"):
+        facts = W.layer_facts(db, MID, fr, bl, False)
+        for team, tid, t in zip((0, 1), (m.home_id, m.away_id), facts):
+            o = pos[(pos.team_id == tid) & ~pos.player_id.map(pl.gk).astype(bool)].sort_values("player_id")
+            col = "line_in" if poss == tid else "line_out"
+            idx, ht = G.back_line(o.x, o.y, h.team_dir(team), lines=list(o.player_id.map(pl[col])), how=bl)
+            assert t["back_line"] == pytest.approx(ht) and t["back_n"] == len(idx)
+            assert (t["length"], t["width"]) == pytest.approx(G.block(o.x, o.y, h.team_dir(team)))
+            assert t["has_ball"] == (poss == tid)
+        f = W.moment(db, MID, fr)
+        text = TK.moment(f, facts, ["backline", "hull"], bl)
+        back = next(x for x in text if x.startswith("Back line as drawn"))
+        for t in facts:
+            assert f"{abs(t['back_line']):.1f} m" in back
+        block = next(x for x in text if x.startswith("Block: "))
+        assert all(f"{t['length']:.0f} m deep, {t['width']:.0f} m wide" in block for t in facts)
+        assert len(text) <= TK.MAX
+    assert TK.moment(f) == TK.moment_base(f) == TK.moment(f, None, ["trails"], "deepest")
+    # seen only: a team with anyone out of view isn't measured, and says so
+    est = 43759            # 17 Nov, seen in the browser: every outfield player estimated at this frame (69:35)
+    hidden = W.layer_facts(db, MID, est, "deepest", True)
+    assert all(t["hidden"] == t["outfield"] > 0 for t in hidden)
+    assert all(t["back_line"] is None and t["length"] is None for t in hidden)
+    text = TK.moment(W.moment(db, MID, est), hidden, ["backline"], "deepest")
+    assert all((f"{t['hidden']} of {t['outfield']} not seen" in " ".join(text)) for t in hidden if t["hidden"])

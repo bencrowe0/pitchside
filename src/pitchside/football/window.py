@@ -435,6 +435,43 @@ def moment(db, mid: int, frame: int) -> dict:
     return out
 
 
+@R._memo
+def layer_facts(db, mid: int, frame: int, bl: str, seen_only: bool) -> list[dict]:
+    """What the team layers draw at one frame, per team (0 home, 1 away), measured with `geometry.py` as the player
+    measures them (tests/test_geometry.py checks the two agree): {name, has_ball, hidden (outfielders "seen only"
+    hides: then nothing is measured, as nothing is drawn), outfield, back_line (height in metres from halfway, by the
+    `bl` definition, or None), back_n, length, width (the block outline's extent)}. Lines come from the shape with the
+    ball for the team that has it, without it otherwise, as the player draws them. Empty when the frame has no
+    tracking or isn't inside a half."""
+    from . import geometry as G
+    h = half_of(db, mid, frame)
+    if h is None:
+        return []
+    pos, fr = FR.window(db, mid, frame, frame)
+    if not len(pos):
+        return []
+    m = R.info(db, mid)
+    poss = fr.iloc[0].get("possession_team_id")
+    poss = None if poss is None or pd.isna(poss) else int(poss)
+    pl = players(db, mid, h.period).set_index("player_id")
+    pos = pos[pos.player_id.isin(pl.index)].sort_values("player_id")
+    out = []
+    for team, tid in ((0, m.home_id), (1, m.away_id)):
+        o = pos[(pos.team_id == tid) & ~pos.player_id.map(pl.gk).astype(bool)]
+        has_ball = poss == tid
+        row = {"name": m.home if team == 0 else m.away, "has_ball": has_ball, "outfield": len(o),
+               "hidden": int((o.seen == 0).sum()) if seen_only else 0, "back_line": None, "back_n": 0,
+               "length": None, "width": None}
+        if len(o) and not row["hidden"]:
+            d = h.team_dir(team)
+            lines = [_line(v) for v in o.player_id.map(pl.line_in if has_ball else pl.line_out)]
+            idx, ht = G.back_line(o.x, o.y, d, lines=lines, how=bl)
+            length, width = G.block(o.x, o.y, d)
+            row.update(back_line=ht, back_n=len(idx), length=length, width=width)
+        out.append(row)
+    return out
+
+
 _EVENT_SQL = """
     SELECT event_id, type, subtype, end_type, start_type, frame_start, frame_end, team_id, player_id,
            start_x, start_y, end_x, end_y, carry, pass_outcome, targeted, received,
