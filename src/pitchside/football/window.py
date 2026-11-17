@@ -108,7 +108,9 @@ def _period_rows(db, mid: int, fps: float) -> pd.DataFrame:
 @R._memo
 def players(db, mid: int, period: int) -> pd.DataFrame:
     """Everyone with a position in the half, home team first, by shirt number: player_id, team (0 home, 1 away),
-    number, name, role (SkillCorner's label) and match_role (the tracking role in this match, where read)."""
+    number, name, role (SkillCorner's label), match_role (the tracking role in this match, where read), gk, and his
+    line in the team's shape with and without the ball (`line_in`, `line_out`: 1 = back line; NaN for goalkeepers
+    and where not read; `formation_detect.player_lines`), which Playback's formation lines and back line draw from."""
     h = halves(db, mid)[period]
     m = R.info(db, mid)
     ids = db.df("SELECT DISTINCT player_id FROM positions WHERE match_id = ? AND frame BETWEEN ? AND ?",
@@ -117,9 +119,22 @@ def players(db, mid: int, period: int) -> pd.DataFrame:
     lu = lu[lu.player_id.isin(ids)].copy()
     lu["team"] = (lu.team_id != m.home_id).astype(int)
     lu["match_role"] = _match_roles(db, mid, lu)
+    gk = set(db.df("SELECT player_id FROM lineups WHERE match_id = ? AND is_goalkeeper", [int(mid)]).player_id)
+    lu["gk"] = lu.player_id.isin(gk)
+    lines = _player_lines(db, mid, lu)
+    lu = lu.merge(lines, on="player_id", how="left")
     lu = lu.sort_values(["team", "number"], na_position="last")
     return lu.rename(columns={"player": "name"})[["player_id", "team_id", "team", "number", "name", "role",
-                                                  "match_role"]].reset_index(drop=True)
+                                                  "match_role", "gk", "line_in", "line_out"]].reset_index(drop=True)
+
+
+def _player_lines(db, mid: int, lu: pd.DataFrame) -> pd.DataFrame:
+    """`formation_detect.player_lines` for both teams (empty columns when the source has no SkillCorner events)."""
+    from . import formation_detect as FD
+    cols = ["player_id", "line_in", "line_out"]
+    if not R.supported(db):
+        return pd.DataFrame(columns=cols)
+    return pd.concat([FD.player_lines(db, int(t), int(mid)) for t in lu.team_id.unique()], ignore_index=True)[cols]
 
 
 def _match_roles(db, mid: int, lu: pd.DataFrame) -> pd.Series:
@@ -311,6 +326,11 @@ def _plain(v):
     return None if v is None or (isinstance(v, float) and np.isnan(v)) or v is pd.NA else v
 
 
+def _line(v) -> int | None:
+    v = _plain(v)
+    return None if v is None else int(v)
+
+
 def payload(db, mid: int, period: int, around: int, *, version: str, seek: dict | None, opts: dict,
             style: dict, extra_markers: list | None = None) -> dict:
     """The player's payload (`pitchside.player.PAYLOAD_KEYS`) for one half, with the chunks around frame `around`.
@@ -329,7 +349,8 @@ def payload(db, mid: int, period: int, around: int, *, version: str, seek: dict 
         "chunk_len": h.chunk_len, "teams": [m.home, m.away],
         "players": [{"id": int(r.player_id), "team": int(r.team),
                      "number": None if pd.isna(r.number) else int(r.number), "name": _plain(r.name),
-                     "role": _plain(r.role), "match_role": _plain(r.match_role)} for r in pl.itertuples()],
+                     "role": _plain(r.role), "match_role": _plain(r.match_role), "gk": bool(r.gk),
+                     "line_in": _line(r.line_in), "line_out": _line(r.line_out)} for r in pl.itertuples()],
         "chunks": [{"k": k, "data": chunk_json(db, mid, period, k)} for k in chunks_around(h, around)],
         "strip": strip, "seek": seek, "opts": opts, "style": style,
     }

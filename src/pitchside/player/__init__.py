@@ -34,6 +34,7 @@ SPEED_MIN, SPEED_MAX = 0.1, 10.0          # the slider runs 0.1x-10x on a log sc
 LEADS = (5, 10, 30)                       # seconds of lead-in before a key event
 MARKER_TYPES = ("goal", "shot", "line_break", "run_behind", "regain", "finder")   # finder: the event finder's list
 RUN_KINDS = (0, 1, 2, 3)                  # home ball, away ball, nobody's ball, no tracking (football/window.py)
+MAX_LINES = 5                             # lines in a team's shape (formation_detect.FORMATIONS: up to 4-1-2-2-1)
 DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": list(MARKER_TYPES)}
 
 # payload keys -> what they hold (p = players)
@@ -47,7 +48,9 @@ PAYLOAD_KEYS = {
     "home_dir": "+1 when the home team attacks towards +x this half, else -1",
     "chunk_len": "frames per chunk; chunk k starts at first + k * chunk_len",
     "teams": "[home name, away name]",
-    "players": "p dicts: id, team (0 home, 1 away), number, name; optional role, match_role",
+    "players": "p dicts: id, team (0 home, 1 away), number, name; optional role, match_role, gk (a goalkeeper), "
+               "line_in and line_out (his line in the team's shape with and without the ball, 1 = back line, up to "
+               "MAX_LINES; null for a goalkeeper or where not read)",
     "chunks": "[{k, data}] in order of k; data is the chunk as a JSON string: {k, f0, n, p, x, y, seen, unseen, "
               "speed, ball, cam}; ball rows are [x, y, z, seen] or null",
     "strip": "the whole match: {halves: [{period, first, last, clock0}], runs: [[f0, f1, kind]] covering each half, "
@@ -122,6 +125,9 @@ def check_payload(p: dict[str, Any]) -> None:
     for pl in p["players"]:
         if pl.get("team") not in (0, 1) or "id" not in pl:
             _fail(f"player entry {pl!r} needs an id and team 0 or 1")
+        if not all(pl.get(k) is None or (isinstance(pl[k], int) and 1 <= pl[k] <= MAX_LINES)
+                   for k in ("line_in", "line_out")) or not isinstance(pl.get("gk", False), bool):
+            _fail(f"player entry {pl!r}: line_in/line_out must be 1-{MAX_LINES} or null, gk true/false")
     ks = []
     for item in p["chunks"]:
         c = json.loads(item["data"])

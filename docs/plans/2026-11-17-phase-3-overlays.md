@@ -26,9 +26,9 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** task #1, checking assumptions
-- **Last done:** plan written (17 Nov 16:50)
-- **Next:** measure A1-A6, then task #2
+- **Now:** task #2, failing tests for lines, geometry, payload
+- **Last done:** task #1: A1 true, A2-A4 false (Findings; decisions logged)
+- **Next:** task #2, failing tests for player lines (kept role or nearest kept spot) and payload extras
 - **Uncommitted:** this plan
 - **Running / locks:** background pitchside server on port 8601 (`pitchside restart` after module edits)
 - **Waiting on:** nothing
@@ -39,7 +39,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 | # | Task | Timebox | Status | Commit |
 |---|------|---------|--------|--------|
-| 1 | Check assumptions A1-A6 | 20 min | todo | |
+| 1 | Check assumptions A1-A6 | 20 min | done | 56e319b |
 | 2 | Python: geometry.py and the payload's overlay data | 40 min | todo | |
 | 3 | Layer options: opts schema and the chips row | 25 min | todo | |
 | 4 | Draw the round A layers in player.js | 60 min | todo | |
@@ -241,9 +241,37 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
   tasks in the reports-round-2 plan, with 1-3 min actuals for 45-60 min multi-file tasks: the logged stretches
   didn't cover the work. These timeboxes are already my working time; this plan's own ratio takes over after 3
   closed tasks · reverse: multiply every timebox by 0.15.
+- 2026-11-17 · flagged jumps (A2 false) · dropped from round A · the smoothed path the player draws has no step at
+  the 522 flagged rows bigger than its neighbours', so a mark would point at nothing · reverse: send the flags in
+  `chunk_json` and mark them.
+- 2026-11-17 · players without a kept role (A3 false, 80 of 583) · each takes the line of the kept role whose spot
+  (in that context, `role_shapes`) is nearest his own average spot (`shape_sums`) · a substitute is on the pitch in
+  someone's place and should join a line; leaving 14% unjoined would break the lines whenever a sub is on · reverse:
+  leave them unjoined and count them in the legend.
+- 2026-11-17 · scoreboard phase of play (A4 false) · round A's scoreboard is clock, score and the moment being
+  played; the phase comes in round C with the per-frame phase data the typical-shape ghost needs (it will have to
+  bridge the null gaps anyway) · the hero chips already show the phase at the paused frame · reverse: add phase
+  runs to the strip.
 
 ## Progress log
 
+- 2026-11-17 16:52 · #1 started
+- 2026-11-17 16:53 · #1 finished — A1 true (0.01 m/s), A2-A4 false with decisions logged, A5 moved to task 4, A6 not used
+- 2026-11-17 16:54 · #2 started
+
 ## Findings
+
+- 17 Nov, A1 (3 matches, 300 frames each, 9,467 seen player-frames): the ±0.2 s central difference of `x_s`/`y_s`
+  differs from the cleaned `vx`/`vy` by a median 0.01 m/s (p90 0.023): the cleaned velocity *is* that difference.
+  Velocity bar (≤ 0.3) met; arrows need no new payload arrays.
+- 17 Nov, A2 false: 522 rows flagged `qc_speed_jump` in the Cup. On 80 of them the drawn (smoothed) step at the flagged
+  frame is a median 1.29 m against 1.26 m for the steps either side (raw 1.30 m): the flag marks fast stretches, not a
+  one-frame jump in what the player draws. Nothing visible to mark.
+- 17 Nov, A3 false: 80 of 583 outfield players with positions have no role among the ten `role_shapes` keeps
+  (substitutes whose role differs from the starter's), so "role -> line" alone leaves 14% unjoined.
+- 17 Nov, A4 false: phase columns are null in 45.5% of frames and switch on and off every few frames (match
+  1874553: 12,360 runs over 44,244 tracked frames; 27,569 runs a match at the median counting nulls). Not usable as runs for a live scoreboard without bridging gaps.
+- 17 Nov, A5: moved to task 4's first step (a baseline `draw()` time needs the timing hook task 4 adds).
+- 17 Nov, A6: prior-plan ratio 0.15, not used (Decision log).
 
 ## Parked

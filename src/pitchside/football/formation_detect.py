@@ -494,6 +494,44 @@ def read_shape(shape: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     return sh, m
 
 
+@R._memo
+def player_lines(db, team_id: int, mid: int) -> pd.DataFrame:
+    """Each outfield player's line in his team's shape in match `mid` (1 = the back line), with the ball and without
+    (`line_in`, `line_out`): the shape the Formations section reads for the match (`role_shapes`, `read_shape`), so
+    Playback's formation lines and back line agree with its pitches (PLAN.md phase 3).
+
+    A player whose role is one of the ten the shape keeps is in that role's line. Anyone else (17 Nov: 80 of 583 Cup
+    outfield players, mostly substitutes in a role the starter didn't have) is in the line of the kept role whose spot
+    is nearest his own average spot in that context, so the lines don't break when a substitute comes on. NaN where
+    the shape wasn't read (fewer than ten roles) or he has no frames in that context. Goalkeepers aren't listed."""
+    from .positions import shape_sums
+    sh, _, keep = role_shapes(db, int(team_id), (int(mid),))
+    roles = match_roles(db, int(team_id), (int(mid),))
+    s = shape_sums(db)
+    s = s[(s.match_id == int(mid)) & (s.team_id == int(team_id))]
+    out = pd.DataFrame({"player_id": sorted(int(p) for p in s.player_id.unique())})
+    role_of = dict(zip(roles.player_id, roles.role))
+    for key, col, in_poss in (("In possession", "line_in", True), ("Out of possession", "line_out", False)):
+        rs, m = read_shape(sh[sh.key == key]) if len(sh) else (None, {"formation": None})
+        if m["formation"] is None:
+            out[col] = np.nan
+            continue
+        line_of = {r.role: int(r.slot[0]) for r in rs.itertuples()}
+        spots = rs.set_index("role")[["x", "y"]]
+        g = s[s.in_poss == in_poss].groupby("player_id")[["ax", "ay", "n"]].sum()
+        vals = []
+        for p in out.player_id:
+            if role_of.get(p) in keep:
+                vals.append(line_of[role_of[p]])
+            elif p in g.index and g.at[p, "n"] > 0:
+                px, py = g.at[p, "ax"] / g.at[p, "n"], g.at[p, "ay"] / g.at[p, "n"]
+                vals.append(line_of[((spots.x - px) ** 2 + (spots.y - py) ** 2).idxmin()])
+            else:
+                vals.append(np.nan)
+        out[col] = vals
+    return out
+
+
 def role_lines(shapes: pd.DataFrame) -> pd.DataFrame:
     """Per context key, from `role_shapes`: the back line's distance from halfway (the deepest line of the shape the
     ten roles make) and the length from the deepest to the highest role."""
