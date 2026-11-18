@@ -400,6 +400,7 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 09:57 · #9.5 started — worked inside 9.4's stretches (agreement test, browser speed); logged here for the record
 - 2026-11-18 09:57 · #9.5 finished — 50 frames: cell areas ≤0.01 m², grid ≤1e-9; draw median smooth 4.1 ms, voronoi 0.9 ms (bar 8)
 - 2026-11-18 09:57 · #9.7 started
+- 2026-11-18 10:01 · #9.7 finished — suite 198 passed (201 s); docs e1c7301; toolkit 6b2c71a (football-analytics); CB asked
 
 ## Findings
 
