@@ -54,7 +54,7 @@ player's whole `opts` plus the selected player, so a reopened moment draws what 
 | 9 | Store, `&moment=` bookmark, reopen with saved opts and player | 40 min | done | 8dd0dd6 |
 | 10 | ☆ in the player (`save` trigger) and a "saved" marker type on the strip | 40 min | done | 8dd0dd6 |
 | 11 | Lists: this match's under Playback, all on Home; notes, delete, export CSV | 35 min | done | 8dd0dd6 |
-| 12 | Browser look, docs, toolkit, suite, commit (C3) | 30 min | todo | |
+| 12 | Browser look, docs, toolkit, suite, commit (C3) | 30 min | done | afb952f |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
 - **Timebox:** in Claude's working time; the script weights progress by it.
