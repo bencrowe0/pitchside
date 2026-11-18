@@ -42,18 +42,18 @@ player's whole `opts` plus the selected player, so a reopened moment draws what 
 
 | # | Task | Timebox | Status | Commit |
 |---|------|---------|--------|--------|
-| 1 | Library check; A1-A8 measured | 3 min | todo | |
-| 2 | `measures.py`: per-frame measures, spell-aware, cached; R1 agreement with Playback | 6 min | todo | |
-| 3 | League summary per team, match and key; R2 agreement with the Formations strip | 4 min | todo | |
-| 4 | Timeline chart and section: bins, gaps, estimated look, marks, click to play | 8 min | todo | |
-| 5 | Timeline takeaways vs the league | 3 min | todo | |
-| 6 | Speed, browser look (8602), docs, suite, commit (C2) | 4 min | todo | |
-| 7 | Formations strip: back line by roles or four deepest | 4 min | todo | |
-| 8 | Out of possession: where opponents' entries arrived, by channel, vs the league | 5 min | todo | |
-| 9 | Store, `&moment=` bookmark, reopen with saved opts and player | 6 min | todo | |
-| 10 | ☆ in the player (`save` trigger) and a "saved" marker type on the strip | 6 min | todo | |
-| 11 | Lists: this match's under Playback, all on Home; notes, delete, export CSV | 5 min | todo | |
-| 12 | Browser look, docs, toolkit, suite, commit (C3) | 4 min | todo | |
+| 1 | Library check; A1-A8 measured | 25 min | done | |
+| 2 | `measures.py`: per-frame measures, spell-aware, cached; R1 agreement with Playback | 45 min | todo | |
+| 3 | League summary per team, match and key; R2 agreement with the Formations strip | 30 min | todo | |
+| 4 | Timeline chart and section: bins, gaps, estimated look, marks, click to play | 60 min | todo | |
+| 5 | Timeline takeaways vs the league | 20 min | todo | |
+| 6 | Speed, browser look (8602), docs, suite, commit (C2) | 30 min | todo | |
+| 7 | Formations strip: back line by roles or four deepest | 30 min | todo | |
+| 8 | Out of possession: where opponents' entries arrived, by channel, vs the league | 35 min | todo | |
+| 9 | Store, `&moment=` bookmark, reopen with saved opts and player | 40 min | todo | |
+| 10 | ☆ in the player (`save` trigger) and a "saved" marker type on the strip | 40 min | todo | |
+| 11 | Lists: this match's under Playback, all on Home; notes, delete, export CSV | 35 min | todo | |
+| 12 | Browser look, docs, toolkit, suite, commit (C3) | 30 min | todo | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
 - **Timebox:** in Claude's working time; the script weights progress by it.
@@ -245,14 +245,14 @@ selected, note, title, created}`; `id` is a short hash of (source, match, frame,
 ## Section A: Timeline
 
 ### Task 1: Library check; A1-A8
-**Timebox:** 3 min. **Done when:** each of A1-A8 has a measured answer in Findings; floodlight and databallpy
+**Timebox:** 25 min. **Done when:** each of A1-A8 has a measured answer in Findings; floodlight and databallpy
 checked for team-shape time series and the toolkit decision logged. **Serves:** R1-R4, R8-R11.
 - [ ] Read first: `positions.match_frames`, `FR.window`, `nav.play`, `pitch_player`, the player's send path.
 - [ ] Measure A1-A8 with scratch scripts (session scratchpad, not kept).
 - [ ] Verify: Findings has a line per assumption with numbers.
 
 ### Task 2: measures.py
-**Timebox:** 6 min. **Done when:** `measures.team_measures(db, mid)` returns the rows above, cached; R1 and R4 tests
+**Timebox:** 45 min. **Done when:** `measures.team_measures(db, mid)` returns the rows above, cached; R1 and R4 tests
 pass. **Serves:** R1, R3, R4, R7.
 - [ ] Failing tests: synthetic frame (known heights); direction flipped by period; 50-frame agreement with
   `layer_facts` (both definitions, frames after a sub).
@@ -260,14 +260,14 @@ pass. **Serves:** R1, R3, R4, R7.
 - [ ] Verify: `pytest tests/test_measures.py -q` → pass.
 
 ### Task 3: League summary; strip agreement
-**Timebox:** 4 min. **Done when:** `measures.summary(db)` gives per team × match × key means (both definitions,
+**Timebox:** 30 min. **Done when:** `measures.summary(db)` gives per team × match × key means (both definitions,
 length, width, frames, seen share), cached; R2 test passes or its bar fail is recorded for C2. **Serves:** R2, R7, R8.
 - [ ] Failing test: deepest per key equals the per-frame mean; roles vs `role_lines` against the R2 bar.
 - [ ] Implement (keys from `formation_detect`'s `_keyed`, so they match the strips).
 - [ ] Verify: `pytest tests/test_measures.py -q`; time the cold build against R7.
 
 ### Task 4: Timeline chart and section
-**Timebox:** 8 min. **Done when:** the match report's "Timeline" section draws both panels for a real match with
+**Timebox:** 60 min. **Done when:** the match report's "Timeline" section draws both panels for a real match with
 gaps, hollow bins, marks, reference lines and clickable points; R3 and R5 tests pass. **Serves:** R3, R5, R13.
 - [ ] Failing tests: binning (gap under 20 samples, hollow under 50% seen); customdata → `nav.play` frame;
   `test_pages` opens the section and clicks through.
@@ -275,44 +275,44 @@ gaps, hollow bins, marks, reference lines and clickable points; R3 and R5 tests 
 - [ ] Verify: `pytest tests/test_measures.py tests/test_nav.py tests/test_pages.py -q`.
 
 ### Task 5: Takeaways
-**Timebox:** 3 min. **Done when:** `TK.timeline` gives 2-4 items with numbers (each team's mean height without the
+**Timebox:** 20 min. **Done when:** `TK.timeline` gives 2-4 items with numbers (each team's mean height without the
 ball; the biggest change between halves or around a goal or sub; vs the league per-match median with rank).
 **Serves:** R6.
 - [ ] Failing test on a fixed frame; implement; verify `pytest tests/test_takeaways.py -q` (or where TK tests live).
 
 ### Task 6: Speed, look, docs, commit (C2)
-**Timebox:** 4 min. **Done when:** R7 bars measured; a screenshot of the Timeline on a real match (8602); PLAN.md,
+**Timebox:** 30 min. **Done when:** R7 bars measured; a screenshot of the Timeline on a real match (8602); PLAN.md,
 CLAUDE.md, README, Roadmap updated; full suite green; committed; C2 asked. **Serves:** R7, R13.
 
 ## Section B: team page gaps
 
 ### Task 7: Back-line definition on the Formations strip
-**Timebox:** 4 min. **Done when:** the strip switches between roles and four deepest with league ranks; default is
+**Timebox:** 30 min. **Done when:** the strip switches between roles and four deepest with league ranks; default is
 the one A6 found repeats better; R8 test passes. **Serves:** R8, R13.
 
 ### Task 8: Where opponents' entries arrived
-**Timebox:** 5 min. **Done when:** Out of possession has the conceded entries card (zones as `entry_zones`, turned
+**Timebox:** 35 min. **Done when:** Out of possession has the conceded entries card (zones as `entry_zones`, turned
 to the team's view), lane shares vs the league median with ranks and intervals, ⚠ under 30; R9 tests pass.
 **Serves:** R9, R13.
 
 ## Section C: saved moments
 
 ### Task 9: Store and reopen
-**Timebox:** 6 min. **Done when:** `saved.py` handles page "moments" (add, update note, remove, CSV); `&moment=`
+**Timebox:** 40 min. **Done when:** `saved.py` handles page "moments" (add, update note, remove, CSV); `&moment=`
 reopens with the saved `opts` and selected player; R10 tests pass. **Serves:** R10, R12.
 
 ### Task 10: ☆ and the "saved" marker type
-**Timebox:** 6 min. **Done when:** the player has a ☆ control sending `save` (frame, half) once; Python stores the
+**Timebox:** 40 min. **Done when:** the player has a ☆ control sending `save` (frame, half) once; Python stores the
 moment with the current `opts` and selected player; "saved" markers show on the strip with their chip and step
 alone; node and payload tests pass. **Serves:** R10, R11.
 
 ### Task 11: Lists and export
-**Timebox:** 5 min. **Done when:** Playback lists this match's saved moments (note editable, delete, play); Home
+**Timebox:** 35 min. **Done when:** Playback lists this match's saved moments (note editable, delete, play); Home
 lists all (reopen, delete, greyed if the match is gone); "Export" writes `moments/<source>.csv`; R12 test passes.
 **Serves:** R12, R13.
 
 ### Task 12: Look, docs, suite, commit (C3)
-**Timebox:** 4 min. **Done when:** browser look on 8602 of every part; PLAN.md, CLAUDE.md, README (status, credits,
+**Timebox:** 30 min. **Done when:** browser look on 8602 of every part; PLAN.md, CLAUDE.md, README (status, credits,
 tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Serves:** R13.
 
 ---
@@ -336,10 +336,55 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - 2026-11-18 · Bin default · 1 minute with 30 s / 2 / 5 min options · 30 s chunks align but are noisy; Ben picks by
   seeing (memory: visual variants as options) · reverse: change the default key.
 - 2026-11-18 · Timeboxes · scaled by 0.139, plan-v2's Actual ÷ Timebox over prior plans (`progress.mjs --json`, calSource "prior plans"; rule: ratio under 0.5 → multiply) · totals 400 → 58 min · reverse: divide by 0.139.
+- 2026-11-18 · C1 and C2 under /proceed · Ben installed the `proceed` skill and said to apply it: C1 counts as his
+  yes; C2 (a look before B and C) is folded into C3, since B and C don't depend on the Timeline's look · reverse:
+  stop after task 6 for a separate look.
+- 2026-11-18 · Timeline reference line after A3 · the team's own match mean of what is drawn (same definition), not
+  `role_lines`: A3 showed the roles strip differs by up to 4.7 m in a high block, so a strip line would sit off the
+  drawn line for a reason the chart can't show · reverse: draw `role_lines` per key instead.
+- 2026-11-18 · Strip default after A6 · keep "back-line roles" (today's), add "four deepest" as the option · A6 found
+  no clear winner over 12 teams (0.59 vs 0.64 overall; roles better in medium and low blocks, deepest in a high
+  block); a default change needs a clear one · reverse: `init` the new key with "deepest".
+- 2026-11-18 · Timeboxes back to the written ones · `progress.mjs` already scales expected time by the prior-plan
+  pace (0.14), so the earlier multiply applied it twice: expected time for #1 came out at 0.4 min and the 2x flag
+  fired at once · reverse: multiply again (not advised).
+- 2026-11-18 · Red card marks · dropped: A4 found no card events in this source · reverse: add when a source has them.
 
 ## Progress log
 
+- 2026-11-18 16:32 · #1 started
+- 2026-11-18 16:35 · #1 finished — A1-A8 measured (Findings); A3 fails R2 roles bar (56% within 0.5 m, max 4.7 m), reported for C3
+- 2026-11-18 16:35 · #2 started
+
 ## Findings
+
+- 18 Nov, task 1 (scratch script `t1_measure.py` in the session scratchpad, not kept; all 20 Cup matches):
+  - **A1 holds:** `FR.window` reads `x_s AS x, y_s AS y, detected::INT AS seen` (`frames.py:92-94`); `match_frames`
+    reads `x_s * d`, `y_s * d`, `detected` (`positions.py:120`). Same positions; `match_frames` keeps in-play frames
+    only and drops NULL `x_s`.
+  - **A2:** the scratch pass (match_frames + spell lines + a pandas groupby per frame) took 2.5-6.9 s a match, 75 s
+    for 20. Not yet the R7 bars (5 s / 60 s); `measures.py`'s own timing is measured in tasks 2-3.
+  - **A3 fails the R2 roles bar:** per-frame roles back line (Playback's lines, all spells) vs `role_lines`, 153
+    match x key cells with >= 1200 frames: median 0.39 m, p90 1.47 m, max 4.71 m, 56% within 0.5 m (bar 90%, max
+    1.5 m). Worst cells are all high block (4.7, 3.6, 3.4, 3.4, 3.2 m): the strip reads a shape per phase, Playback
+    uses each player's line in the whole out-of-possession shape. Spell 0 only is worse (median 0.85 m, 35%). Reported
+    at C3, not fixed by moving the bar.
+  - **A4:** events hold only `passing_option`, `player_possession`, `on_ball_engagement`, `off_ball_run`: no cards.
+    Subs come from `lineups` (spell cuts). No red card marks possible from this source.
+  - **A5 holds:** `nav.play(source, match, frame)` lands exactly on `frame` (`at=` adds the lead-in and stop);
+    `also` sets any session key, including `rp_pb_<opt>_<source>` and `nav__pb_clicked_<source>` (the selected
+    player, `playback_ui.py:47, 404-420`).
+  - **A6:** odd vs even matches, Spearman over teams (10-12 teams per key): deepest / roles = out of possession 0.64
+    / 0.59, high block 0.50 / -0.02, medium 0.16 / 0.25, low 0.25 / 0.30. Neither repeats clearly better overall
+    (n = 12); deepest is much steadier in a high block.
+  - **A7 holds:** `R.passes` has `team_id, x1, y1, complete, into_final_third, into_box` for both teams, x1 -50.5 to
+    49.1 (the passing team's attacking frame); `R.carries` has `x1, y1, into_final_third, into_box`. Opponents'
+    entries turn into the defending team's view by (x, y) -> (-x, -y).
+  - **A8 holds:** triggers are `setTriggerValue(name, v)` in player.js (`clicked`, line 928) read through
+    `on_<name>_change` in `pitch_player` (`player/__init__.py:313-316`); a `save` trigger fits the same path.
+  - **Library check:** floodlight's `models.geometry` has only `CentroidModel` (centroid, distance to it, stretch
+    index; docs v1.2.0); databallpy's docs list no team line or block feature. Neither reads a back line by either
+    definition; `geometry.py` (already agreement-tested with the player) is the measure. Toolkit row in task 12.
 
 ## Parked
 
