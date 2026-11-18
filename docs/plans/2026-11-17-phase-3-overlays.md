@@ -23,6 +23,8 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
   on his yes. **Closed 18 Nov:** fixes in 8.1 (pushed, 845e877), then Ben: "phase 3 round a looks finished. continue
   with round b".
 - **CB (end of round B):** Ben tries space control and picks the palette (`teams` or `bwr`); push on his yes.
+  **Closed 18 Nov:** after two reworks (influence, then smooth with settings) and the speed fix: "keep shares as is,
+  push both, start round c".
 - **C3 (end of round C):** Ben tries all of phase 3; feedback round.
 - Round B, at its try: Ben picks the space-control colours (team pair fading to clear, or blue/white/red).
 
@@ -310,6 +312,9 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
   done too". Built as task 8.1.
 
 ## Decision log
+
+- 2026-11-18 · CB closed (Ben: "keep shares as is, push both, start round c") · takeaway shares stay the mean share
+  (empty pitch counts half each); round B pushed with football-analytics' toolkit commits · reverse: n/a.
 
 - 2026-11-18 · defaults (Ben: "looks good - default to space smooth, smoothing most, even white, even 50% only") ·
   `soft` 2 (`geometry.SMOOTH_POWER` 2, player default k 2); smooth, white and 50% only were already the defaults ·
