@@ -83,6 +83,7 @@ def block(x, y, d: int) -> tuple[float | None, float | None]:
 # player.js draws the same with the same arithmetic.
 SPACE_MODES = ("smooth", "influence", "voronoi")
 SMOOTH_POWER = 4                               # dA^k / (dH^k + dA^k): k = 4 picked from five rendered variants
+SMOOTH_POWERS = (2, 3, 4, 6, 8)                # the player's smoothing setting (Ben, 18 Nov): 2 softest, 8 sharpest
 SMOOTH_STEP = 0.5                              # m: the smooth grid (1.2 ms a frame in node; 0.25 m took 4.4 ms)
 INFLUENCE_MIN_R, INFLUENCE_MAX_R = 4.0, 10.0   # a player's influence radius, m (databallpy)
 INFLUENCE_BALL_CUBE = 972.0                    # R = min(4 + d^3 / 972, 10), d = distance to the ball
@@ -189,11 +190,13 @@ def influence_grid(x, y, vx, vy, home, ball, length: float, width: float, step: 
     return 1 / (1 + np.exp(-(H - A)))
 
 
-def smooth_grid(x, y, home, length: float, width: float, step: float = SMOOTH_STEP) -> np.ndarray:
+def smooth_grid(x, y, home, length: float, width: float, step: float = SMOOTH_STEP,
+                power: float = SMOOTH_POWER) -> np.ndarray:
     """The home team's share of each grid cell (rows top to bottom, as `grid_centres`): with dH, dA each team's
-    nearest-player distance, dA^4 / (dH^4 + dA^4), i.e. the logistic of 4 ln(dA / dH): 0.5 on the bisector, sharp near
-    the players and softer the further both are. Squared distances squared (no sqrt), as player.js. A team with no one
-    present controls nothing; a cell on top of both nearest players is even."""
+    nearest-player distance, dA^k / (dH^k + dA^k) for k = `power`, i.e. the logistic of k ln(dA / dH): 0.5 on the
+    bisector, sharp near the players and softer the further both are; a smaller k is softer. Squared distances to the
+    power k/2 (no sqrt), as player.js. A team with no one present controls nothing; a cell on top of both nearest
+    players is even."""
     xs, ys, nx, ny = grid_centres(length, width, step)
     x, y, home = np.asarray(x, float), np.asarray(y, float), np.asarray(home, bool)
     if not home.any() or home.all():
@@ -205,16 +208,16 @@ def smooth_grid(x, y, home, length: float, width: float, step: float = SMOOTH_ST
         return (dx * dx + dy * dy).min(axis=0)
 
     a, b = near2(x[home], y[home]), near2(x[~home], y[~home])
-    a2, b2 = a * a, b * b
+    a2, b2 = np.power(a, power / 2), np.power(b, power / 2)
     s = a2 + b2
     return np.where(s > 0, b2 / np.where(s > 0, s, 1), 0.5)
 
 
 def space_shares(x, y, home, length: float, width: float, home_dir: int, mode: str = "smooth", vx=None, vy=None,
-                 ball=None) -> dict:
+                 ball=None, power: float = SMOOTH_POWER) -> dict:
     """Each team's share of the pitch and of the half it attacks, as the space control layer draws it:
     {"pitch": [home, away], "attack_half": [home, away]}. `home`: a boolean per player; `home_dir`: +1 when home
-    attacks towards +x; `vx`, `vy`, `ball` for the influence model."""
+    attacks towards +x; `vx`, `vy`, `ball` for the influence model; `power` the smooth mode's k."""
     if mode not in SPACE_MODES:
         raise ValueError(f"space control '{mode}': use one of {SPACE_MODES}")
     x, y, home = np.asarray(x, float), np.asarray(y, float), np.asarray(home, bool)
@@ -238,7 +241,7 @@ def space_shares(x, y, home, length: float, width: float, home_dir: int, mode: s
         return {"pitch": [owned(0) / (2 * half), owned(1) / (2 * half)],
                 "attack_half": [owned(0, home_dir) / half, owned(1, -home_dir) / half]}
     step = SMOOTH_STEP if mode == "smooth" else 1.0
-    g = (smooth_grid(x, y, home, length, width) if mode == "smooth"
+    g = (smooth_grid(x, y, home, length, width, power=power) if mode == "smooth"
          else influence_grid(x, y, vx, vy, home, ball, length, width))
     xs, _, nx, ny = grid_centres(length, width, step)
     cw = length / nx

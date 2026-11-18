@@ -119,7 +119,8 @@ PHASES = [
         "Built 18 Nov, to try (round B): a 'Space control' layer, drawn under everything, in team colours blending "
         "through a pale neutral where it's even. Smooth (the default, after your look: each player's own patch like a "
         "Voronoi, softer and paler the further from everyone), influence (rounded zones: Fernández & Bornn's model as "
-        "databallpy has it) or Voronoi; smooth and Voronoi optionally 0.5 s ahead. With it on, the takeaways give each "
+        "databallpy has it) or Voronoi; smooth and Voronoi optionally 0.5 s ahead. Settings: the even colour (white or "
+        "black), smoothing (smooth mode) and how wide a band around 50% counts as even. With it on, the takeaways give each "
         "team's share of the pitch and of the half it attacks; 'Seen only' says 'incomplete' instead of drawing.",
         "Next: round C (facing, vision cones, typical-shape ghost, camera follow, vertical pitch).",
         "Tick any of: trails, formation lines (the same lines as the Formations pitches), back line (two "

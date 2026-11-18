@@ -494,8 +494,14 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
     real ones); scipy's multivariate normal is the outside check. On a 1 m grid that tiles the pitch (`grid_centres`:
     floor(v + 0.5), not Python's round(), so 104.5 m agrees with JS), drawn as an ImageData scaled with smoothing,
     turned through the canvas transform;
-  - colours: **team colours only** (Ben's pick), blending through a pale neutral (`style.SPACE_NEUTRAL`, style key
-    `neutral`) at one alpha 0.5 (`spaceRGBA`): fading to clear drew dark creases on every 50/50 line. Display only;
+  - colours: **team colours only** (Ben's pick), blending through a neutral at one alpha 0.5 (`spaceRGBA`): fading to
+    clear drew dark creases on every 50/50 line. Display only;
+  - settings (Ben: "option to switch between white and black and adjust smoothing and how much is considered
+    neutral"): `even` white/black (style key `neutral` = [`SPACE_NEUTRAL`, `SPACE_BLACK`]); `soft`, the smooth mode's
+    power k (`SMOOTH_POWERS` 2, 3, 4, 6, 8; in both `geometry.py` and the player's opts, a test keeps them equal;
+    it changes the shares, so `space_facts(power=)` follows it); `band`, shares within ±band of 50% drawn fully even,
+    the colour ramping from the band's edge (`spaceRamp`; display only). Soft shows for smooth only, even and band for
+    smooth and influence;
   - honesty: "seen only" counts keepers too (space is split among everyone) and draws "Space control incomplete";
     an estimated player's Voronoi cell is at half alpha; the legend names the model and says nothing is fitted;
   - takeaways (`window.space_facts`, `TK.moment(..., space=)`): each team's share of the pitch and of the half it

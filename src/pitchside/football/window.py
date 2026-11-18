@@ -519,7 +519,7 @@ def layer_facts(db, mid: int, frame: int, bl: str, seen_only: bool) -> list[dict
     return out
 
 
-def space_facts(db, mid: int, frame: int, mode: str, project: bool, seen_only: bool) -> dict | None:
+def space_facts(db, mid: int, frame: int, mode: str, project: bool, seen_only: bool, power: float = 4) -> dict | None:
     """What the space control layer draws at one frame, measured with `geometry.space_shares` from the positions the
     player draws (everyone in the payload, goalkeepers too) and the cleaned vx/vy, which the player's central
     difference equals within 0.01 m/s (velocities move the influence model's zones; with `project`, the Voronoi's
@@ -550,7 +550,8 @@ def space_facts(db, mid: int, frame: int, mode: str, project: bool, seen_only: b
     b = fr.iloc[0]
     ball = None if pd.isna(b.get("ball_x")) or pd.isna(b.get("ball_y")) else (float(b.ball_x), float(b.ball_y))
     home = (pos.team_id == m.home_id).to_numpy()
-    out["shares"] = G.space_shares(x, y, home, m.length, m.width, h.team_dir(0), mode, vx=vx, vy=vy, ball=ball)
+    out["shares"] = G.space_shares(x, y, home, m.length, m.width, h.team_dir(0), mode, vx=vx, vy=vy, ball=ball,
+                                   power=power)
     return out
 
 

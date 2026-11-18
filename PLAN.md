@@ -567,7 +567,10 @@ first and the player supports its EDA. Ben decides.
   - **influence** (Fernández & Bornn 2018 with databallpy's parameters) was built as the smooth layer first, judged
     "way worse", and kept as an option at Ben's request; it reverses "pitch-control models stay out of the viewer" for
     this model (published parameters, nothing fitted on this data, labelled so);
-  - **team colours only** (Ben's pick), blending through a pale neutral; no blue/white/red, no softness setting.
+  - **team colours only** (Ben's pick), blending through a neutral; no blue/white/red. Then (Ben: "option to switch
+    between white and black and adjust smoothing and how much is considered neutral"): the even colour white or
+    black, smoothing (smooth mode's power k: 2, 3, 4, 6, 8) and an even band (shares within ±0-20 points of 50% drawn
+    fully even).
 
   Takeaways give each team's share of the pitch and of the half it attacks. Measured: agreement on 50 frames (cell
   areas ≤ 0.01 m², smooth and influence grids ≤ 1e-9), mplsoccer's Voronoi and a scipy Gaussian as outside checks,

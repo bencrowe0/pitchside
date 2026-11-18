@@ -35,7 +35,8 @@ def _payload(players=2):
                               {"f": 201, "t": "goal", "team": 1, "label": "#2 P1, goal, 45:00", "a": None, "f1": 221,
                                "p": 2}]},
         "seek": {"frame": 102, "token": 1}, "opts": dict(P.DEFAULT_OPTS),
-        "style": {k: "#000" for k in P.STYLE_KEYS} | {"teams": ["#33BBEE", "#EE7733"], "neutral": "#C8D0DC"},
+        "style": {k: "#000" for k in P.STYLE_KEYS} | {"teams": ["#33BBEE", "#EE7733"],
+                                                       "neutral": ["#C8D0DC", "#000000"]},
     }
 
 
@@ -88,6 +89,9 @@ def test_a_good_payload_passes():
     (lambda p: p["opts"].update(bl="widest"), "bl in"),
     (lambda p: p["opts"].update(seen_only="no"), "seen_only"),
     (lambda p: p["opts"].update(space="pitch control"), "space in"),
+    (lambda p: p["opts"].update(soft=5), "soft in"),
+    (lambda p: p["opts"].update(even="grey"), "even in"),
+    (lambda p: p["opts"].update(band=0.5), "band in"),
     (lambda p: p["opts"].update(project=1), "project"),
 ])
 def test_a_bad_payload_says_what_is_wrong(change, message):
@@ -114,6 +118,13 @@ def test_clean_opts_keeps_good_values_and_defaults_the_rest():
     o = P.clean_opts({"space": "fog", "scale": 4, "palette": "bwr", "project": "yes"})
     assert (o["space"], o["project"]) == ("smooth", False) and "scale" not in o and "palette" not in o
     assert P.SPACE_MODES == ("smooth", "influence", "voronoi") and P.DEFAULT_OPTS["space"] == "smooth"
+    # Ben, 18 Nov: even colour, smoothing, even band
+    o = P.clean_opts({"soft": 8, "even": "black", "band": 0.15})
+    assert (o["soft"], o["even"], o["band"]) == (8, "black", 0.15)
+    o = P.clean_opts({"soft": 5, "even": "grey", "band": True})
+    assert (o["soft"], o["even"], o["band"]) == (4, "white", 0)
+    from pitchside.football import geometry as G
+    assert P.SMOOTH_POWERS == G.SMOOTH_POWERS and G.SMOOTH_POWER == P.DEFAULT_OPTS["soft"]
 
 
 def test_timing_rule_matches_the_plan():

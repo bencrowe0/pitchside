@@ -367,7 +367,7 @@ export function gridCentres(length, width, step = 1) {
 // team's nearest-player distance, home share dA^4 / (dH^4 + dA^4) on a 0.5 m grid (geometry.smooth_grid): the Voronoi
 // split near the players, softer the further both are. Squared distances squared, no sqrt. pts: [{x, y, home}].
 export const SMOOTH_STEP = 0.5;
-export function smoothGrid(pts, length, width) {
+export function smoothGrid(pts, length, width, k = 4) {
   const { xs, ys, nx, ny } = gridCentres(length, width, SMOOTH_STEP);
   const g = new Float64Array(nx * ny);
   const side = (h) => { const q = pts.filter((p) => p.home === h); return [Float64Array.from(q, (p) => p.x), Float64Array.from(q, (p) => p.y)]; };
@@ -382,7 +382,7 @@ export function smoothGrid(pts, length, width) {
     const y = ys[r];
     for (let c = 0; c < nx; c++) {
       const x = xs[c], a = near2(hx, hy, x, y), b = near2(ax, ay, x, y);
-      const a2 = a * a, b2 = b * b, s = a2 + b2;
+      const a2 = Math.pow(a, k / 2), b2 = Math.pow(b, k / 2), s = a2 + b2;   // (squared distance)^(k/2) = d^k
       g[r * nx + c] = s > 0 ? b2 / s : 0.5;
     }
   }
@@ -442,10 +442,19 @@ export const SPACE_ALPHA = 0.5;
 // A cell's colour for home share v: the controlling team's colour blended towards the pale neutral as the share nears
 // even, at one alpha, so a 50/50 line reads light on the dark pitch (fading to clear drew dark creases; Ben, 18 Nov:
 // team colours). Returns [r, g, b, alpha 0-1].
-export function spaceRGBA(v, teams, neutral) {
-  const t = Math.min(1, Math.abs(v - 0.5) * 2), c = rgbOf(teams[v >= 0.5 ? 0 : 1]), n = rgbOf(neutral);
+// How far a share is from even, 0 to 1, with shares within `band` of 50% counted fully even (Ben, 18 Nov: "how much
+// is considered neutral"); band 0: |2v - 1|.
+export function spaceRamp(v, band = 0) {
+  return Math.min(1, Math.max(0, (Math.abs(v - 0.5) - band) / (0.5 - band)));
+}
+export function spaceRGBA(v, teams, neutral, band = 0) {
+  const t = spaceRamp(v, band), c = rgbOf(teams[v >= 0.5 ? 0 : 1]), n = rgbOf(neutral);
   return [...n.map((x, i) => Math.round(x + (c[i] - x) * t)), SPACE_ALPHA];
 }
+
+// The even colour and band in words, for the space legend line.
+const evenNote = (o) => `${o.even} where it's even` +
+  (o.band ? ` (shares ${Math.round(100 * (0.5 - o.band))}-${Math.round(100 * (0.5 + o.band))}% count as even)` : '');
 
 // What each layer shows, for the legend under the player (one line per layer that's on).
 export const LAYER_NOTES = {
@@ -468,11 +477,12 @@ export const LAYER_NOTES = {
       '. Distances alone (after Taki & Hasegawa 2000).'
     : o.space === 'smooth'
     ? 'Space control (smooth): which team\'s nearest player is nearer, sharp beside the players and paler where both ' +
-      'are far or level' + (o.project ? '; players moved 0.5 s ahead at their current velocity' : '') +
-      '. Distances alone, nothing fitted.'
+      `are far or level (smoothing ${{ 2: 'most', 3: 'more', 4: 'medium', 6: 'less', 8: 'least' }[o.soft]})` +
+      (o.project ? '; players moved 0.5 s ahead at their current velocity' : '') +
+      `; ${evenNote(o)}. Distances alone, nothing fitted.`
     : 'Space control (influence): each player\'s zone is an oval centred where he\'ll be in 0.5 s, stretched along ' +
       'his run the faster he goes and wider the further he is from the ball (4-10 m); the colour shows which team\'s ' +
-      'zones outweigh the other\'s, clear where they balance. Fernández & Bornn 2018\'s model with databallpy\'s ' +
+      `zones outweigh the other's; ${evenNote(o)}. Fernández & Bornn 2018's model with databallpy's ` +
       'published parameters, not fitted to this data.'),
   score: () => 'Scoreboard: score, clock and the moment being played.',
   camera: () => 'Camera view: the part of the pitch the broadcast shows; players outside it are estimated.',
@@ -597,10 +607,17 @@ function build(host, cur) {
   const bl = select('Which players make the back line', ['deepest', 'roles'],
     (v) => (v === 'deepest' ? 'back line: four deepest' : 'back line: back-line roles'));
   const space = select('How space control is drawn', ['smooth', 'influence', 'voronoi'], (v) => `space: ${v}`);
+  // Ben, 18 Nov: "option to switch between white and black and adjust smoothing and how much is considered neutral"
+  const soft = select('Smoothing: how gradually space passes from one team to the other (the power k in ' +
+    'dA^k / (dH^k + dA^k); lower is softer)', [2, 3, 4, 6, 8],
+    (v) => `smoothing: ${{ 2: 'most', 3: 'more', 4: 'medium', 6: 'less', 8: 'least' }[v]}`);
+  const even = select('The colour where neither team has the space', ['white', 'black'], (v) => `even: ${v}`);
+  const band = select('How far either side of 50% a share is drawn as even', [0, 0.05, 0.1, 0.15, 0.2],
+    (v) => (v ? `even: ${Math.round(100 * (0.5 - v))}-${Math.round(100 * (0.5 + v))}%` : 'even: 50% only'));
   const [projectL, project] = check('0.5 s ahead', 'Space from where the players will be in 0.5 s at their current ' +
     'velocity (the influence model already looks 0.5 s ahead)');
   const [seenL, seen] = check('Seen only', 'Hide players out of the camera\'s view (estimated positions)');
-  layersRow.append(mk('span', 'ps-label', 'Layers'), lchips, trail, ghost, bl, space, projectL, seenL);
+  layersRow.append(mk('span', 'ps-label', 'Layers'), lchips, trail, ghost, bl, space, soft, even, band, projectL, seenL);
 
   const legend = mk('div', 'ps-legend');
   const dot = (cls, fill) => `<svg width="12" height="12" viewBox="0 0 12 12"><circle class="${cls}" cx="6" cy="6" ` +
@@ -613,8 +630,8 @@ function build(host, cur) {
   const notes = mk('div', 'ps-legend ps-notes');          // a line per layer that's on: what it shows
   host.replaceChildren(canvas, strip, bar, optsRow, layersRow, legend, notes);
   const el = { host, canvas, ctx: canvas.getContext('2d'), strip, sctx: strip.getContext('2d'), play, prev, next,
-    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, space, project,
-    projectL, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null };
+    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, space, soft, even,
+    band, project, projectL, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null };
 
   const act = (a) => { const s = cur(); if (s) doAction(s, el, cur, a); };
   play.addEventListener('click', () => act('play'));
@@ -632,9 +649,10 @@ function build(host, cur) {
     const s = cur(); s.opts.lead = Number(lead.value); s.opts.stop = stop.checked; s.opts.skip = skip.checked;
     s.opts.flip = flip.checked; s.opts.trail = Number(trail.value); s.opts.ghost = Number(ghost.value);
     s.opts.bl = bl.value; s.opts.seen_only = seen.checked; s.opts.space = space.value; s.opts.project = project.checked;
+    s.opts.soft = Number(soft.value); s.opts.even = even.value; s.opts.band = Number(band.value);
     sendOpts(s); styleControls(s, el); draw(s, el);
   };
-  for (const c of [lead, stop, skip, flip, trail, ghost, bl, space, project, seen]) {
+  for (const c of [lead, stop, skip, flip, trail, ghost, bl, space, soft, even, band, project, seen]) {
     c.addEventListener('change', optChanged);
   }
   chips.addEventListener('click', (e) => {
@@ -693,19 +711,23 @@ function styleControls(s, el) {
   el.host.style.setProperty('--ps-accent', st.accent);
   el.host.style.fontFamily = `"${st.font}", "Arial Narrow", sans-serif`;
   el.host.style.color = st.text;
-  for (const b of [el.play, el.prev, el.next, el.back, el.fwd, el.lead, el.trail, el.ghost, el.bl, el.space]) {
+  for (const b of [el.play, el.prev, el.next, el.back, el.fwd, el.lead, el.trail, el.ghost, el.bl, el.space, el.soft,
+    el.even, el.band]) {
     b.style.background = st.panel; b.style.color = st.text; b.style.border = `1px solid ${st.border}`;
   }
   el.lead.value = String(s.opts.lead); el.stop.checked = s.opts.stop; el.skip.checked = s.opts.skip;
   el.flip.checked = s.opts.flip; el.seen.checked = s.opts.seen_only;
   el.trail.value = String(s.opts.trail); el.ghost.value = String(s.opts.ghost); el.bl.value = s.opts.bl;
   el.space.value = s.opts.space; el.project.checked = s.opts.project;
+  el.soft.value = String(s.opts.soft); el.even.value = s.opts.even; el.band.value = String(s.opts.band);
   const has = (t) => s.opts.layers.includes(t);
   el.trail.style.display = has('trails') ? '' : 'none';
   el.ghost.style.display = has('ghost') ? '' : 'none';
   el.bl.style.display = has('backline') ? '' : 'none';
   el.space.style.display = has('space') ? '' : 'none';
   el.projectL.style.display = has('space') && s.opts.space !== 'influence' ? '' : 'none';
+  el.soft.style.display = has('space') && s.opts.space === 'smooth' ? '' : 'none';
+  for (const c of [el.even, el.band]) c.style.display = has('space') && s.opts.space !== 'voronoi' ? '' : 'none';
   const chip = (b, on) => {
     b.style.background = on ? st.panel : 'transparent'; b.style.color = on ? st.text : st.muted;
     b.style.border = `1px solid ${on ? st.accent : st.border}`;
@@ -1067,22 +1089,23 @@ function drawSpace(s, el, ctx, st, L, fd, fr) {
       ctx.beginPath();
       c.forEach(([x, y], k) => (k ? ctx.lineTo(L.px(x), L.py(y)) : ctx.moveTo(L.px(x), L.py(y))));
       ctx.closePath();
-      const [r, g, b] = spaceRGBA(team[i] === 0 ? 1 : 0, st.teams, st.neutral);
+      const [r, g, b] = spaceRGBA(team[i] === 0 ? 1 : 0, st.teams, st.neutral[0]);
       ctx.fillStyle = `rgba(${r},${g},${b},${(pts[i].seen ? 0.24 : 0.12)})`; ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke();
     });
   } else {
     const { g, nx, ny } = s.opts.space === 'smooth'
-      ? smoothGrid(P.map((p, i) => ({ x: p[0], y: p[1], home: team[i] === 0 })), d.length, d.width)
+      ? smoothGrid(P.map((p, i) => ({ x: p[0], y: p[1], home: team[i] === 0 })), d.length, d.width, s.opts.soft)
       : influenceGrid(pts.map((pl, i) => {
         const v = vel(pl); return { x: pl.x, y: pl.y, vx: v[0], vy: v[1], home: team[i] === 0 };
       }), fd.ball ? [fd.ball[0], fd.ball[1]] : null, d.length, d.width);
     const off = el.spaceCanvas ??= document.createElement('canvas');
     if (off.width !== nx || off.height !== ny) { off.width = nx; off.height = ny; }
     const octx = off.getContext('2d'), img = octx.createImageData(nx, ny);
-    const H = rgbOf(st.teams[0]), A = rgbOf(st.teams[1]), N = rgbOf(st.neutral), a = Math.round(SPACE_ALPHA * 255);
+    const H = rgbOf(st.teams[0]), A = rgbOf(st.teams[1]), N = rgbOf(st.neutral[s.opts.even === 'black' ? 1 : 0]);
+    const a = Math.round(SPACE_ALPHA * 255), bd = s.opts.band;
     for (let i = 0; i < g.length; i++) {     // spaceRGBA inline: colours parsed once, not per cell
-      const v = g[i], t = Math.min(1, Math.abs(v - 0.5) * 2), c = v >= 0.5 ? H : A;
+      const v = g[i], t = spaceRamp(v, bd), c = v >= 0.5 ? H : A;
       img.data[4 * i] = N[0] + (c[0] - N[0]) * t; img.data[4 * i + 1] = N[1] + (c[1] - N[1]) * t;
       img.data[4 * i + 2] = N[2] + (c[2] - N[2]) * t; img.data[4 * i + 3] = a;
     }

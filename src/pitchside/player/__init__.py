@@ -41,14 +41,19 @@ MAX_LINES = 5                             # lines in a team's shape (formation_d
 # Space control (round B, `football/geometry.py`): "smooth" (nearest-player distances, softening with distance; the
 # default), "influence" (Fernández & Bornn's model, as databallpy) or "voronoi", in the team colours; `project` moves
 # the players 0.5 s ahead at their velocity for smooth and Voronoi (the influence model already looks 0.5 s ahead).
-# Ben, 18 Nov: smooth as granular as a Voronoi with better smoothing, the influence model kept as an option.
+# Ben, 18 Nov: smooth as granular as a Voronoi with better smoothing, the influence model kept as an option. Then
+# ("option to switch between white and black and adjust smoothing and how much is considered neutral"): `even`, the
+# colour the team colours blend through at 50/50; `soft`, the smooth mode's power k (geometry.SMOOTH_POWERS: 2 softest,
+# 8 sharpest); `band`, how far either side of 50% a share is drawn fully even (0.1: 40-60%).
 LAYERS = ("trails", "velocity", "hull", "lines", "backline", "ghost", "halo", "space", "score", "camera")
 TRAILS, GHOSTS, BACK_LINES = (2, 3, 5), (1, 2, 3), ("deepest", "roles")
 SPACE_MODES = ("smooth", "influence", "voronoi")
-CHOICES = (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES), ("space", SPACE_MODES))
+SMOOTH_POWERS, EVENS, BANDS = (2, 3, 4, 6, 8), ("white", "black"), (0, 0.05, 0.1, 0.15, 0.2)
+CHOICES = (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES), ("space", SPACE_MODES), ("soft", SMOOTH_POWERS),
+           ("even", EVENS), ("band", BANDS))
 DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": list(MARKER_TYPES),
                 "layers": ["camera"], "trail": 3, "ghost": 2, "bl": "deepest", "seen_only": False,
-                "space": "smooth", "project": False}
+                "space": "smooth", "project": False, "soft": 4, "even": "white", "band": 0}
 
 # payload keys -> what they hold (p = players)
 PAYLOAD_KEYS = {
@@ -207,8 +212,8 @@ def check_payload(p: dict[str, Any]) -> None:
         if not isinstance(o.get(b), bool):
             _fail(f"opts {b} must be true/false, got {o.get(b)!r}")
     style_missing = [k for k in STYLE_KEYS if k not in p["style"]]
-    if style_missing or len(p["style"]["teams"]) != 2:
-        _fail(f"style needs {STYLE_KEYS} with two team colours (missing {style_missing})")
+    if style_missing or len(p["style"]["teams"]) != 2 or len(p["style"]["neutral"]) != 2:
+        _fail(f"style needs {STYLE_KEYS} with two team colours and two even colours (missing {style_missing})")
 
 
 def clean_opts(o: Any) -> dict:

@@ -60,6 +60,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9.6 | Takeaways follow space control | 20 min | done | f53fe4d |
 | 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | done | e1c7301 |
 | 9.8 | CB feedback: smooth rebuilt (dA^4 / (dH^4 + dA^4), 0.5 m) as default; influence and Voronoi as modes; team colours | 60 min | done | 31c83f8 |
+| 9.9 | Ben: space settings: even colour white/black, smoothing (smooth power), even band | 40 min | done | (next) |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
@@ -310,6 +311,13 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 
 ## Decision log
 
+- 2026-11-18 · Ben: "option to switch between white and black and adjust smoothing and how much is considered
+  neutral" · three settings beside the space chip: `even` white/black (the colour the team colours blend through at
+  50/50; white = `SPACE_NEUTRAL`), `soft` the smooth mode's power k in dA^k / (dH^k + dA^k) (2 softest ... 8 sharpest,
+  default 4; smooth mode only: influence has no such knob, Voronoi none), `band` a share band around 50/50 drawn
+  fully even (0, ±5, ±10, ±15, ±20 points; colour ramps from the band's edge). k changes the shares, so the takeaway
+  uses it; the band and colour are display only · reverse: drop the three opts.
+
 - 2026-11-18 · Ben on the influence model: "way worse. it should be as granualar as it was before, just with better
   smoothing. see begriffiths and the previous version", then "keep the blobby version as another option though" ·
   three modes: **smooth** (default), **influence**, **voronoi**. Smooth is back to nearest-player distances, chosen
@@ -438,8 +446,14 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 10:24 · #9.8 finished — influence model + team colours; agreement 1e-9 on 50 frames; draw median 3.6 ms; suite 197 passed; a0fc7d7
 - 2026-11-18 10:27 · #9.8 resumed — Ben: influence "way worse"; wants old granularity with better smoothing
 - 2026-11-18 10:39 · #9.8 finished — smooth back as default (ratio k=4, 0.5 m), influence + Voronoi modes; suite 198 passed; 31c83f8
+- 2026-11-18 10:43 · #9.9 started — Ben: even colour white/black, smoothing, neutral band
 
 ## Findings
+
+- 18 Nov, 9.9: the three settings work in the browser (8602, 71:00 of 1874553): black with a 40-60% band leaves each
+  team clear patches and contested or empty ground dark; white, softest (k = 2), no band is the palest. The legend
+  line follows them. Smoothing shows for smooth only; even colour and band for smooth and influence; nothing extra for
+  Voronoi. Suite 201 passed. Saved choices restored (only the test's keys had changed).
 
 - 18 Nov, 9.8 (second look): smooth mode rebuilt as dA⁴ / (dH⁴ + dA⁴) on 0.5 m. JS = Python to 1e-12 (made-up) and
   1e-9 (50 real frames). In the player at 71:00 of 1874553 it matches the chosen render: each player's patch, light

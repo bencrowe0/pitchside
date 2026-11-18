@@ -150,6 +150,10 @@ def test_smooth_is_one_half_on_the_bisector_and_softens_with_distance():
     near_ = g[r0, int(np.argmin(np.abs(xs + 5.25)))]
     far_ = g[int(np.argmin(np.abs(ys - 30.25))), int(np.argmin(np.abs(xs + 5.25)))]
     assert near_ > far_ > 0.5
+    # smoothing (Ben, 18 Nov): the power k; a lower k is softer at the same spot, k = 4 the default
+    soft_ = [G.smooth_grid([-10.0, 10.0], [0.0, 0.0], [True, False], LEN, WID, power=k)[r0, c] for k in G.SMOOTH_POWERS]
+    assert soft_ == sorted(soft_) and soft_[G.SMOOTH_POWERS.index(4)] == pytest.approx(g[r0, c])
+    assert soft_[0] == pytest.approx(da2 / (dh2 + da2))                 # k = 2: plain squared distances
     assert (G.smooth_grid([1.0], [1.0], [True], LEN, WID) == 1).all()   # a team with no one present controls nothing
     assert (G.smooth_grid([1.0], [1.0], [False], LEN, WID) == 0).all()
 
@@ -420,6 +424,11 @@ console.log(JSON.stringify({
   cells: m.voronoiCells(x, y, 105, 68),
   grid: [...m.influenceGrid(pts, [3.5, -7.25], 105, 68).g],
   smooth: [...m.smoothGrid(pts, 105, 68).g],
+  smooth2: [...m.smoothGrid(pts, 105, 68, 2).g],
+  smooth8: [...m.smoothGrid(pts, 105, 68, 8).g],
+  ramp: [[0.5, 0.1], [0.58, 0.1], [0.6, 0.1], [0.8, 0.1], [1, 0.1], [0.25, 0], [0, 0.2]].map(([v, b]) => m.spaceRamp(v, b)),
+  black: m.spaceRGBA(0.5, ['#33BBEE', '#EE7733'], '#000000'),
+  banded: m.spaceRGBA(0.55, ['#33BBEE', '#EE7733'], '#C8D0DC', 0.1),
   smoothEdge: [...m.smoothGrid(pts.map((q) => ({ ...q, home: true })), 105, 68).g].every((v) => v === 1),
   noball: [...m.influenceGrid(pts, null, 105, 68).g],
   radii: [0, 9, 30, null].map(m.influenceRadius),
@@ -440,6 +449,11 @@ console.log(JSON.stringify({
     gs = G.smooth_grid(x, y, home, LEN, WID)
     assert gs.size == len(r["smooth"]) and np.abs(np.array(r["smooth"]) - gs.ravel()).max() < 1e-12
     assert r["smoothEdge"]                       # one team alone: all its
+    for k in (2, 8):
+        assert np.abs(np.array(r[f"smooth{k}"]) - G.smooth_grid(x, y, home, LEN, WID, power=k).ravel()).max() < 1e-12
+    # the even band: shares within it are fully even, the colour ramps from its edge to full at 0 / 1
+    assert r["ramp"] == pytest.approx([0, 0, 0, 0.5, 1, 0.5, 1])           # 0.8 with a 0.1 band: (0.3 - 0.1) / 0.4
+    assert r["black"] == [0, 0, 0, 0.5] and r["banded"] == [0xC8, 0xD0, 0xDC, 0.5]
     assert r["radii"] == pytest.approx([G.influence_radius(d) for d in (0, 9, 30, None)])
     xs, ys, nx, ny = G.grid_centres(104.5, 68)     # a half metre: both sides take 105 columns
     assert (r["centres"]["nx"], r["centres"]["ny"]) == (nx, ny) == (105, 68)
@@ -719,6 +733,11 @@ def test_takeaways_give_the_drawn_space_control(cup):
             assert f"{want['attack_half'][team]:.0%} of {m.away if team == 0 else m.home}’s half" in line
         assert len(text) <= TK.MAX
     assert TK.moment(f, None, ["space"], "deepest", space=None) == TK.moment_base(f)
+    for k in (2, 8):                                 # Ben's smoothing setting changes the shares the takeaway gives
+        sp = W.space_facts(db, MID, fr, "smooth", False, False, power=k)
+        want = G.space_shares(pos.x.to_numpy(float), pos.y.to_numpy(float), home, L, Wd, h.team_dir(0), "smooth",
+                              power=k)
+        assert sp["shares"]["attack_half"] == pytest.approx(want["attack_half"])
     est = 43759                                     # every outfield player estimated (69:35)
     sp = W.space_facts(db, MID, est, "influence", False, True)
     assert sp["hidden"] > 0 and sp["shares"] is None
