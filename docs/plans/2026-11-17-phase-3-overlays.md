@@ -58,7 +58,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9.4 | Draw space control in player.js | 60 min | done | 40ca935 |
 | 9.5 | Agreement and speed | 30 min | done | 40ca935 |
 | 9.6 | Takeaways follow space control | 20 min | done | f53fe4d |
-| 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | done | (this commit) |
+| 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | done | e1c7301 |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
