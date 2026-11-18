@@ -20,18 +20,20 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 - **C1 (17 Nov, done in chat):** the round outline; Ben: "Yes, plan + round A". The departures from PLAN.md listed
   under "Decisions already taken" were in that outline.
 - **C2 (end of round A):** Ben's first look at the layers' style and switches, before rounds B and C copy them. Push
-  on his yes.
+  on his yes. **Closed 18 Nov:** fixes in 8.1 (pushed, 845e877), then Ben: "phase 3 round a looks finished. continue
+  with round b".
+- **CB (end of round B):** Ben tries space control and picks the palette (`teams` or `bwr`); push on his yes.
 - **C3 (end of round C):** Ben tries all of phase 3; feedback round.
 - Round B, at its try: Ben picks the space-control colours (team pair fading to white, or blue/white/red).
 
 ## Handover
 
-- **Now:** C2 feedback: task 8.1 done (re-read after subs); waiting on Ben's look
-- **Last done:** task #8: suite 182 passed, browser look, docs (4210b21)
-- **Next:** Ben's feedback on round A (fixes first), then task #9 (round B: library check, Voronoi, smooth control)
-- **Uncommitted:** none
-- **Running / locks:** background pitchside server on port 8601 (`pitchside restart` after module edits)
-- **Waiting on:** Ben (C2: try round A; push on his yes)
+- **Now:** round B started (task 9.1: library check and B1-B3)
+- **Last done:** task 8.1 (c91f84e, pushed); C2 closed by Ben 18 Nov ("round a looks finished")
+- **Next:** 9.2 Python geometry (voronoi_cells, control_grid, space_shares), failing tests first
+- **Uncommitted:** this plan's round B detail
+- **Running / locks:** Ben's pitchside server on port 8601 (don't restart it); check new code on `pitchside-check` (8602)
+- **Waiting on:** nothing until CB
 
 ---
 
@@ -48,7 +50,14 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 7 | Takeaways follow the layers | 20 min | done | cff2e5e |
 | 8 | Browser look, docs, full suite, commit (C2) | 30 min | done | 4210b21 |
 | 8.1 | C2 fixes: lone-player bar; lines, back line, takeaways, hover role and a match report table re-read after substitutions | 60 min | done | c91f84e |
-| 9 | Round B: space control (detailed when it starts) | 120 min | todo | |
+| 9 | Round B: space control (split into 9.1-9.7 when it started, 18 Nov) | 120 min | split — detailed into 9.1-9.7 | |
+| 9.1 | Library check; B1-B3 | 20 min | done | |
+| 9.2 | Python geometry: voronoi_cells, control_grid, space_shares | 40 min | doing | |
+| 9.3 | Opts: space layer and its settings | 20 min | todo | |
+| 9.4 | Draw space control in player.js | 60 min | todo | |
+| 9.5 | Agreement and speed | 30 min | todo | |
+| 9.6 | Takeaways follow space control | 20 min | todo | |
+| 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | todo | |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
@@ -217,8 +226,65 @@ directions. **Serves:** R1, R7.
 **Timebox:** 30 min. **Done when:** screenshot of layers on a real moment; PLAN.md, CLAUDE.md, README, Roadmap
 updated; full suite green; committed; C2 asked. **Serves:** R7, R8.
 
-## Section B: round B (detailed when it starts)
-Library check (PitchAura, d3-delaunay, scipy), Voronoi and smooth control, agreement tests, Ben's colour pick.
+## Section B: round B, space control (detailed 18 Nov)
+
+Plan agreed in chat 18 Nov (plan mode, approved). One layer chip **"Space control"** (`space`), off by default,
+drawn first (under the camera patch and every round A layer). Settings beside the chips while it's on: `space`
+voronoi/smooth (default voronoi), `scale` 1/2/4 m (smooth only, default 2), `project` (0.5 s ahead by `velocityAt`,
+default off), `palette` teams/bwr (Ben picks at CB).
+
+- **Voronoi:** the pitch rectangle clipped by each bisector half-plane (Sutherland-Hodgman), one cell per player
+  present, goalkeepers included. Team colour fill, faint; white boundaries; an estimated player's cell at half alpha.
+- **Smooth:** home share per 1 m cell centre = `1 / (1 + exp((dHome - dAway) / scale))`, nearest-player distances;
+  an ImageData on an offscreen canvas scaled with smoothing; flip through the transform. A visual aid, nothing fitted.
+- **Honesty:** "seen only" with anyone hidden → not drawn, "incomplete" label; frames missing players (B1) decide
+  between drawing from those present (with a legend count) and incomplete.
+- **Python:** the same algorithms in `geometry.py` (one definition, two languages); mplsoccer's `Pitch.voronoi` is
+  the independent oracle in the tests.
+- **Takeaways:** `layer_facts` + `TK.moment`: each team's share of the pitch and of the opponent's half.
+
+Requirements (round B):
+- **R9** The layer draws from data already in the browser; the payload doesn't change. — guard: `test_window` cap;
+  `check_payload` unchanged keys.
+- **R10** One definition in both languages. — guard: agreement test, cell areas to 1 cm² and grid values to 1e-9, on
+  the 50 frames of round A's test.
+- **R11** Honest: cells cover the pitch once; 0.5 on a bisector; seen only → incomplete; estimated cells fainter;
+  legend says it's a visual aid. — guard: Python and node tests; legend text test.
+- **R12** Fast: `draw()` median ≤ 8 ms with every layer on (space smooth, projected). — guard: browser measure.
+- R6 (takeaways), R7 (house style, credits), R8 (suite) carry over.
+
+Bars (set 18 Nov, before any result):
+- Python vs JS: per-player Voronoi cell area equal to 0.01 m², smooth grid equal to 1e-9, same 50 frames.
+- Python Voronoi vs mplsoccer: per-player cell area equal to 0.01 m² on 20 real frames.
+- `draw()` median ≤ 8 ms, all layers on with smooth projected, 1400 px viewport, browser pane.
+
+### Task 9.1: Library check; B1-B3
+**Timebox:** 20 min. **Done when:** B1-B3 measured in Findings; library decision logged. **Serves:** R9-R12.
+- B1: frames with tracking but under 22 positions: how many, and why. B2: smooth grid time in node (105×68×22).
+  B3: mplsoccer `Pitch(pitch_type='skillcorner', pitch_length, pitch_width).voronoi` runs on Cup sizes, covers once.
+
+### Task 9.2: Python geometry
+**Timebox:** 40 min. **Done when:** `voronoi_cells`, `control_grid`, `space_shares` pass cover-once, bisector, sums
+and the mplsoccer oracle bar. **Serves:** R10, R11. Verify: `pytest tests/test_geometry.py`.
+
+### Task 9.3: Opts
+**Timebox:** 20 min. **Done when:** `LAYERS` has `space`; `space`, `scale`, `project`, `palette` round-trip through
+`clean_opts`, `check_payload` refuses bad ones; JS LAYERS order test passes. **Serves:** R7, R9.
+
+### Task 9.4: Draw in player.js
+**Timebox:** 60 min. **Done when:** both modes draw in the browser under everything, both directions, settings row,
+honesty rules, legend note; node tests (cover-once, bisector, incomplete) pass. **Serves:** R9, R11, R7.
+
+### Task 9.5: Agreement and speed
+**Timebox:** 30 min. **Done when:** R10 bars met on the 50 frames; draw median measured against R12's bar.
+
+### Task 9.6: Takeaways
+**Timebox:** 20 min. **Done when:** with the layer on, the paused frame's takeaways give the space shares, equal to
+`geometry.py` (test). **Serves:** R6.
+
+### Task 9.7: Browser look, docs, suite, commit (CB)
+**Timebox:** 30 min. **Done when:** screenshot of both modes on a real moment (8602); PLAN.md, CLAUDE.md, README
+(status, credits, tools), toolkit, Roadmap updated; full suite green; committed; CB asked. **Serves:** R7, R8.
 
 ## Section C: round C (detailed when it starts)
 Facing (real on the 2 pose matches, estimated elsewhere with a calibrated error table), vision cones, skeleton panel,
@@ -234,6 +300,16 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
   done too". Built as task 8.1.
 
 ## Decision log
+
+- 2026-11-18 · round B detail · task 9 split into 9.1-9.7 (Section B), plan agreed in chat (plan mode) · round B was
+  "detailed when it starts" · reverse: n/a.
+- 2026-11-18 · Voronoi in JS · hand-written half-plane clipping, not d3-delaunay vendored (PLAN.md's plan) ·
+  `st.components.v2` takes player.js as one string (no imports), so vendoring means pasting d3-delaunay and delaunator
+  in with their import/export lines stripped; for 22 points a cell is the pitch clipped by 21 bisectors (484 clips),
+  exact, and the same algorithm runs in Python, as `hull` does; mplsoccer's Voronoi checks it independently ·
+  reverse: concatenate the vendored modules into the js string.
+- 2026-11-18 · palette `teams` fades to clear, not white, at 50/50 · on the dark navy pitch white would make every
+  contested area the brightest thing on screen; `bwr` keeps the spec's white · reverse: fade to white.
 
 - 2026-11-17 · takeaway with the back line on · the "Back line" takeaway gives both teams' drawn back lines (the
   chosen definition) instead of the frame's deepest `match_lines` line, and drops the "usually" comparison then · a
@@ -301,8 +377,27 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-17 17:16 · #7 finished — layer_facts + takeaways; tests check numbers equal geometry.py
 - 2026-11-17 17:16 · #8 started
 - 2026-11-17 17:19 · #8 finished — suite 182 passed; browser look; docs; C2 to Ben
+- 2026-11-18 09:42 · #9.1 started
+- 2026-11-18 09:43 · #9.1 finished — B1 all frames 22 players; B2 grid 0.36 ms node; B3 mplsoccer voronoi covers 7140 m²; d3-delaunay not vendored (logged)
+- 2026-11-18 09:43 · #9.2 started
 
 ## Findings
+
+- 18 Nov, 9.2: mplsoccer's Voronoi disagreed on match 1874553 frame 33635 (cells 36.93 vs 38.60 m²): one player at
+  y = 34.21, just over the touchline. mplsoccer reflects points across the pitch edges, which assumes every point is
+  inside; 0.7% of Cup positions aren't. Ours clips exact bisectors, and the cover-once test (a player off the pitch,
+  every grid point in its nearest player's cell) passes. The oracle bar now runs on frames with everyone on the pitch:
+  20 frames, 4 matches, all within 0.01 m².
+
+- 18 Nov, 9.1, B1: all 878,863 tracked Cup frames have exactly 22 positions (estimated where unseen); none has fewer.
+  So no "missing players" count is needed for the Cup; the layer still draws from whoever is present (another
+  source, a red card). Players flagged `qc_off_pitch` can stand outside the pitch: half-plane clipping handles it (a
+  cell may be a sliver or empty).
+- 18 Nov, 9.1, B2: smooth grid in node, 105×68 cells × 22 players, scale 2 m: median 0.36 ms (p90 0.37) with squared
+  distances and one sqrt per team per cell; 2.4 ms with `Math.hypot` per player. The squared form goes in both
+  languages.
+- 18 Nov, 9.1, B3: mplsoccer 1.8.1 `Pitch(pitch_type='skillcorner', pitch_length=105, pitch_width=68).voronoi` runs
+  on a Cup frame: 11 + 11 cells, total area 7140.000 m² = the pitch; dims ±52.5, ±34. Usable as the oracle.
 
 - 18 Nov, checkpoint: correction to the 17 Nov halo-source finding below. The 2025 journal version exists and was
   already recorded: R Soc Open Sci 12(10):251175, row 6 of `football-analytics/reference/data-quality/2026-11-12 broadcast tracking evidence

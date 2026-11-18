@@ -70,3 +70,113 @@ def block(x, y, d: int) -> tuple[float | None, float | None]:
     if len(ax) < 2:
         return None, None
     return float(ax.max() - ax.min()), float(y.max() - y.min())
+
+
+# -- space control (PLAN.md phase 3, round B): a visual aid from nearest-player distances, nothing fitted on data.
+# Voronoi after Taki & Hasegawa's dominant region and Fernández & Bornn 2018; the smooth layer is a simplification in
+# the spirit of Spearman 2018's pitch control, not that model. player.js draws the same with the same arithmetic.
+SPACE_MODES = ("voronoi", "smooth")
+
+
+def _clip(poly: list, mx: float, my: float, nx: float, ny: float) -> list:
+    """Sutherland-Hodgman: the part of a convex polygon where (p - m) . n <= 0."""
+    out = []
+    for k in range(len(poly)):
+        px, py = poly[k]
+        qx, qy = poly[(k + 1) % len(poly)]
+        fp = (px - mx) * nx + (py - my) * ny
+        fq = (qx - mx) * nx + (qy - my) * ny
+        if fp <= 0:
+            out.append((px, py))
+        if (fp <= 0) != (fq <= 0):
+            t = fp / (fp - fq)
+            out.append((px + t * (qx - px), py + t * (qy - py)))
+    return out
+
+
+def _pitch(length: float, width: float) -> list:
+    return [(-length / 2, -width / 2), (length / 2, -width / 2), (length / 2, width / 2), (-length / 2, width / 2)]
+
+
+def voronoi_cells(x, y, length: float, width: float) -> list[np.ndarray]:
+    """Each player's Voronoi cell on the pitch: the pitch rectangle clipped by the bisector with every other player
+    (anticlockwise corners, an (n, 2) array; empty when nothing is left, e.g. a player off the pitch behind another).
+    O(n^2) clips, fine for 22 players. Two players on the same spot share their cell (skipped bisector)."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    cells = []
+    for i in range(len(x)):
+        poly = _pitch(length, width)
+        for j in range(len(x)):
+            if j == i:
+                continue
+            nx, ny = x[j] - x[i], y[j] - y[i]
+            if nx == 0 and ny == 0:
+                continue
+            poly = _clip(poly, (x[i] + x[j]) / 2, (y[i] + y[j]) / 2, nx, ny)
+            if not poly:
+                break
+        cells.append(np.array(poly, float).reshape(-1, 2))
+    return cells
+
+
+def grid_centres(length: float, width: float, step: float = 1.0) -> tuple[np.ndarray, np.ndarray, int, int]:
+    """The smooth layer's grid: column centres left to right and row centres top (high y) to bottom, in cells of about
+    `step` metres that tile the pitch exactly; and the counts."""
+    nx, ny = max(1, round(length / step)), max(1, round(width / step))
+    xs = -length / 2 + (np.arange(nx) + 0.5) * (length / nx)
+    ys = width / 2 - (np.arange(ny) + 0.5) * (width / ny)
+    return xs, ys, nx, ny
+
+
+def control_grid(hx, hy, ax, ay, length: float, width: float, scale: float, step: float = 1.0) -> np.ndarray:
+    """The home team's share of each grid cell (rows top to bottom, as `grid_centres`): the logistic of the gap between
+    the away and home nearest-player distances over `scale` metres, 0.5 where they're equally near. A team with no one
+    present controls nothing."""
+    xs, ys, nx, ny = grid_centres(length, width, step)
+    hx, hy, ax, ay = (np.asarray(v, float) for v in (hx, hy, ax, ay))
+    if not len(hx) or not len(ax):
+        return np.full((ny, nx), 0.0 if not len(hx) else 1.0)
+    X, Y = xs[None, None, :], ys[None, :, None]
+
+    def near(px, py):                          # squared distances, one sqrt per team per cell (as player.js)
+        dx, dy = px[:, None, None] - X, py[:, None, None] - Y
+        return np.sqrt((dx * dx + dy * dy).min(axis=0))
+
+    return 1 / (1 + np.exp((near(hx, hy) - near(ax, ay)) / scale))
+
+
+def space_shares(hx, hy, ax, ay, length: float, width: float, home_dir: int, mode: str = "voronoi",
+                 scale: float = 2.0) -> dict:
+    """Each team's share of the pitch and of the half it attacks, as the space control layer draws it:
+    {"pitch": [home, away], "attack_half": [home, away]}. `home_dir`: +1 when home attacks towards +x."""
+    if mode not in SPACE_MODES:
+        raise ValueError(f"space control '{mode}': use one of {SPACE_MODES}")
+    half = length * width / 2
+    if mode == "voronoi":
+        cells = voronoi_cells(np.r_[hx, ax], np.r_[hy, ay], length, width)
+        n_home = len(np.asarray(hx))
+
+        def owned(team, d=None):
+            cs = cells[:n_home] if team == 0 else cells[n_home:]
+            tot = 0.0
+            for c in cs:
+                poly = [tuple(p) for p in c]
+                if d is not None and poly:      # the half where x * d >= 0
+                    poly = _clip(poly, 0.0, 0.0, -d, 0.0)
+                if len(poly) >= 3:
+                    a = np.array(poly)
+                    tot += abs(area(a[:, 0], a[:, 1]))
+            return tot
+
+        return {"pitch": [owned(0) / (2 * half), owned(1) / (2 * half)],
+                "attack_half": [owned(0, home_dir) / half, owned(1, -home_dir) / half]}
+    g = control_grid(hx, hy, ax, ay, length, width, scale)
+    xs, _, nx, ny = grid_centres(length, width)
+    cw = length / nx
+
+    def frac(d):                                # each column's fraction lying in the half where x * d >= 0
+        return np.clip(d * xs / cw + 0.5, 0, 1)
+
+    wh, wa = frac(home_dir), frac(-home_dir)
+    return {"pitch": [float(g.mean()), float(1 - g.mean())],
+            "attack_half": [float((g * wh).sum() / (ny * wh.sum())), float(((1 - g) * wa).sum() / (ny * wa.sum()))]}

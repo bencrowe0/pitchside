@@ -52,6 +52,104 @@ def test_block_size_is_in_the_attacking_frame():
     assert G.block(np.array([1.0]), np.array([1.0]), 1) == (None, None)
 
 
+# -- space control (round B) -------------------------------------------------------------------------------------------
+LEN, WID = 105.0, 68.0
+
+
+def _poly_area(c):
+    return abs(G.area(c[:, 0], c[:, 1])) if len(c) >= 3 else 0.0
+
+
+def test_voronoi_cells_cover_the_pitch_exactly_once():
+    rng = np.random.default_rng(1)
+    x, y = rng.uniform(-50, 50, 22), rng.uniform(-32, 32, 22)
+    x[0], y[0] = 54.0, 0.0                     # off the pitch (qc_off_pitch): his cell is what's left of it
+    cells = G.voronoi_cells(x, y, LEN, WID)
+    assert len(cells) == 22
+    areas = [_poly_area(c) for c in cells]
+    assert sum(areas) == pytest.approx(LEN * WID, abs=1e-6)
+    for c in cells:                            # inside the pitch, anticlockwise
+        if len(c):
+            assert (np.abs(c[:, 0]) <= LEN / 2 + 1e-9).all() and (np.abs(c[:, 1]) <= WID / 2 + 1e-9).all()
+            assert G.area(c[:, 0], c[:, 1]) > 0
+    # every point of a fine grid lies in the cell of its nearest player, and in no other
+    gx, gy = np.meshgrid(np.linspace(-52, 52, 40), np.linspace(-33.5, 33.5, 25))
+    from matplotlib.path import Path
+    inside = np.array([Path(c).contains_points(np.c_[gx.ravel(), gy.ravel()]) if len(c) >= 3
+                       else np.zeros(gx.size, bool) for c in cells])
+    nearest = np.argmin((gx.ravel()[None] - x[:, None]) ** 2 + (gy.ravel()[None] - y[:, None]) ** 2, axis=0)
+    assert (inside.sum(axis=0) == 1).all() and (inside.argmax(axis=0) == nearest).all()
+
+
+def test_voronoi_two_players_split_on_the_bisector():
+    cells = G.voronoi_cells(np.array([-10.0, 10.0]), np.array([0.0, 0.0]), LEN, WID)
+    assert _poly_area(cells[0]) == pytest.approx(LEN / 2 * WID) and _poly_area(cells[1]) == pytest.approx(LEN / 2 * WID)
+    assert cells[0][:, 0].max() == pytest.approx(0) and cells[1][:, 0].min() == pytest.approx(0)
+    one = G.voronoi_cells(np.array([3.0]), np.array([4.0]), LEN, WID)          # alone: the whole pitch
+    assert _poly_area(one[0]) == pytest.approx(LEN * WID)
+
+
+def test_control_is_one_half_on_the_bisector_and_follows_distance():
+    xs, ys, nx, ny = G.grid_centres(LEN, WID)
+    assert (nx, ny) == (105, 68) and xs[0] == pytest.approx(-52) and ys[0] == pytest.approx(33.5)
+    g = G.control_grid(np.array([-10.0]), np.array([0.0]), np.array([10.0]), np.array([0.0]), LEN, WID, scale=2)
+    assert g.shape == (68, 105)
+    col = int(np.argmin(np.abs(xs)))              # x = 0, the bisector
+    assert np.allclose(g[:, col], 0.5)
+    assert (g[:, xs < 0] > 0.5).all() and (g[:, xs > 0] < 0.5).all()
+    # the logistic of the distance gap over the scale: 1 m nearer home at scale 2 -> 1 / (1 + e^-0.5)
+    c = int(np.argmin(np.abs(xs + 0.5)))
+    r = int(np.argmin(np.abs(ys)))
+    dh, da = abs(xs[c] + 10), abs(xs[c] - 10)
+    dh, da = np.hypot(dh, ys[r]), np.hypot(da, ys[r])
+    assert g[r, c] == pytest.approx(1 / (1 + np.exp((dh - da) / 2)))
+    # a team with no one present controls nothing
+    assert (G.control_grid(np.array([]), np.array([]), np.array([1.0]), np.array([1.0]), LEN, WID, 2) == 0).all()
+    # a pitch that isn't a whole number of metres still tiles exactly
+    xs2, _, nx2, _ = G.grid_centres(104.4, 68)
+    assert nx2 == 104 and xs2[-1] + 104.4 / 104 / 2 == pytest.approx(52.2)
+
+
+def test_space_shares_sum_to_one_and_read_each_teams_attacking_half():
+    # home all on the left (attacking +x), away all on the right: each controls its own half only
+    hx, hy = np.array([-40.0, -20, -30]), np.array([-10.0, 10, 0])
+    ax, ay = -hx, hy
+    for mode in ("voronoi", "smooth"):
+        s = G.space_shares(hx, hy, ax, ay, LEN, WID, home_dir=1, mode=mode, scale=2)
+        assert s["pitch"][0] + s["pitch"][1] == pytest.approx(1)
+        assert s["pitch"][0] == pytest.approx(0.5, abs=1e-9)
+        assert s["attack_half"][0] < 0.5 and s["attack_half"][1] < 0.5   # neither holds the other's half
+    s = G.space_shares(hx, hy, ax, ay, LEN, WID, home_dir=1, mode="voronoi")
+    assert s["attack_half"] == pytest.approx([0, 0], abs=1e-9)
+    # turned round (home attacks -x): home's attacking half is now the one it stands in
+    s = G.space_shares(hx, hy, ax, ay, LEN, WID, home_dir=-1, mode="voronoi")
+    assert s["attack_half"] == pytest.approx([1, 1], abs=1e-9)
+    with pytest.raises(ValueError):
+        G.space_shares(hx, hy, ax, ay, LEN, WID, home_dir=1, mode="pitch control")
+
+
+def test_voronoi_agrees_with_mplsoccer_on_real_frames(cup):
+    """Bar (plan, 18 Nov): per-player cell area equal to mplsoccer's Voronoi to 0.01 m² on 20 real frames. Only frames
+    with everyone on the pitch: mplsoccer reflects the points across the touchlines, which assumes they're inside
+    (0.7% of Cup positions aren't; a player at y 34.21 gave a 1.7 m² gap). Off-pitch players are covered by
+    `test_voronoi_cells_cover_the_pitch_exactly_once`."""
+    from mplsoccer import Pitch
+    src, db = cup
+    for k, mid in enumerate(src.match_ids()[:4]):
+        L, Wd = db.df(f"SELECT pitch_length, pitch_width FROM matches WHERE match_id = {mid}").iloc[0].astype(float)
+        fr = db.df(f"SELECT frame FROM positions WHERE match_id = {mid} GROUP BY frame "
+                   f"HAVING max(abs(x)) <= {L / 2} AND max(abs(y)) <= {Wd / 2} ORDER BY frame")
+        frames = np.random.default_rng(mid % 997).choice(fr.frame.to_numpy(), 5, replace=False)
+        pitch = Pitch(pitch_type="skillcorner", pitch_length=L, pitch_width=Wd)
+        for f in frames:
+            pos = db.df(f"SELECT x, y FROM positions WHERE match_id = {mid} AND frame = {int(f)} ORDER BY player_id")
+            x, y = pos.x.to_numpy(), pos.y.to_numpy()
+            ours = sorted(round(_poly_area(c), 2) for c in G.voronoi_cells(x, y, L, Wd))
+            t1, t2 = pitch.voronoi(x, y, np.arange(len(x)) % 2 == 0)
+            theirs = sorted(round(_poly_area(np.asarray(c)), 2) for c in list(t1) + list(t2))
+            assert np.allclose(ours, theirs, atol=0.01), (mid, f)
+
+
 # -- each player's line, from the Formations reading --------------------------------------------------------------------
 def test_player_lines_follow_the_formations_reading(cup):
     """Every Cup match and team: a player whose role is one of the ten the shape keeps is in that role's line, as
