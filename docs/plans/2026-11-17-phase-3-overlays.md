@@ -32,9 +32,9 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 - **Last done:** browser look on 8602; saved choices restored; docs updated; suite running before the commit
 - **Next:** commit, restart Ben's 8601 server; Ben tries smooth / influence / Voronoi. Open for him: the takeaway
   shares. Push on his yes (pitchside and football-analytics); then round C (task 10)
-- **Uncommitted:** smooth mode (code, tests, docs) until the suite passes
-- **Running / locks:** Ben's pitchside server on 8601 (runs a0fc7d7 until restarted); 8602 stopped
-- **Waiting on:** suite, then Ben
+- **Uncommitted:** none (31c83f8)
+- **Running / locks:** Ben's pitchside server on 8601, restarted on 31c83f8; 8602 stopped
+- **Waiting on:** Ben (try the three modes)
 
 ---
 
@@ -59,7 +59,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9.5 | Agreement and speed | 30 min | done | 40ca935 |
 | 9.6 | Takeaways follow space control | 20 min | done | f53fe4d |
 | 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | done | e1c7301 |
-| 9.8 | CB feedback: influence model (Fernández & Bornn, as databallpy) replaces smooth; team colours only | 60 min | done | a0fc7d7 |
+| 9.8 | CB feedback: smooth rebuilt (dA^4 / (dH^4 + dA^4), 0.5 m) as default; influence and Voronoi as modes; team colours | 60 min | done | 31c83f8 |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
@@ -437,6 +437,7 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 10:12 · #9.8 started — Ben's CB feedback: influence model, team colours
 - 2026-11-18 10:24 · #9.8 finished — influence model + team colours; agreement 1e-9 on 50 frames; draw median 3.6 ms; suite 197 passed; a0fc7d7
 - 2026-11-18 10:27 · #9.8 resumed — Ben: influence "way worse"; wants old granularity with better smoothing
+- 2026-11-18 10:39 · #9.8 finished — smooth back as default (ratio k=4, 0.5 m), influence + Voronoi modes; suite 198 passed; 31c83f8
 
 ## Findings
 
