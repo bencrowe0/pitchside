@@ -25,7 +25,8 @@ const HOVER_ID = 'ps-player-hover';
 const TYPES = { goal: 'Goals', shot: 'Shots', line_break: 'Line-breaking passes', run_behind: 'Runs in behind',
   regain: 'Regains', finder: 'Finder list' };
 // layers drawn on the pitch (PLAN.md phase 3), in __init__.py's LAYERS order (a test checks the two agree)
-const LAYERS = { trails: 'Trails', velocity: 'Velocity', hull: 'Block outline', lines: 'Formation lines',
+const LAYERS = { trails: 'Trails', velocity: 'Velocity', facing: 'Facing', vision: 'Vision', hull: 'Block outline',
+  lines: 'Formation lines',
   backline: 'Back line', ghost: 'Earlier', halo: 'Uncertainty', space: 'Space control', score: 'Scoreboard',
   camera: 'Camera view' };
 export const LAYER_KEYS = Object.keys(LAYERS);
@@ -462,6 +463,85 @@ export function spaceRGBA(v, teams, neutral, band = 0) {
   return [...n.map((x, i) => Math.round(x + (c[i] - x) * t)), SPACE_ALPHA];
 }
 
+// -- facing and vision (round C; football/facing.py, the same rule and arithmetic: the tests compare them). Real
+// facing comes in the chunks as two base-64 characters per player ("__" unknown, 4095 steps of 360°); elsewhere the
+// rule from the Cup's idea L: face the run above 2 m/s, else the ball, with its miss measured on the body pose matches
+// by speed band x ball behind (`data.facing`: [p80, sigma] per bucket). Angles: degrees anticlockwise from +x.
+export const FACING = { fast: 2, bands: [1, 2, 4], behind: 120 };
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const DEG = 180 / Math.PI, RAD = Math.PI / 180;   // numpy's degrees()/radians() multiply by these constants
+export const wrapDeg = (a) => (((a + 180) % 360) + 360) % 360 - 180;
+export function decodeFace(s, q) {
+  const a = s.charAt(2 * q), b = s.charAt(2 * q + 1);
+  if (a === '_' && b === '_') return null;
+  return (B64.indexOf(a) * 64 + B64.indexOf(b)) * (360 / 4095);
+}
+export function ruleFacing(x, y, vx, vy, bx, by) {
+  if (Math.hypot(vx, vy) > FACING.fast) return Math.atan2(vy, vx) * DEG;
+  if (bx === null || bx === undefined || by === null || by === undefined) return null;
+  return Math.atan2(by - y, bx - x) * DEG;
+}
+export function ballBehind(x, y, vx, vy, bx, by) {
+  if (!(Math.hypot(vx, vy) > 0) || bx === null || bx === undefined) return false;
+  return Math.abs(wrapDeg(Math.atan2(by - y, bx - x) * DEG - Math.atan2(vy, vx) * DEG)) > FACING.behind;
+}
+export function facingBucket(speed, behind) {
+  return FACING.bands.filter((e) => e < speed).length * 2 + (behind ? 1 : 0);
+}
+
+// Facing of everyone with a position at data frame f: Map j -> {deg (null when unknown), est, p80, sigma, x, y,
+// speed}. Real facing has no spread (no label-noise figure exists); estimated takes its bucket's; with no table both
+// are null and the legend says it's uncalibrated.
+export function facingFrame(store, d, f) {
+  const pos = positionsAt(store, d, f);
+  if (!pos) return null;
+  const A = rowAt(store, f, d.first, d.chunk_len);
+  const faceRow = A.c.face ? A.c.face[A.i] : null, ball = A.c.ball[A.i];
+  const bx = ball ? ball[0] : null, by = ball ? ball[1] : null;
+  const out = new Map();
+  for (const [j, q] of pos) {
+    const v = velocityAt(store, d, f, j) || [0, 0], speed = Math.hypot(v[0], v[1]);
+    const real = faceRow ? decodeFace(faceRow, A.c.p.indexOf(j)) : null;
+    if (real !== null) { out.set(j, { deg: real, est: false, p80: 0, sigma: 0, x: q.x, y: q.y, speed }); continue; }
+    const t = d.facing ? d.facing[facingBucket(speed, ballBehind(q.x, q.y, v[0], v[1], bx, by))] : null;
+    out.set(j, { deg: ruleFacing(q.x, q.y, v[0], v[1], bx, by), est: true, p80: t ? t[0] : null,
+      sigma: t ? t[1] : null, x: q.x, y: q.y, speed });
+  }
+  return out;
+}
+
+// Wide Open Gazes' field of view (Bekkers 2026, BSD-3, © UnravelSports; facing.vision_grid): how well a player sees
+// each cell (rows from the top), 0-1, peak 1. Speed shortens and narrows it; the facing's sigma widens its angular
+// spread and its 80% half-width the wedge.
+export const FOV = { sigmaR: 75, sigmaA: 0.4 };
+export function visionGrid(x, y, deg, speed, sigmaDeg, p80Deg, fovHalf, length, width) {
+  const { xs, ys, nx, ny } = gridCentres(length, width);
+  const cr = Math.min(0.25 * speed + 0.1, 2.6), ca = Math.min(0.03 * speed + 0.2, 0.5);
+  const s = sigmaDeg * RAD, v = FOV.sigmaA * FOV.sigmaA / (2 * ca) + s * s, lim = (fovHalf + p80Deg) * RAD;
+  const g = new Float64Array(nx * ny);
+  let m = 0;
+  for (let r = 0; r < ny; r++) {
+    const dy = ys[r] - y;
+    for (let c = 0; c < nx; c++) {
+      const dx = xs[c] - x, d = Math.sqrt(dx * dx + dy * dy);
+      const th = Math.abs(wrapDeg(Math.atan2(dy, dx) * DEG - deg) * RAD);
+      const val = th <= lim ? Math.exp(-cr * (d / FOV.sigmaR) ** 2) * Math.exp(-th * th / (2 * v)) : 0;
+      g[r * nx + c] = val; if (val > m) m = val;
+    }
+  }
+  if (m > 0) for (let i = 0; i < g.length; i++) g[i] /= m;
+  return { g, nx, ny };
+}
+
+// Whose vision is drawn: the clicked player while he's on the pitch, else whoever is nearest the ball.
+export function visionTarget(faces, selected, ball) {
+  if (selected !== null && selected !== undefined && faces.has(selected)) return selected;
+  if (!ball) return null;
+  let best = null, bd = Infinity;
+  for (const [j, q] of faces) { const dd = (q.x - ball[0]) ** 2 + (q.y - ball[1]) ** 2; if (dd < bd) { bd = dd; best = j; } }
+  return best;
+}
+
 // The even colour and band in words, for the space legend line.
 const evenNote = (o) => `${o.even} where it's even` +
   (o.band ? ` (shares ${Math.round(100 * (0.5 - o.band))}-${Math.round(100 * (0.5 + o.band))}% count as even)` : '');
@@ -481,6 +561,12 @@ export const LAYER_NOTES = {
   halo: () => `Uncertainty (an assumption): a ring around an estimated player growing 1 m per second unseen, up to ` +
     `${HALO_MAX} m; dashed when the time unseen is unknown. SkillCorner publishes no error figure; one published ` +
     'method stays under 10 m on average with up to 10 s to the nearest sighting (Penn, Donnelly & Bhatt 2025).',
+  facing: () => 'Facing: a half-ring on the side each player faces. Solid where body pose measured it; faint and ' +
+    'dashed where estimated (his run above 2 m/s, else the ball; on the pose matches that misses by a median 22°, ' +
+    'far more when the ball is behind him).',
+  vision: (o) => `Vision: what the clicked player (else the one nearest the ball) can see: a ${2 * o.fov}° view, ` +
+    'fading with distance and angle, shorter and narrower when he runs, wider where his facing is estimated ' +
+    '(Wide Open Gazes, Bekkers 2026).',
   space: (o) => (o.space === 'voronoi'
     ? 'Space control (Voronoi): each spot of the pitch goes to the nearest player; an estimated player\'s area is ' +
       'fainter' + (o.project ? '; players moved 0.5 s ahead at their current velocity' : '') +
@@ -624,10 +710,11 @@ function build(host, cur) {
   const even = select('The colour where neither team has the space', ['white', 'black'], (v) => `even: ${v}`);
   const band = select('How far either side of 50% a share is drawn as even', [0, 0.05, 0.1, 0.15, 0.2],
     (v) => (v ? `even: ${Math.round(100 * (0.5 - v))}-${Math.round(100 * (0.5 + v))}%` : 'even: 50% only'));
+  const fov = select('How wide the vision cone is, either side of the facing', [60, 90], (v) => `vision ±${v}°`);
   const [projectL, project] = check('0.5 s ahead', 'Space from where the players will be in 0.5 s at their current ' +
     'velocity (the influence model already looks 0.5 s ahead)');
   const [seenL, seen] = check('Seen only', 'Hide players out of the camera\'s view (estimated positions)');
-  layersRow.append(mk('span', 'ps-label', 'Layers'), lchips, trail, ghost, bl, space, soft, even, band, projectL, seenL);
+  layersRow.append(mk('span', 'ps-label', 'Layers'), lchips, trail, ghost, bl, space, soft, even, band, projectL, fov, seenL);
 
   const legend = mk('div', 'ps-legend');
   const dot = (cls, fill) => `<svg width="12" height="12" viewBox="0 0 12 12"><circle class="${cls}" cx="6" cy="6" ` +
@@ -641,8 +728,8 @@ function build(host, cur) {
   host.replaceChildren(canvas, strip, bar, optsRow, layersRow, legend, notes);
   const el = { host, canvas, ctx: canvas.getContext('2d'), strip, sctx: strip.getContext('2d'), play, prev, next,
     back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, space, soft, even,
-    band, project, projectL, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null,
-    spaceImg: null, spaceCache: null };
+    band, project, projectL, fov, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null,
+    spaceImg: null, spaceCache: null, faceCache: null, visCanvas: null, visCache: null };
 
   const act = (a) => { const s = cur(); if (s) doAction(s, el, cur, a); };
   play.addEventListener('click', () => act('play'));
@@ -661,9 +748,10 @@ function build(host, cur) {
     s.opts.flip = flip.checked; s.opts.trail = Number(trail.value); s.opts.ghost = Number(ghost.value);
     s.opts.bl = bl.value; s.opts.seen_only = seen.checked; s.opts.space = space.value; s.opts.project = project.checked;
     s.opts.soft = Number(soft.value); s.opts.even = even.value; s.opts.band = Number(band.value);
+    s.opts.fov = Number(fov.value);
     sendOpts(s); styleControls(s, el); draw(s, el);
   };
-  for (const c of [lead, stop, skip, flip, trail, ghost, bl, space, soft, even, band, project, seen]) {
+  for (const c of [lead, stop, skip, flip, trail, ghost, bl, space, soft, even, band, project, fov, seen]) {
     c.addEventListener('change', optChanged);
   }
   chips.addEventListener('click', (e) => {
@@ -689,7 +777,10 @@ function build(host, cur) {
   canvas.addEventListener('click', (e) => {
     host.focus({ preventScroll: true });
     const s = cur(); const hit = hitTest(s, el, e);
-    if (hit && hit.player) s.send.setTriggerValue('clicked', hit.player.id);
+    if (hit && hit.player) {
+      s.selected = hit.pl.j; draw(s, el);       // vision follows him (Python hears of the click below)
+      s.send.setTriggerValue('clicked', hit.player.id);
+    }
   });
   // strip: click or drag to move the playhead; click a marker to jump to it
   let dragging = false;
@@ -723,7 +814,7 @@ function styleControls(s, el) {
   el.host.style.fontFamily = `"${st.font}", "Arial Narrow", sans-serif`;
   el.host.style.color = st.text;
   for (const b of [el.play, el.prev, el.next, el.back, el.fwd, el.lead, el.trail, el.ghost, el.bl, el.space, el.soft,
-    el.even, el.band]) {
+    el.even, el.band, el.fov]) {
     b.style.background = st.panel; b.style.color = st.text; b.style.border = `1px solid ${st.border}`;
   }
   el.lead.value = String(s.opts.lead); el.stop.checked = s.opts.stop; el.skip.checked = s.opts.skip;
@@ -731,6 +822,7 @@ function styleControls(s, el) {
   el.trail.value = String(s.opts.trail); el.ghost.value = String(s.opts.ghost); el.bl.value = s.opts.bl;
   el.space.value = s.opts.space; el.project.checked = s.opts.project;
   el.soft.value = String(s.opts.soft); el.even.value = s.opts.even; el.band.value = String(s.opts.band);
+  el.fov.value = String(s.opts.fov); el.fov.style.display = has('vision') ? '' : 'none';
   const has = (t) => s.opts.layers.includes(t);
   el.trail.style.display = has('trails') ? '' : 'none';
   el.ghost.style.display = has('ghost') ? '' : 'none';
@@ -902,7 +994,9 @@ function drawFrame(s, el) {
       }
       ctx.closePath(); ctx.fillStyle = 'rgba(255,255,255,0.045)'; ctx.fill();
     }
+    if (s.opts.layers.includes('vision')) drawVision(s, el, ctx, st, L, fd, fr);
     drawLayers(s, ctx, st, L, fd, fr);
+    if (s.opts.layers.includes('facing')) drawFacing(s, el, ctx, st, L, fd, fr);
     drawArrow(s, ctx, st, L, fr);
     ctx.font = `600 ${Math.round(L.r * 1.05)}px "${st.font}", "Arial Narrow", sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -1110,6 +1204,59 @@ function drawSpace(s, el, ctx, st, L, fd, fr) {
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(off, (-d.length / 2) * L.k, (-d.width / 2) * L.k, d.length * L.k, d.width * L.k);
   }
+  ctx.restore();
+}
+
+// Facing at the data frame, cached like the space surface (positions change 10 times a second).
+function facesAt(s, el, fr) {
+  const key = `${s.data.id}|${fr}`;
+  if (!el.faceCache || el.faceCache.key !== key) el.faceCache = { key, faces: facingFrame(s.store, s.data, fr) };
+  return el.faceCache.faces;
+}
+
+// A half-ring on the side each shown player faces, drawn round his dot at the interpolated position: solid where
+// measured, faint and dashed where estimated; none where the facing isn't known.
+function drawFacing(s, el, ctx, st, L, fd, fr) {
+  const faces = facesAt(s, el, fr);
+  if (!faces) return;
+  ctx.save(); ctx.lineWidth = 2.5; ctx.strokeStyle = st.text;
+  for (const pl of fd.players) {
+    const fc = faces.get(pl.j);
+    if (!fc || fc.deg === null || (s.opts.seen_only && !pl.seen)) continue;
+    const a = fc.deg * RAD, sa = Math.atan2(-L.f * Math.sin(a), L.f * Math.cos(a));   // screen y points down
+    ctx.globalAlpha = fc.est ? 0.45 : 0.95; ctx.setLineDash(fc.est ? [3, 3] : []);
+    ctx.beginPath(); ctx.arc(L.px(pl.x), L.py(pl.y), L.r + 3, sa - Math.PI / 2, sa + Math.PI / 2); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// The vision field of one player (visionTarget), white over the pitch, cached per data frame and player; under the
+// dots. Not drawn for a player "seen only" hides.
+function drawVision(s, el, ctx, st, L, fd, fr) {
+  const d = s.data, faces = facesAt(s, el, fr);
+  if (!faces || !fd.players.length) return;
+  const A = rowAt(s.store, fr, d.first, d.chunk_len), ball = A && A.c.ball[A.i];
+  const j = visionTarget(faces, s.selected, ball);
+  const fc = j === null ? null : faces.get(j), shown = fd.players.find((p) => p.j === j);
+  if (!fc || fc.deg === null || !shown || (s.opts.seen_only && !shown.seen)) return;
+  const key = `${d.id}|${fr}|${j}|${s.opts.fov}`;
+  if (!el.visCache || el.visCache.key !== key) {
+    const { g, nx, ny } = visionGrid(fc.x, fc.y, fc.deg, fc.speed, fc.sigma ?? 0, fc.p80 ?? 0, s.opts.fov,
+      d.length, d.width);
+    const off = el.visCanvas ??= document.createElement('canvas');
+    if (off.width !== nx || off.height !== ny) { off.width = nx; off.height = ny; }
+    const octx = off.getContext('2d'), img = octx.createImageData(nx, ny);
+    for (let i = 0; i < g.length; i++) {
+      img.data[4 * i] = 255; img.data[4 * i + 1] = 255; img.data[4 * i + 2] = 255;
+      img.data[4 * i + 3] = Math.round(g[i] * 0.42 * 255);
+    }
+    octx.putImageData(img, 0, 0);
+    el.visCache = { key, canvas: off };
+  }
+  ctx.save();
+  ctx.translate(L.px(0), L.py(0)); ctx.scale(L.f, L.f);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(el.visCache.canvas, (-d.length / 2) * L.k, (-d.width / 2) * L.k, d.length * L.k, d.width * L.k);
   ctx.restore();
 }
 

@@ -45,18 +45,20 @@ MAX_LINES = 5                             # lines in a team's shape (formation_d
 # ("option to switch between white and black and adjust smoothing and how much is considered neutral"): `even`, the
 # colour the team colours blend through at 50/50; `soft`, the smooth mode's power k (geometry.SMOOTH_POWERS: 2 softest,
 # 8 sharpest); `band`, how far either side of 50% a share is drawn fully even (0.1: 40-60%).
-LAYERS = ("trails", "velocity", "hull", "lines", "backline", "ghost", "halo", "space", "score", "camera")
+LAYERS = ("trails", "velocity", "facing", "vision", "hull", "lines", "backline", "ghost", "halo", "space", "score",
+          "camera")
 TRAILS, GHOSTS, BACK_LINES = (2, 3, 5), (1, 2, 3), ("deepest", "roles")
 SPACE_MODES = ("smooth", "influence", "voronoi")
 # Facing (round C; football/facing.py, which the tests check these against): estimated as the run above FACING_FAST
 # m/s, else the ball; its miss table is by speed band (FACING_BANDS edges) x ball behind (over FACING_BEHIND degrees).
 FACING_FAST, FACING_BANDS, FACING_BEHIND = 2.0, (1.0, 2.0, 4.0), 120.0
+FOV_HALVES = (60, 90)       # the vision cone either side of the facing (facing.FOV_HALVES)
 SMOOTH_POWERS, EVENS, BANDS = (2, 3, 4, 6, 8), ("white", "black"), (0, 0.05, 0.1, 0.15, 0.2)
 CHOICES = (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES), ("space", SPACE_MODES), ("soft", SMOOTH_POWERS),
-           ("even", EVENS), ("band", BANDS))
+           ("even", EVENS), ("band", BANDS), ("fov", FOV_HALVES))
 DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": list(MARKER_TYPES),
                 "layers": ["camera"], "trail": 3, "ghost": 2, "bl": "deepest", "seen_only": False,
-                "space": "smooth", "project": False, "soft": 2, "even": "white", "band": 0}
+                "space": "smooth", "project": False, "soft": 2, "even": "white", "band": 0, "fov": 60}
 
 # payload keys -> what they hold (p = players)
 PAYLOAD_KEYS = {

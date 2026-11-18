@@ -128,6 +128,32 @@ def decode_row(s: str) -> list:
             for i in range(0, len(s), 2)]
 
 
+# -- vision: Wide Open Gazes' field of view (Bekkers, MIT Sloan 2026; USSoccerFederation/ssac26_visual_exploratory_
+# behavior, BSD-3, © UnravelSports), reimplemented: within the wedge, exp(-c_r (d / 75)^2) * exp(-c_a (θ / 0.4)^2)
+# with θ in radians off the facing, c_r = min(0.25 v + 0.1, 2.6) and c_a = min(0.03 v + 0.2, 0.5): faster players see
+# less far and less wide. pitchside adds the facing's uncertainty: the angular Gaussian's variance 0.4² / (2 c_a)
+# plus the facing's sigma², and the wedge widened by its 80% half-width (0 for real facing).
+FOV_HALVES = (60, 90)        # degrees either side of the facing: 60 is the model's 120° wedge
+SIGMA_R, SIGMA_A = 75.0, 0.4
+
+
+def vision_grid(x, y, deg, speed, sigma_deg, p80_deg, fov_half, length, width, step: float = 1.0) -> np.ndarray:
+    """How well a player at (x, y) facing `deg` sees each grid cell (rows top to bottom, as geometry.grid_centres),
+    0-1, peak 1."""
+    from .geometry import grid_centres
+    xs, ys, _, _ = grid_centres(length, width, step)
+    cr = min(0.25 * speed + 0.1, 2.6)
+    ca = min(0.03 * speed + 0.2, 0.5)
+    s = np.radians(sigma_deg)
+    var = SIGMA_A * SIGMA_A / (2 * ca) + s * s
+    dx, dy = xs[None, :] - x, ys[:, None] - y
+    d = np.sqrt(dx * dx + dy * dy)
+    th = np.abs(np.radians(ang(np.degrees(np.arctan2(dy, dx)) - deg)))
+    v = np.exp(-cr * (d / SIGMA_R) ** 2) * np.exp(-th * th / (2 * var)) * (th <= np.radians(fov_half + p80_deg))
+    m = v.max()
+    return v / m if m > 0 else v
+
+
 def table_payload(t: pd.DataFrame) -> list | None:
     """The table as the player reads it: [[p80, sigma]] by bucket, or None when it couldn't be measured."""
     if t.empty or t.p80.isna().any():

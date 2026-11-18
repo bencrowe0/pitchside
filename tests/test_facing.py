@@ -107,3 +107,106 @@ def test_the_payload_carries_the_table_and_stays_under_its_cap(cup):
             P.check_payload(p)
             assert p["facing"] is not None and len(p["facing"]) == 8
             assert sum(len(c["data"]) for c in p["chunks"]) < 600_000, (mid, period)
+
+
+def test_vision_follows_the_published_field_of_view():
+    """Wide Open Gazes' field of view: inside the wedge, distance and angle off the facing fade it, more so at speed;
+    nothing behind; the facing's uncertainty widens it. The player stands on a row centre (y 0.5), so that row is his
+    facing line (θ = 0)."""
+    L, Wd = 105.0, 68.0
+    g = F.vision_grid(0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 60, L, Wd)
+    from pitchside.football.geometry import grid_centres
+    xs, ys, _, _ = grid_centres(L, Wd)               # 105 m: column centres on whole metres; rows on .5
+    r0 = int(np.argmin(np.abs(ys - 0.5)))
+    ahead = g[r0, xs > 0]
+    assert g.max() == pytest.approx(1) and (np.diff(ahead) < 0).all()            # fades with distance ahead
+    assert (g[:, xs < -1] == 0).all()                                          # nothing behind (120° wedge)
+    c30, c1 = int(np.argmin(np.abs(xs - 30))), int(np.argmin(np.abs(xs - 1)))
+    assert (xs[c30], xs[c1]) == (30, 1)
+    want = np.exp(-0.1 * (30 / 75) ** 2) / np.exp(-0.1 * (1 / 75) ** 2)           # c_r = 0.1 standing still
+    assert g[r0, c30] / g[r0, c1] == pytest.approx(want, rel=1e-9)
+    fast = F.vision_grid(0.0, 0.5, 0.0, 8.0, 0.0, 0.0, 60, L, Wd)
+    assert fast[r0, c30] < g[r0, c30]                                          # at speed it fades sooner
+    off = int(np.argmin(np.abs(ys - 15.5)))                                   # 15 m off the line at 30 m: ~26°
+    wide = F.vision_grid(0.0, 0.5, 0.0, 0.0, 30.0, 40.0, 60, L, Wd)
+    assert wide[off, c30] > g[off, c30] and (wide[:, xs < -1] > 0).any()       # uncertainty widens it
+    assert (F.vision_grid(0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 90, L, Wd)[:, xs < -1] == 0).all()   # ±90: still none behind
+
+
+def test_the_player_shares_the_vision_settings():
+    assert P.FOV_HALVES == F.FOV_HALVES and P.DEFAULT_OPTS["fov"] == 60
+    assert P.clean_opts({"fov": 90})["fov"] == 90 and P.clean_opts({"fov": 45})["fov"] == 60
+
+
+def test_javascript_facing_and_vision_equal_python():
+    """The player's rule, buckets, encoding and vision field against facing.py on made-up inputs."""
+    from test_player import _node
+    pts = [[0.0, 0.0, 3.0, 3.0, 10.0, 0.0], [5.0, 2.0, 0.5, 0.0, -10.0, 0.0], [1.0, 1.0, 0.0, 0.0, 1.0, -4.0],
+           [0.0, 0.0, 1.0, 0.0, -10.0, 0.0], [0.0, 0.0, 0.0, 0.0, None, None]]
+    row = F.encode_row([0.0, 45.5, 359.99, np.nan, -120.25])
+    r = _node("""
+const pts = %s;
+console.log(JSON.stringify({
+  rule: pts.map((p) => m.ruleFacing(...p)),
+  behind: pts.map((p) => m.ballBehind(...p)),
+  bucket: [[0.5, false], [1, false], [1.5, true], [3, false], [5, true]].map(([s, b]) => m.facingBucket(s, b)),
+  face: [0, 1, 2, 3, 4].map((q) => m.decodeFace(%s, q)),
+  vis: [...m.visionGrid(3.2, -7.5, 33.3, 4.2, 12.5, 30.1, 60, 105, 68).g],
+  vis90: [...m.visionGrid(-20, 10, -150, 0.3, 0, 0, 90, 104.4, 68).g],
+  target: [m.visionTarget(new Map([[1, {x: 0, y: 0}], [2, {x: 9, y: 0}]]), 1, [10, 0]),
+           m.visionTarget(new Map([[1, {x: 0, y: 0}], [2, {x: 9, y: 0}]]), 7, [10, 0]),
+           m.visionTarget(new Map([[1, {x: 0, y: 0}]]), null, null)],
+}));
+""" % (json.dumps(pts), json.dumps(row)))
+    a = np.array(pts, dtype=float)
+    want = F.rule(*a.T)
+    got = np.array([np.nan if v is None else v for v in r["rule"]])
+    assert np.allclose(got, want, equal_nan=True, rtol=0, atol=1e-9)
+    assert r["behind"] == F.ball_behind(*a.T).tolist()
+    assert r["bucket"] == F.bucket([0.5, 1, 1.5, 3, 5], [False, False, True, False, True]).tolist()
+    assert r["face"][3] is None and np.allclose([v for v in r["face"] if v is not None],
+                                                [v for v in F.decode_row(row) if v is not None], atol=1e-12)
+    assert np.abs(np.array(r["vis"]) - F.vision_grid(3.2, -7.5, 33.3, 4.2, 12.5, 30.1, 60, 105, 68).ravel()).max() < 1e-12
+    assert np.abs(np.array(r["vis90"]) - F.vision_grid(-20, 10, -150, 0.3, 0, 0, 90, 104.4, 68).ravel()).max() < 1e-12
+    assert r["target"] == [1, 2, None]          # the clicked player, else nearest the ball, else none
+
+
+def test_javascript_facing_on_real_frames_equals_python(cup):
+    """Bar (plan, 18 Nov): on real frames of a pose match the player's facing is the measured one where body pose has
+    it (within a step) and the rule elsewhere, equal to facing.py to 1e-9° given the same velocity and ball; each
+    estimate carries its bucket's spread from the payload's table."""
+    from test_player import _node
+    _, db = cup
+    mid = POSE[1]
+    h = W.halves(db, mid)[1]
+    p = W.payload(db, mid, 1, h.first + 9000, version="t", seek=None, opts=dict(P.DEFAULT_OPTS),
+                  style=style.player_style())
+    ks = [c["k"] for c in p["chunks"]]
+    lo, hi = h.chunk_range(min(ks))[0] + 3, h.chunk_range(max(ks))[1] - 3
+    frames = list(range(lo, hi, (hi - lo) // 20))[:20]
+    r = _node("""
+const d = %s, frames = %s;
+const store = m.mergeChunks(new Map(), d.chunks);
+console.log(JSON.stringify(frames.map((f) => {
+  const fc = m.facingFrame(store, d, f), A = m.rowAt(store, f, d.first, d.chunk_len), b = A.c.ball[A.i];
+  return { ball: b, rows: [...fc].map(([j, q]) => [j, q.deg, q.est, q.p80, q.sigma, q.x, q.y,
+                                                  ...(m.velocityAt(store, d, f, j) || [0, 0])]) };
+})));
+""" % (json.dumps(p), json.dumps(frames)))
+    real = db.df(f"SELECT frame, player_id, facing_deg FROM facing WHERE match_id = {mid} "
+                 f"AND frame BETWEEN {lo} AND {hi}").set_index(["frame", "player_id"]).facing_deg
+    n_real = n_est = 0
+    for f, res in zip(frames, r):
+        b = res["ball"]
+        for j, deg, est, p80, sigma, x, y, vx, vy in res["rows"]:
+            pid = p["players"][j]["id"]
+            if not est:
+                n_real += 1
+                assert abs(F.ang(np.array([deg - real.loc[(f, pid)]]))[0]) <= F.STEP_DEG / 2 + 1e-9
+                continue
+            n_est += 1
+            want = F.rule(x, y, vx, vy, b[0] if b else np.nan, b[1] if b else np.nan)
+            assert (deg is None and np.isnan(want)) or abs(deg - float(want)) <= 1e-9, (f, j)
+            bk = int(F.bucket([np.hypot(vx, vy)], F.ball_behind(x, y, vx, vy, b[0], b[1]) if b else [False])[0])
+            assert [p80, sigma] == p["facing"][bk]
+    assert n_real > 100 and n_est > 50, (n_real, n_est)     # 18 Nov: 341 measured, 99 estimated

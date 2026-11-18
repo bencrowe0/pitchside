@@ -416,4 +416,5 @@ def test_player_never_overwrites_its_controls():
     import re
     src = (P.HERE / "player.js").read_text(encoding="utf-8")
     assigned = set(re.findall(r"\bel\.(\w+)\s*(?:\?\?)?=(?!=)", src))
-    assert assigned <= {"layout", "mouse", "stripMouse", "spaceCanvas", "spaceImg", "spaceCache"}, assigned
+    assert assigned <= {"layout", "mouse", "stripMouse", "spaceCanvas", "spaceImg", "spaceCache", "faceCache",
+                        "visCanvas", "visCache"}, assigned

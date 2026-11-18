@@ -65,9 +65,9 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9.9 | Ben: space settings: even colour white/black, smoothing (smooth power), even band; defaults; speed | 40 min | done | 9ba479f |
 | 10 | Round C: facing, cones, typical-shape ghost (split into 10.1-10.8 when it started, 18 Nov) | 180 min | split — detailed into 10.1-10.8 | |
 | 10.1 | Library check; C1-C6 measured | 25 min | done | 2608fb8 |
-| 10.2 | Facing: real (pose matches) and estimated with a calibrated miss table; Python + payload | 45 min | done | (next) |
-| 10.3 | Facing arrows and vision cones in the player | 50 min | doing | |
-| 10.4 | Skeleton panel for a clicked player (pose matches) | 35 min | todo | |
+| 10.2 | Facing: real (pose matches) and estimated with a calibrated miss table; Python + payload | 45 min | done | 1a5a765 |
+| 10.3 | Facing arrows and vision cones in the player | 50 min | done | (next) |
+| 10.4 | Skeleton panel for a clicked player (pose matches) | 35 min | doing | |
 | 10.5 | Browser look, suite, commit (CC1: Ben tries facing, cones, skeleton) | 25 min | todo | |
 | 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | todo | |
 | 10.7 | Camera follow and vertical pitch | 45 min | todo | |
@@ -535,6 +535,8 @@ commit.
 - 2026-11-18 11:11 · #10.1 started — round C starts (Ben, 18 Nov)
 - 2026-11-18 11:14 · #10.1 finished — C1 96-98% facing; C2 rule 21.8° median, 80% arcs cover 81.2/78.7% cross-match; C4 0.2 s; C5 phases table steady; C6 3-5 m odd/even; FOV from Wide Open Gazes (BSD-3)
 - 2026-11-18 11:14 · #10.2 started
+- 2026-11-18 11:25 · #10.2 finished — facing.py rule + miss table (cross-match 81.2/78.7%), real facing in chunks as base64 (worst payload under cap), 97 tests pass
+- 2026-11-18 11:25 · #10.3 started
 
 ## Findings
 
