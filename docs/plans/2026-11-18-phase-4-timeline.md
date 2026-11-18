@@ -394,6 +394,7 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - 2026-11-18 17:04 · #11 started
 - 2026-11-18 17:04 · #11 finished — lists under Playback and on Home, notes, delete (checked in browser), CSV export test
 - 2026-11-18 17:04 · #12 started
+- 2026-11-18 17:18 · #12 finished — docs done; suite 258 pass, 1 xfail, 1 timing outlier (passed alone); afb952f
 
 ## Findings
 
