@@ -34,8 +34,8 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 - **Last done:** 10.6 usual-shape ghost and phase on the scoreboard; 10.7 vertical pitch and camera follow
 - **Next:** Ben's try (CC2/C3), fixes first; push on his yes. Open for Ben: the ghost's repeat rule shows a team's
   own spots in only 21 of 168 team-keys (Findings, 10.6)
-- **Uncommitted:** none after the 10.8 commit
-- **Running / locks:** Ben's pitchside server on 8601 runs the old player code until restarted; 8602 stopped
+- **Uncommitted:** none (2c499b6, not pushed)
+- **Running / locks:** Ben's pitchside server on 8601 restarted on round C part 2; 8602 stopped
 - **Waiting on:** Ben (CC2)
 
 ---
@@ -70,9 +70,9 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 10.4 | Skeleton panel for a clicked player (pose matches) | 35 min | done | d7a551b |
 | 10.5 | Browser look, suite, commit (CC1: Ben tries facing, cones, skeleton) | 25 min | done | d7a551b |
 | 10.5.1 | CC1 feedback: vision drawn exactly; skeleton animated in the player, right of the pitch, view kept; opening setup | 60 min | done | 38523ee |
-| 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | done | (10.8) |
-| 10.7 | Camera follow and vertical pitch | 45 min | done | (10.8) |
-| 10.8 | Browser look, docs, suite, commit (CC2/C3: Ben tries the rest) | 30 min | done | (this commit) |
+| 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | done | 2c499b6 |
+| 10.7 | Camera follow and vertical pitch | 45 min | done | 2c499b6 |
+| 10.8 | Browser look, docs, suite, commit (CC2/C3: Ben tries the rest) | 30 min | done | 2c499b6 |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
 - **Timebox:** my own working time.
@@ -596,6 +596,7 @@ commit.
 - 2026-11-18 13:26 · #10.7 started — logged late (with 10.6)
 - 2026-11-18 13:26 · #10.7 finished — one view matrix for every drawing (vertical turn, follow zoom/pan held on the pitch); node tests; browser: vertical, follow ball/player, all layers aligned; follow median 4.7 ms hidden pane
 - 2026-11-18 13:26 · #10.8 started — browser look done on 8602; docs, full suite, commit
+- 2026-11-18 13:37 · #10.8 finished — full suite 241 passed (272 s, slow included); 2c499b6; Ben's 8601 restarted for CC2
 
 ## Findings
 
