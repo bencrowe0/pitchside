@@ -3,7 +3,7 @@ title: pitchside, a football tracking and event data viewer
 date: 2026-11
 status: in progress
 skills: [python, sql, databases, etl, data-visualisation]
-football: [tracking-data, event-data, match-analysis, team-analysis, player-profiling, passing-analysis, xt]
+football: [tracking-data, event-data, match-analysis, team-analysis, player-profiling, passing-analysis, xt, pitch-control]
 tools: [streamlit, plotly, duckdb, pandas, pyarrow, scipy, mplsoccer, matplotlib, javascript, pytest]
 repo: https://github.com/bencrowe0/pitchside
 ---
@@ -20,5 +20,9 @@ adapter contract), a frame-sorted on-disk cache, table/explore/SQL pages with li
 Match, player and team reports (interactive pitch charts with click-through, takeaways against the league,
 positions and formations read from tracking), and playback in the match report: a custom canvas component fed in
 30 s chunks, with a strip of the whole match, "Play this moment" from any report chart, an event finder whose
-filtered list becomes a playlist, and each player's key moments in a match as his own playlist. Overlays, team measures
-over time and clip export are planned (PLAN.md).
+filtered list becomes a playlist, and each player's key moments in a match as his own playlist. Layers on the
+playback pitch (Nov 2026): trails, velocity, block outline, formation lines re-read after substitutions, back line,
+space control (Voronoi, a smooth nearest-distance surface, Fernández & Bornn's influence model), facing from body pose
+or a calibrated estimate, vision cones (Wide Open Gazes' field of view), and the clicked player's body pose moving
+beside the pitch; every measure computed in Python and JavaScript and tested to agree. A typical-shape ghost, team
+measures over time and clip export are planned (PLAN.md).
