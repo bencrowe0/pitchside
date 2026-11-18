@@ -554,13 +554,21 @@ first and the player supports its EDA. Ben decides.
   below: layer switches are chips in the player (opts, keys `rp_pb_`), not `pick_many` `pv_layers`; flagged jumps aren't
   marked (nothing visible at them in the smoothed path); the scoreboard has no phase of play yet (round C). Ben's
   look at round A (C2, 18 Nov): fixes built (shapes re-read after substitutions), then "round a looks finished".
-- **Status (18 Nov): round B built, Ben to try.** A "Space control" layer chip (key `space`), drawn first: Voronoi or
-  smooth, softness 1/2/4 m, "0.5 s ahead", palette team/blue-white-red (Ben picks). Departures from below: Voronoi is
-  hand-written half-plane clipping in both languages, not d3-delaunay (no module imports in `st.components.v2`; README
-  library check); the team palette fades to clear, not white, at 50/50 (white glares on the dark pitch); with "seen
-  only" the layer counts keepers too. Takeaways give each team's share of the pitch and of the half it attacks.
-  Measured: agreement on 50 frames (cell areas ≤ 0.01 m², grid ≤ 1e-9), mplsoccer's Voronoi as an outside check, draw
-  median 4.1 ms smooth / 0.9 ms Voronoi with every layer on. Next: Ben's try (CB), then round C.
+- **Status (18 Nov): round B built, Ben to try.** A "Space control" layer chip (key `space`), drawn first, in team
+  colours fading to clear at 50/50: **influence** (default) or **Voronoi** ("0.5 s ahead" option). Departures from
+  below, the last two from Ben's first try (18 Nov, against Ben Griffis' pitch-control frames: "not sure the pitch
+  control overlay should just be a smoothed version of voronoi"):
+  - Voronoi is hand-written half-plane clipping in both languages, not d3-delaunay (no module imports in
+    `st.components.v2`; README library check);
+  - with "seen only" the layer counts keepers too;
+  - **the smooth layer is Fernández & Bornn 2018's influence model** with databallpy's parameters, not "the logistic
+    of nearest-distance gaps"; this reverses "pitch-control models stay out of the viewer" for this model (published
+    parameters, nothing fitted on this data, labelled so);
+  - **team colours only** (Ben's pick); no blue/white/red, no softness setting.
+
+  Takeaways give each team's share of the pitch and of the half it attacks. Measured: agreement on 50 frames (cell
+  areas ≤ 0.01 m², influence grid ≤ 1e-9), mplsoccer's Voronoi and a scipy Gaussian as outside checks, draw median
+  3.6 ms influence / 1.1 ms Voronoi with every layer on. Next: Ben's try, then round C.
 - **Library check first:**
   - PitchAura (vision cones, Voronoi, pitch control; one release, closed source);
   - `ssac26_visual_exploratory_behavior` (vision maps from pose, fits the two pose matches);
@@ -606,11 +614,11 @@ first and the player supports its EDA. Ben decides.
   - when tracker item F1's facing model exists, its intervals replace the interim table through the same interface.
 - **Space control:**
   - **Voronoi:** each player's cell, the pitch clipped by every bisector (built 18 Nov; d3-delaunay not needed) with white boundaries;
-  - **Smooth:** the logistic of the difference in each team's nearest-player distance on a 1 m grid (display scale
-    2 m, adjustable; optional 0.5 s projection by velocity). Drawn on a canvas under the players, white at 50/50; a
-    visual aid with nothing fitted on data;
-  - **Colours:** Ben picks at the try, between the team pair fading to white (matches the dots) and the spec's
-    blue/white/red (Ben Griffis reference).
+  - **Influence** (replaced "smooth" after Ben's try, 18 Nov): Fernández & Bornn 2018's player influence model with
+    databallpy's parameters on a 1 m grid, sigmoid(home - away). Drawn on a canvas under the players; published
+    parameters, nothing fitted on this data. (First built as the logistic of nearest-distance gaps, which kept
+    Voronoi's seams.)
+  - **Colours:** team colours fading to clear at 50/50 (Ben, 18 Nov; blue/white/red dropped).
 - **Facing arrows** where the source has `facing`, plus a side panel with the selected player's skeleton from
   `pose_joints` at the nearest pose frame.
 - **Shared geometry** in `football/geometry.py` (Voronoi, smooth control, back lines, hull, ghost), and the JavaScript

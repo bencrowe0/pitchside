@@ -72,10 +72,15 @@ def block(x, y, d: int) -> tuple[float | None, float | None]:
     return float(ax.max() - ax.min()), float(y.max() - y.min())
 
 
-# -- space control (PLAN.md phase 3, round B): a visual aid from nearest-player distances, nothing fitted on data.
-# Voronoi after Taki & Hasegawa's dominant region and Fernández & Bornn 2018; the smooth layer is a simplification in
-# the spirit of Spearman 2018's pitch control, not that model. player.js draws the same with the same arithmetic.
-SPACE_MODES = ("voronoi", "smooth")
+# -- space control (PLAN.md phase 3, round B). Two modes, both with nothing fitted on this data:
+# - "voronoi": each spot to its nearest player (Taki & Hasegawa's dominant region);
+# - "influence": Fernández & Bornn 2018's ("Wide Open Spaces") player influence model, with the parameters and
+#   formulas of databallpy's `features/pitch_control.py` (MIT, Alexander Oonk et al.), chosen by Ben on 18 Nov after the
+#   nearest-distance smooth layer kept Voronoi's seams. player.js draws the same with the same arithmetic.
+SPACE_MODES = ("voronoi", "influence")
+INFLUENCE_MIN_R, INFLUENCE_MAX_R = 4.0, 10.0   # a player's influence radius, m (databallpy)
+INFLUENCE_BALL_CUBE = 972.0                    # R = min(4 + d^3 / 972, 10), d = distance to the ball
+INFLUENCE_MAX_SPEED = 13.0                     # m/s: the speed ratio's cap
 
 
 def _clip(poly: list, mx: float, my: float, nx: float, ny: float) -> list:
@@ -129,38 +134,72 @@ def grid_centres(length: float, width: float, step: float = 1.0) -> tuple[np.nda
     return xs, ys, nx, ny
 
 
-def control_grid(hx, hy, ax, ay, length: float, width: float, scale: float, step: float = 1.0) -> np.ndarray:
-    """The home team's share of each grid cell (rows top to bottom, as `grid_centres`): the logistic of the gap between
-    the away and home nearest-player distances over `scale` metres, 0.5 where they're equally near. A team with no one
-    present controls nothing."""
-    xs, ys, nx, ny = grid_centres(length, width, step)
-    hx, hy, ax, ay = (np.asarray(v, float) for v in (hx, hy, ax, ay))
-    if not len(hx) or not len(ax):
-        return np.full((ny, nx), 0.0 if not len(hx) else 1.0)
-    X, Y = xs[None, None, :], ys[None, :, None]
-
-    def near(px, py):                          # squared distances, one sqrt per team per cell (as player.js)
-        dx, dy = px[:, None, None] - X, py[:, None, None] - Y
-        return np.sqrt((dx * dx + dy * dy).min(axis=0))
-
-    return 1 / (1 + np.exp((near(hx, hy) - near(ax, ay)) / scale))
+def influence_radius(d_ball) -> float:
+    """A player's influence radius in metres from his distance to the ball (databallpy): 4 m at the ball, growing with
+    its cube to 10 m from about 22 m away; the maximum when the ball's whereabouts are unknown."""
+    if d_ball is None or not np.isfinite(d_ball):
+        return INFLUENCE_MAX_R
+    return min(INFLUENCE_MIN_R + d_ball ** 3 / INFLUENCE_BALL_CUBE, INFLUENCE_MAX_R)
 
 
-def space_shares(hx, hy, ax, ay, length: float, width: float, home_dir: int, mode: str = "voronoi",
-                 scale: float = 2.0) -> dict:
+def influence_shape(x, y, vx, vy, d_ball) -> tuple[float, float, float, float, float]:
+    """The centre and covariance of one player's influence (Fernández & Bornn 2018, appendix formulas 20-21, as
+    databallpy computes them): centre 0.5 s ahead at his velocity; axes R(1 + r) along his run and max(R(1 - r), 0.001)
+    across it, r = (speed capped at 13 m/s)^2 / 13^2. Returns (mx, my, var_x, var_y, cov_xy). The same arithmetic in
+    player.js, step by step."""
+    R = influence_radius(d_ball)
+    sp = min(float(np.hypot(vx, vy)), INFLUENCE_MAX_SPEED)
+    ra = sp * sp / (INFLUENCE_MAX_SPEED * INFLUENCE_MAX_SPEED)
+    s1, s2 = R + R * ra, max(R - R * ra, 0.001)
+    an = np.arctan2(vy, vx)
+    c, s = np.cos(an), np.sin(an)
+    a, b = s1 * s1, s2 * s2
+    return x + 0.5 * vx, y + 0.5 * vy, c * c * a + s * s * b, s * s * a + c * c * b, c * s * (a - b)
+
+
+def player_influence(x, y, vx, vy, d_ball, xs, ys) -> np.ndarray:
+    """One player's influence over the grid (rows `ys`, columns `xs`): the bivariate normal of `influence_shape`,
+    scaled so its largest value on the grid is 1 (databallpy's normalisation)."""
+    mx, my, vxx, vyy, cv = influence_shape(x, y, vx, vy, d_ball)
+    det = vxx * vyy - cv * cv
+    dx, dy = xs[None, :] - mx, ys[:, None] - my
+    e = -0.5 * (dx * (vyy * dx - cv * dy) + dy * (vxx * dy - cv * dx)) / det
+    return np.exp(e - e.max())
+
+
+def influence_grid(x, y, vx, vy, home, ball, length: float, width: float, step: float = 1.0) -> np.ndarray:
+    """The home team's share of each grid cell (rows top to bottom, as `grid_centres`): sigmoid(home influence - away
+    influence), each team's the sum of its players'. `home`: a boolean per player; `ball`: (x, y) or None."""
+    xs, ys, _, _ = grid_centres(length, width, step)
+    x, y, vx, vy = (np.asarray(v, float) for v in (x, y, vx, vy))
+    H, A = np.zeros((len(ys), len(xs))), np.zeros((len(ys), len(xs)))
+    for i in range(len(x)):
+        d = None if ball is None else float(np.hypot(x[i] - ball[0], y[i] - ball[1]))
+        inf = player_influence(x[i], y[i], vx[i], vy[i], d, xs, ys)
+        if home[i]:
+            H += inf
+        else:
+            A += inf
+    return 1 / (1 + np.exp(-(H - A)))
+
+
+def space_shares(x, y, home, length: float, width: float, home_dir: int, mode: str = "voronoi", vx=None, vy=None,
+                 ball=None) -> dict:
     """Each team's share of the pitch and of the half it attacks, as the space control layer draws it:
-    {"pitch": [home, away], "attack_half": [home, away]}. `home_dir`: +1 when home attacks towards +x."""
+    {"pitch": [home, away], "attack_half": [home, away]}. `home`: a boolean per player; `home_dir`: +1 when home
+    attacks towards +x; `vx`, `vy`, `ball` for the influence model."""
     if mode not in SPACE_MODES:
         raise ValueError(f"space control '{mode}': use one of {SPACE_MODES}")
+    x, y, home = np.asarray(x, float), np.asarray(y, float), np.asarray(home, bool)
     half = length * width / 2
     if mode == "voronoi":
-        cells = voronoi_cells(np.r_[hx, ax], np.r_[hy, ay], length, width)
-        n_home = len(np.asarray(hx))
+        cells = voronoi_cells(x, y, length, width)
 
         def owned(team, d=None):
-            cs = cells[:n_home] if team == 0 else cells[n_home:]
             tot = 0.0
-            for c in cs:
+            for c, h in zip(cells, home):
+                if h != (team == 0):
+                    continue
                 poly = [tuple(p) for p in c]
                 if d is not None and poly:      # the half where x * d >= 0
                     poly = _clip(poly, 0.0, 0.0, -d, 0.0)
@@ -171,7 +210,7 @@ def space_shares(hx, hy, ax, ay, length: float, width: float, home_dir: int, mod
 
         return {"pitch": [owned(0) / (2 * half), owned(1) / (2 * half)],
                 "attack_half": [owned(0, home_dir) / half, owned(1, -home_dir) / half]}
-    g = control_grid(hx, hy, ax, ay, length, width, scale)
+    g = influence_grid(x, y, vx, vy, home, ball, length, width)
     xs, _, nx, ny = grid_centres(length, width)
     cw = length / nx
 

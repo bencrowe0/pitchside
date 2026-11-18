@@ -471,24 +471,32 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   - Not changed: the takeaways' "usual" back line (the team's average over its matches) and the team report.
 - 2026-11-18, **phase 3 round B built: space control** (Ben: "round a looks finished. continue with round b"; plan
   `docs/plans/2026-11-17-phase-3-overlays.md` tasks 9.1-9.7):
-  - one layer chip "Space control" (`space`), drawn first (under the camera patch); opts `space` voronoi/smooth,
-    `scale` 1/2/4 m, `project` (0.5 s ahead by `velocityAt`; Python uses the cleaned vx/vy), `palette` teams/bwr;
+  - one layer chip "Space control" (`space`), drawn first (under the camera patch); opts `space` influence/voronoi
+    (default influence) and `project` (Voronoi only: 0.5 s ahead by `velocityAt`; Python uses the cleaned vx/vy);
   - **Voronoi is hand-written** half-plane clipping (`geometry.voronoi_cells`, player `voronoiCells`), not
     d3-delaunay: `st.components.v2` takes player.js as one string with no imports. mplsoccer's `Pitch.voronoi` is the
     outside check in the tests, on frames with everyone on the pitch only (it reflects points across the touchlines,
     wrong for the 0.7% of positions outside);
-  - smooth = `1 / (1 + exp((dHome - dAway) / scale))` on a ~1 m grid that tiles the pitch exactly
-    (`grid_centres`: floor(v + 0.5), not Python's round(), so 104.5 m agrees with JS); squared distances with one
-    sqrt per team per cell (6× faster in node). Drawn as an ImageData scaled with smoothing, turned through the
-    canvas transform;
-  - palettes: team colours fading to **clear** at 50/50 (white glared on the dark pitch), or ColorBrewer RdBu
-    (`style.SPACE_BLUE/WHITE/RED`, style key `bwr`). Ben picks at the try;
+  - **influence** (Ben's pick after his first try, 18 Nov, against Ben Griffis' frames: the first "smooth" layer, a
+    logistic of nearest-distance gaps, kept Voronoi's seams): Fernández & Bornn 2018's player influence model with
+    databallpy's formulas and parameters (MIT; reimplemented, not installed: README library check). Per player a
+    Gaussian centred at p + 0.5 v, axes R(1 + r) along his run and max(R(1 - r), 0.001) across it, r = min(speed,
+    13)² / 13², R = min(4 + d³/972, 10) from his distance to the ball (10 when the ball is unknown), scaled to peak 1
+    on the grid; home share sigmoid(Σhome - Σaway). `geometry.influence_shape`/`player_influence`/`influence_grid`
+    and the player's `influenceShape`/`influenceGrid`, step for step (agree to 1e-12 on made-up frames, 1e-9 on 50
+    real ones); scipy's multivariate normal is the outside check. On a 1 m grid that tiles the pitch (`grid_centres`:
+    floor(v + 0.5), not Python's round(), so 104.5 m agrees with JS), drawn as an ImageData scaled with smoothing,
+    turned through the canvas transform;
+  - colours: **team colours only** (Ben's pick), fading to clear at 50/50 (white glared on the dark pitch); opacity
+    rises as the square root of |2v - 1| up to 0.6 (`spaceAlpha`): faded in linearly, a lone player's 0.73 was nearly
+    clear (browser, 18 Nov). Display only;
   - honesty: "seen only" counts keepers too (space is split among everyone) and draws "Space control incomplete";
-    an estimated player's Voronoi cell is at half alpha; the legend says it's a visual aid with nothing fitted;
+    an estimated player's Voronoi cell is at half alpha; the legend names the model and says nothing is fitted;
   - takeaways (`window.space_facts`, `TK.moment(..., space=)`): each team's share of the pitch and of the half it
-    attacks. Pitch share sits near 50% in open play (each keeper holds his end); the attacking-half share moves;
-  - measured: 50-frame agreement (cell areas ≤ 0.01 m², grid ≤ 1e-9); draw median 4.1 ms smooth projected / 0.9 ms
-    Voronoi with every layer on (bar 8 ms).
+    attacks. Voronoi's pitch share sits near 50% in open play (each keeper holds his end). Under the influence model a
+    spot nobody is near counts 0.5, so the shares lean towards 50% (46% / 40% of the attacking halves at 71:00 in
+    1874553): open for Ben;
+  - measured: 50-frame agreement; draw median 3.6 ms influence / 1.1 ms Voronoi with every layer on (bar 8 ms).
 - Gotcha (18 Nov): DuckDB returns `match_frames` rows in no fixed order; compare such tables after sorting.
 - Gotcha (17 Nov): the player lives in a shadow root (`st.components.v2`). From `javascript_tool`, find `.ps-player`
   by walking `shadowRoot`s; its state is `host.getRootNode().__psPlayer`. With the pane hidden, animation frames

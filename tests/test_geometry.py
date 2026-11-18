@@ -89,43 +89,66 @@ def test_voronoi_two_players_split_on_the_bisector():
     assert _poly_area(one[0]) == pytest.approx(LEN * WID)
 
 
-def test_control_is_one_half_on_the_bisector_and_follows_distance():
+def test_influence_matches_a_gaussian_built_independently():
+    """Each player's influence is the bivariate normal of Fernández & Bornn's formulas 20-21 as databallpy builds it
+    (covariance = rotation . S . S . rotation^-1, centre 0.5 s ahead), scaled to peak 1 on the grid: compared with
+    scipy's multivariate normal on a covariance built that way, for still, slow, fast and over-cap players."""
+    from scipy.stats import multivariate_normal
+    xs, ys, _, _ = G.grid_centres(LEN, WID)
+    X, Y = np.meshgrid(xs, ys)
+    for x, y, vx, vy, d in ((0, 0, 0, 0, 0), (-20, 5, 3, -1, 12), (30, -20, -7, 4, 40), (10, 10, 12, 9, 5)):
+        R = min(4 + d ** 3 / 972, 10)
+        r = min(np.hypot(vx, vy), 13) ** 2 / 13 ** 2
+        S = np.diag([R + R * r, max(R - R * r, 0.001)])
+        a = np.arctan2(vy, vx)
+        rot = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+        cov = rot @ S @ S @ np.linalg.inv(rot)
+        if np.linalg.det(cov) < 1e-6:               # a 13+ m/s run: almost a line; skip scipy's singular check
+            continue
+        want = multivariate_normal([x + 0.5 * vx, y + 0.5 * vy], cov).pdf(np.dstack([X, Y]))
+        got = G.player_influence(x, y, vx, vy, d, xs, ys)
+        assert np.allclose(got, want / want.max(), atol=1e-9), (x, y, vx, vy)
+    assert G.influence_radius(0) == 4 and G.influence_radius(9) == pytest.approx(4 + 729 / 972)
+    assert G.influence_radius(30) == 10 and G.influence_radius(None) == 10
+
+
+def test_influence_is_one_half_between_mirror_players():
     xs, ys, nx, ny = G.grid_centres(LEN, WID)
     assert (nx, ny) == (105, 68) and xs[0] == pytest.approx(-52) and ys[0] == pytest.approx(33.5)
-    g = G.control_grid(np.array([-10.0]), np.array([0.0]), np.array([10.0]), np.array([0.0]), LEN, WID, scale=2)
+    # two still players mirrored across x = 0, the ball on that line: even there, each side his
+    g = G.influence_grid([-10.0, 10.0], [0.0, 0.0], [0, 0], [0, 0], [True, False], (0.0, 20.0), LEN, WID)
     assert g.shape == (68, 105)
-    col = int(np.argmin(np.abs(xs)))              # x = 0, the bisector
-    assert np.allclose(g[:, col], 0.5)
-    assert (g[:, xs < 0] > 0.5).all() and (g[:, xs > 0] < 0.5).all()
-    # the logistic of the distance gap over the scale: 1 m nearer home at scale 2 -> 1 / (1 + e^-0.5)
-    c = int(np.argmin(np.abs(xs + 0.5)))
-    r = int(np.argmin(np.abs(ys)))
-    dh, da = abs(xs[c] + 10), abs(xs[c] - 10)
-    dh, da = np.hypot(dh, ys[r]), np.hypot(da, ys[r])
-    assert g[r, c] == pytest.approx(1 / (1 + np.exp((dh - da) / 2)))
-    # a team with no one present controls nothing
-    assert (G.control_grid(np.array([]), np.array([]), np.array([1.0]), np.array([1.0]), LEN, WID, 2) == 0).all()
+    col = int(np.argmin(np.abs(xs)))
+    assert np.allclose(g[:, col], 0.5) and (g[:, xs < 0] >= 0.5).all() and (g[:, xs > 0] <= 0.5).all()
+    # at his spot: his peak 1 less the other's tail 20 m away (radius 10 m, both 22.4 m from the ball): e^-2
+    c34 = g[:, int(np.argmin(np.abs(xs + 10)))]
+    assert c34[np.argmin(np.abs(ys))] == pytest.approx(1 / (1 + np.exp(-(1 - np.exp(-2)))), abs=1e-3)
+    # a run moves his influence ahead of him: 0.5 s at 6 m/s is 3 m
+    run = G.influence_grid([0.0], [0.0], [6.0], [0.0], [True], (0.0, 0.0), LEN, WID)
+    r, c = np.unravel_index(np.argmax(run), run.shape)
+    assert xs[c] == pytest.approx(3, abs=0.5) and ys[r] == pytest.approx(0, abs=0.5)
     # a pitch that isn't a whole number of metres still tiles exactly
     xs2, _, nx2, _ = G.grid_centres(104.4, 68)
     assert nx2 == 104 and xs2[-1] + 104.4 / 104 / 2 == pytest.approx(52.2)
 
 
 def test_space_shares_sum_to_one_and_read_each_teams_attacking_half():
-    # home all on the left (attacking +x), away all on the right: each controls its own half only
+    # home all on the left (attacking +x), away mirrored on the right: each controls its own half only
     hx, hy = np.array([-40.0, -20, -30]), np.array([-10.0, 10, 0])
-    ax, ay = -hx, hy
-    for mode in ("voronoi", "smooth"):
-        s = G.space_shares(hx, hy, ax, ay, LEN, WID, home_dir=1, mode=mode, scale=2)
+    x, y, home = np.r_[hx, -hx], np.r_[hy, hy], np.r_[[True] * 3, [False] * 3]
+    zeros = np.zeros(6)
+    for mode in ("voronoi", "influence"):
+        s = G.space_shares(x, y, home, LEN, WID, home_dir=1, mode=mode, vx=zeros, vy=zeros, ball=(0.0, 0.0))
         assert s["pitch"][0] + s["pitch"][1] == pytest.approx(1)
         assert s["pitch"][0] == pytest.approx(0.5, abs=1e-9)
         assert s["attack_half"][0] < 0.5 and s["attack_half"][1] < 0.5   # neither holds the other's half
-    s = G.space_shares(hx, hy, ax, ay, LEN, WID, home_dir=1, mode="voronoi")
+    s = G.space_shares(x, y, home, LEN, WID, home_dir=1, mode="voronoi")
     assert s["attack_half"] == pytest.approx([0, 0], abs=1e-9)
     # turned round (home attacks -x): home's attacking half is now the one it stands in
-    s = G.space_shares(hx, hy, ax, ay, LEN, WID, home_dir=-1, mode="voronoi")
+    s = G.space_shares(x, y, home, LEN, WID, home_dir=-1, mode="voronoi")
     assert s["attack_half"] == pytest.approx([1, 1], abs=1e-9)
     with pytest.raises(ValueError):
-        G.space_shares(hx, hy, ax, ay, LEN, WID, home_dir=1, mode="pitch control")
+        G.space_shares(x, y, home, LEN, WID, home_dir=1, mode="smooth")
 
 
 def test_voronoi_agrees_with_mplsoccer_on_real_frames(cup):
@@ -353,50 +376,51 @@ def test_the_player_allows_as_many_lines_as_any_formation_has():
 
 # -- the player's JavaScript, against this side ---------------------------------------------------------------------------
 def test_javascript_space_control_on_made_up_frames():
-    """Round B: player.js's Voronoi covers the pitch once and equals geometry.py's; the smooth grid is 0.5 on the
-    bisector and equals control_grid; "seen only" with anyone hidden makes the layer incomplete; the palettes' ends."""
+    """Round B: player.js's Voronoi covers the pitch once and equals geometry.py's; its influence model equals
+    geometry.py's (shape, radius, grid) on random players with the ball and without; "seen only" with anyone hidden
+    makes the layer incomplete; team colours fade to clear where it's even."""
     import json
 
     from test_player import _node
     rng = np.random.default_rng(3)
     x, y = rng.uniform(-50, 50, 22).round(2), rng.uniform(-32, 32, 22).round(2)
+    vx, vy = rng.uniform(-8, 8, 22).round(2), rng.uniform(-8, 8, 22).round(2)
+    vx[0], vy[0] = 14.0, 3.0                       # over the 13 m/s cap
+    vx[1] = vy[1] = 0.0                            # still
     x[0] = 54.0                                    # off the pitch
+    home = [bool(i < 11) for i in range(22)]
+    pts = [{"x": float(x[i]), "y": float(y[i]), "vx": float(vx[i]), "vy": float(vy[i]), "home": home[i]}
+           for i in range(22)]
     r = _node("""
-const x = %s, y = %s;
+const x = %s, y = %s, pts = %s;
 const P = [{team: 0}, {team: 1}, {team: 0, gk: true}];
 console.log(JSON.stringify({
   cells: m.voronoiCells(x, y, 105, 68),
-  grid: [...m.controlGrid(x.slice(0, 11), y.slice(0, 11), x.slice(11), y.slice(11), 105, 68, 2).g],
-  bis: [...m.controlGrid([-10], [0], [10], [0], 105, 68, 2).g],
-  empty: [...m.controlGrid([], [], [1], [1], 105, 68, 2).g].every((v) => v === 0),
+  grid: [...m.influenceGrid(pts, [3.5, -7.25], 105, 68).g],
+  noball: [...m.influenceGrid(pts, null, 105, 68).g],
+  radii: [0, 9, 30, null].map(m.influenceRadius),
   centres: m.gridCentres(104.5, 68),
   seen: m.spacePlayers([{j: 0, seen: 1}, {j: 1, seen: 0}, {j: 2, seen: 0}], P, true).hidden,
   all: m.spacePlayers([{j: 0, seen: 1}, {j: 1, seen: 0}], P, false).hidden,
-  teams: [m.spaceRGBA(1, 'teams', ['#33BBEE', '#EE7733'], ['#2166AC', '#F7F7F7', '#B2182B']),
-          m.spaceRGBA(0.5, 'teams', ['#33BBEE', '#EE7733'], ['#2166AC', '#F7F7F7', '#B2182B']),
-          m.spaceRGBA(0, 'teams', ['#33BBEE', '#EE7733'], ['#2166AC', '#F7F7F7', '#B2182B'])],
-  bwr: [m.spaceRGBA(1, 'bwr', ['#33BBEE', '#EE7733'], ['#2166AC', '#F7F7F7', '#B2182B']),
-        m.spaceRGBA(0.5, 'bwr', ['#33BBEE', '#EE7733'], ['#2166AC', '#F7F7F7', '#B2182B']),
-        m.spaceRGBA(0, 'bwr', ['#33BBEE', '#EE7733'], ['#2166AC', '#F7F7F7', '#B2182B'])],
+  teams: [1, 0.75, 0.5, 0].map((v) => m.spaceRGBA(v, ['#33BBEE', '#EE7733'])),
 }));
-""" % (json.dumps(x.tolist()), json.dumps(y.tolist())))
+""" % (json.dumps(x.tolist()), json.dumps(y.tolist()), json.dumps(pts)))
     ours = G.voronoi_cells(x, y, LEN, WID)
     js = [np.array(c, float).reshape(-1, 2) for c in r["cells"]]
     assert sum(_poly_area(c) for c in js) == pytest.approx(LEN * WID, abs=1e-6)
     assert [_poly_area(c) for c in js] == pytest.approx([_poly_area(c) for c in ours], abs=1e-9)
-    g = G.control_grid(x[:11], y[:11], x[11:], y[11:], LEN, WID, 2)
+    g = G.influence_grid(x, y, vx, vy, home, (3.5, -7.25), LEN, WID)
     assert np.abs(np.array(r["grid"]) - g.ravel()).max() < 1e-12
-    bis = np.array(r["bis"]).reshape(68, 105)
-    assert np.allclose(bis[:, 52], 0.5) and r["empty"]
+    g0 = G.influence_grid(x, y, vx, vy, home, None, LEN, WID)
+    assert np.abs(np.array(r["noball"]) - g0.ravel()).max() < 1e-12
+    assert r["radii"] == pytest.approx([G.influence_radius(d) for d in (0, 9, 30, None)])
     xs, ys, nx, ny = G.grid_centres(104.5, 68)     # a half metre: both sides take 105 columns
     assert (r["centres"]["nx"], r["centres"]["ny"]) == (nx, ny) == (105, 68)
     assert np.allclose(r["centres"]["xs"], xs) and np.allclose(r["centres"]["ys"], ys)
     assert r["seen"] == [1, 1] and r["all"] == [0, 0]   # the keeper counts: space needs everyone
-    home, even, away = r["teams"]
-    assert home == [0x33, 0xBB, 0xEE, 0.5] and even[3] == 0 and away == [0xEE, 0x77, 0x33, 0.5]   # clear when even
-    blue, white, red = r["bwr"]
-    assert blue[:3] == [0x21, 0x66, 0xAC] and white[:3] == [0xF7, 0xF7, 0xF7] and red[:3] == [0xB2, 0x18, 0x2B]
-    assert blue[3] == white[3] == red[3] == 0.5
+    home_c, three_q, even, away_c = r["teams"]
+    assert home_c == [0x33, 0xBB, 0xEE, 0.6] and away_c == [0xEE, 0x77, 0x33, 0.6] and even[3] == 0  # clear if even
+    assert three_q[:3] == [0x33, 0xBB, 0xEE] and three_q[3] == pytest.approx(0.6 * 0.5 ** 0.5)       # sqrt ramp
 
 
 def test_javascript_geometry_on_made_up_frames():
@@ -488,11 +512,13 @@ console.log(JSON.stringify(frames.map((f) => {
   }
   // round B: space control from everyone present (keepers too), in the order of pos
   const all = [...pos], xs = all.map(([, q]) => q.x), ys = all.map(([, q]) => q.y);
-  const side = (t) => all.filter(([j]) => d.players[j].team === t);
-  const H = side(0), A = side(1);
   res.cells = m.voronoiCells(xs, ys, d.length, d.width);
-  res.grid = [...m.controlGrid(H.map(([, q]) => q.x), H.map(([, q]) => q.y), A.map(([, q]) => q.x),
-                               A.map(([, q]) => q.y), d.length, d.width, 2).g];
+  // the influence model's inputs as the player builds them: its velocities, the frame's ball
+  res.vel = all.map(([j]) => m.velocityAt(store, d, f, j) || [0, 0]);
+  const A_ = m.rowAt(store, f, d.first, d.chunk_len), b = A_ && A_.c.ball[A_.i];
+  res.ball = b ? [b[0], b[1]] : null;
+  res.grid = [...m.influenceGrid(all.map(([j, q], i) => ({ x: q.x, y: q.y, vx: res.vel[i][0], vy: res.vel[i][1],
+    home: d.players[j].team === 0 })), res.ball, d.length, d.width).g];
   return res;
 })));
 """ % (json.dumps(p), json.dumps(frames)))
@@ -527,8 +553,10 @@ console.log(JSON.stringify(frames.map((f) => {
             theirs = [_poly_area(np.array(c, float).reshape(-1, 2)) for c in res["cells"]]
             assert np.allclose(ours, theirs, atol=0.01), (mid, f)
             assert sum(ours) == pytest.approx(p["length"] * p["width"], abs=1e-6)
-            hm, aw = js_pos[team_of == 0], js_pos[team_of == 1]
-            g = G.control_grid(hm[:, 0], hm[:, 1], aw[:, 0], aw[:, 1], p["length"], p["width"], 2)
+            v = np.array(res["vel"], float)
+            assert res["ball"] is not None, (mid, f)
+            g = G.influence_grid(js_pos[:, 0], js_pos[:, 1], v[:, 0], v[:, 1], team_of == 0, res["ball"],
+                                 p["length"], p["width"])
             space_gaps.append(float(np.abs(g.ravel() - np.array(res["grid"])).max()))
     assert n_frames == 50
     assert max(space_gaps) <= 1e-9, max(space_gaps)
@@ -624,8 +652,9 @@ def test_takeaways_give_the_drawn_back_line_and_block(cup):
 
 def test_takeaways_give_the_drawn_space_control(cup):
     """Round B: with space control on, the takeaways give each team's share of the pitch and of the half it attacks,
-    equal to geometry.space_shares on the frame's positions (everyone, keepers too; 0.5 s ahead by the cleaned velocity
-    when projected); with "seen only" and anyone out of view, the layer isn't drawn and the line says so."""
+    equal to geometry.space_shares on the frame's positions (everyone, keepers too), the cleaned velocities and the
+    frame's ball (the Voronoi 0.5 s ahead when projected); with "seen only" and anyone out of view, the layer isn't
+    drawn and the line says so."""
     from pitchside.football import frames as FR
     from pitchside.football import takeaways as TK
     _, db = cup
@@ -633,31 +662,32 @@ def test_takeaways_give_the_drawn_space_control(cup):
     m = R.info(db, MID)
     fr = int(db.df(f"SELECT frame FROM frames WHERE match_id = {MID} AND frame BETWEEN {h.first} AND {h.last} "
                    "AND NOT is_empty ORDER BY frame LIMIT 1 OFFSET 4000").frame.iloc[0])
-    pos, _ = FR.window(db, MID, fr, fr)
+    pos, frs = FR.window(db, MID, fr, fr)
     pos = pos[pos.player_id.isin(W.players(db, MID, 2).player_id)].sort_values("player_id")
     vel = db.df(f"SELECT player_id, vx, vy FROM positions WHERE match_id = {MID} AND frame = {fr}").set_index("player_id")
+    vx, vy = pos.player_id.map(vel.vx).to_numpy(float), pos.player_id.map(vel.vy).to_numpy(float)
+    ball = (float(frs.ball_x.iloc[0]), float(frs.ball_y.iloc[0]))
     L, Wd = m.length, m.width
     f = W.moment(db, MID, fr)
-    for mode, project in (("voronoi", False), ("smooth", False), ("smooth", True)):
-        sp = W.space_facts(db, MID, fr, mode, 2, project, False)
+    home = (pos.team_id == m.home_id).to_numpy()
+    for mode, project in (("voronoi", False), ("voronoi", True), ("influence", False)):
+        sp = W.space_facts(db, MID, fr, mode, project, False)
         x, y = pos.x.to_numpy(float), pos.y.to_numpy(float)
         if project:
-            x = x + 0.5 * pos.player_id.map(vel.vx).to_numpy(float)
-            y = y + 0.5 * pos.player_id.map(vel.vy).to_numpy(float)
-        home = (pos.team_id == m.home_id).to_numpy()
-        want = G.space_shares(x[home], y[home], x[~home], y[~home], L, Wd, h.team_dir(0), mode, 2)
+            x, y = x + 0.5 * vx, y + 0.5 * vy
+        want = G.space_shares(x, y, home, L, Wd, h.team_dir(0), mode, vx=vx, vy=vy, ball=ball)
         assert sp["shares"]["pitch"] == pytest.approx(want["pitch"])
         assert sp["shares"]["attack_half"] == pytest.approx(want["attack_half"])
         text = TK.moment(f, None, ["space"], "deepest", space=sp)
         line = next(x for x in text if x.startswith("Space as drawn"))
-        assert ("Voronoi" if mode == "voronoi" else "smooth") in line
+        assert ("Voronoi" if mode == "voronoi" else "influence") in line
         for team, name in ((0, m.home), (1, m.away)):
             assert f"{name} {want['pitch'][team]:.0%} of the pitch" in line
             assert f"{want['attack_half'][team]:.0%} of {m.away if team == 0 else m.home}’s half" in line
         assert len(text) <= TK.MAX
     assert TK.moment(f, None, ["space"], "deepest", space=None) == TK.moment_base(f)
     est = 43759                                     # every outfield player estimated (69:35)
-    sp = W.space_facts(db, MID, est, "voronoi", 2, False, True)
+    sp = W.space_facts(db, MID, est, "influence", False, True)
     assert sp["hidden"] > 0 and sp["shares"] is None
     text = TK.moment(W.moment(db, MID, est), None, ["space"], "deepest", space=sp)
     assert any(x.startswith("Space control not drawn") and f"{sp['hidden']} not seen" in x for x in text)

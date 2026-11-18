@@ -116,11 +116,11 @@ PHASES = [
         "After your first look (18 Nov): a player alone in his line gets a short bar; formation lines, the back line, "
         "the takeaways and the hover role are re-read after each substitution when the new eleven plays another "
         "shape; the match report's Formations lists the shape after each change.",
-        "Built 18 Nov, to try (round B): a 'Space control' layer, drawn under everything. Voronoi (each spot goes "
-        "to the nearest player; an estimated player's area fainter) or smooth (how much nearer each team's nearest "
-        "player is, softened over 1, 2 or 4 m), optionally from where players will be in 0.5 s. Colours: team "
-        "colours fading to clear where it's even, or blue/white/red: you pick. With it on, the takeaways give each "
-        "team's share of the pitch and of the half it attacks; 'Seen only' says 'incomplete' instead of drawing.",
+        "Built 18 Nov, to try (round B): a 'Space control' layer, drawn under everything, in team colours fading to "
+        "clear where it's even. Influence (after your first look: each player's zone an oval centred where he'll be in "
+        "0.5 s, stretched along his run, wider away from the ball; Fernández & Bornn's model as databallpy has it) or "
+        "Voronoi (each spot to the nearest player, optionally 0.5 s ahead). With it on, the takeaways give each team's "
+        "share of the pitch and of the half it attacks; 'Seen only' says 'incomplete' instead of drawing.",
         "Next: round C (facing, vision cones, typical-shape ghost, camera follow, vertical pitch).",
         "Tick any of: trails, formation lines (the same lines as the Formations pitches), back line (two "
         "definitions), block outline, velocity arrows, facing, vision cones, camera footprint, Voronoi or smooth "

@@ -347,7 +347,7 @@ def _with_space(out: list[str], sp: dict) -> list[str]:
         line = f"Space control not drawn: {sp['hidden']} not seen"
     else:
         s, (home, away) = sp["shares"], sp["names"]
-        line = (f"Space as drawn ({'Voronoi' if sp['mode'] == 'voronoi' else 'smooth'}): "
+        line = (f"Space as drawn ({'Voronoi' if sp['mode'] == 'voronoi' else 'influence'}): "
                 f"{home} {s['pitch'][0]:.0%} of the pitch, {s['attack_half'][0]:.0%} of {away}’s half; "
                 f"{away} {s['pitch'][1]:.0%} of the pitch, {s['attack_half'][1]:.0%} of {home}’s half")
     return out[:1] + [line] + out[1:]

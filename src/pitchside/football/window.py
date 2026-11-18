@@ -519,17 +519,18 @@ def layer_facts(db, mid: int, frame: int, bl: str, seen_only: bool) -> list[dict
     return out
 
 
-def space_facts(db, mid: int, frame: int, mode: str, scale: float, project: bool, seen_only: bool) -> dict | None:
+def space_facts(db, mid: int, frame: int, mode: str, project: bool, seen_only: bool) -> dict | None:
     """What the space control layer draws at one frame, measured with `geometry.space_shares` from the positions the
-    player draws (everyone in the payload, goalkeepers too; 0.5 s ahead by the cleaned vx/vy when `project`, which the
-    player's central difference equals within 0.01 m/s): {mode, names, hidden (players "seen only" hides: then
-    nothing is measured, as nothing is drawn), shares ({"pitch": [home, away], "attack_half": [home, away]}, or
-    None)}. None when the frame has no tracking or isn't inside a half."""
+    player draws (everyone in the payload, goalkeepers too) and the cleaned vx/vy, which the player's central
+    difference equals within 0.01 m/s (velocities move the influence model's zones; with `project`, the Voronoi's
+    players 0.5 s ahead); the influence model also reads the frame's ball. {mode, names, hidden (players "seen only"
+    hides: then nothing is measured, as nothing is drawn), shares ({"pitch": [home, away], "attack_half": [home,
+    away]}, or None)}. None when the frame has no tracking or isn't inside a half."""
     from . import geometry as G
     h = half_of(db, mid, frame)
     if h is None:
         return None
-    pos, _ = FR.window(db, mid, frame, frame)
+    pos, fr = FR.window(db, mid, frame, frame)
     if not len(pos):
         return None
     m = R.info(db, mid)
@@ -539,14 +540,17 @@ def space_facts(db, mid: int, frame: int, mode: str, scale: float, project: bool
            "shares": None}
     if out["hidden"]:
         return out
+    v = db.df(f"SELECT player_id, vx, vy FROM positions WHERE match_id = {int(mid)} AND frame = {int(frame)}")
+    v = v.set_index("player_id")
     x, y = pos.x.to_numpy(float), pos.y.to_numpy(float)
-    if project:
-        v = db.df(f"SELECT player_id, vx, vy FROM positions WHERE match_id = {int(mid)} AND frame = {int(frame)}")
-        v = v.set_index("player_id")
-        x = x + 0.5 * pos.player_id.map(v.vx).fillna(0).to_numpy(float)
-        y = y + 0.5 * pos.player_id.map(v.vy).fillna(0).to_numpy(float)
+    vx = pos.player_id.map(v.vx).fillna(0).to_numpy(float)
+    vy = pos.player_id.map(v.vy).fillna(0).to_numpy(float)
+    if mode == "voronoi" and project:
+        x, y = x + 0.5 * vx, y + 0.5 * vy
+    b = fr.iloc[0]
+    ball = None if pd.isna(b.get("ball_x")) or pd.isna(b.get("ball_y")) else (float(b.ball_x), float(b.ball_y))
     home = (pos.team_id == m.home_id).to_numpy()
-    out["shares"] = G.space_shares(x[home], y[home], x[~home], y[~home], m.length, m.width, h.team_dir(0), mode, scale)
+    out["shares"] = G.space_shares(x, y, home, m.length, m.width, h.team_dir(0), mode, vx=vx, vy=vy, ball=ball)
     return out
 
 

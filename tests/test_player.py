@@ -35,8 +35,7 @@ def _payload(players=2):
                               {"f": 201, "t": "goal", "team": 1, "label": "#2 P1, goal, 45:00", "a": None, "f1": 221,
                                "p": 2}]},
         "seek": {"frame": 102, "token": 1}, "opts": dict(P.DEFAULT_OPTS),
-        "style": {k: "#000" for k in P.STYLE_KEYS} | {"teams": ["#33BBEE", "#EE7733"],
-                                                       "bwr": ["#2166AC", "#F7F7F7", "#B2182B"]},
+        "style": {k: "#000" for k in P.STYLE_KEYS} | {"teams": ["#33BBEE", "#EE7733"]},
     }
 
 
@@ -88,9 +87,7 @@ def test_a_good_payload_passes():
     (lambda p: p["opts"].update(ghost=0), "ghost in"),
     (lambda p: p["opts"].update(bl="widest"), "bl in"),
     (lambda p: p["opts"].update(seen_only="no"), "seen_only"),
-    (lambda p: p["opts"].update(space="pitch control"), "space in"),
-    (lambda p: p["opts"].update(scale=3), "scale in"),
-    (lambda p: p["opts"].update(palette="rainbow"), "palette in"),
+    (lambda p: p["opts"].update(space="smooth"), "space in"),
     (lambda p: p["opts"].update(project=1), "project"),
 ])
 def test_a_bad_payload_says_what_is_wrong(change, message):
@@ -111,11 +108,11 @@ def test_clean_opts_keeps_good_values_and_defaults_the_rest():
     assert set(P.DEFAULT_OPTS["layers"]) <= set(P.LAYERS)
     # round B: space control and its settings
     assert "space" in P.LAYERS
-    o = P.clean_opts({"layers": ["space"], "space": "smooth", "scale": 4, "project": True, "palette": "bwr"})
-    assert o == {**P.DEFAULT_OPTS, "layers": ["space"], "space": "smooth", "scale": 4, "project": True,
-                 "palette": "bwr"}
-    o = P.clean_opts({"space": "fog", "scale": 3, "project": "yes", "palette": "rainbow"})
-    assert (o["space"], o["scale"], o["project"], o["palette"]) == ("voronoi", 2, False, "teams")
+    o = P.clean_opts({"layers": ["space"], "space": "voronoi", "project": True})
+    assert o == {**P.DEFAULT_OPTS, "layers": ["space"], "space": "voronoi", "project": True}
+    # a choice saved before the influence model (18 Nov: "smooth", its scale and palette) falls back to the default
+    o = P.clean_opts({"space": "smooth", "scale": 4, "palette": "bwr", "project": "yes"})
+    assert (o["space"], o["project"]) == ("influence", False) and "scale" not in o and "palette" not in o
 
 
 def test_timing_rule_matches_the_plan():

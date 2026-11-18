@@ -38,17 +38,16 @@ MAX_LINES = 5                             # lines in a team's shape (formation_d
 # Layers drawn on the pitch (PLAN.md phase 3), in the order the player offers them. Off by default, except the camera's
 # view, drawn since phase 2. Their settings: trail and earlier-ghost seconds, the back line's definition ("deepest":
 # the four deepest outfielders; "roles": line 1 of the team's shape), and "seen only" (hide estimated players).
-# Space control (round B): "voronoi" or "smooth" (`football/geometry.py`), the smooth layer's scale in metres, positions
-# projected 0.5 s ahead by velocity, and the palette ("teams": the team colours fading to clear where it's even;
-# "bwr": blue, white, red).
+# Space control (round B): "influence" (Fernández & Bornn's model, as databallpy) or "voronoi" (`football/geometry.py`),
+# in the team colours; `project` moves the Voronoi's players 0.5 s ahead at their velocity (the influence model already
+# looks 0.5 s ahead). Ben, 18 Nov: the influence model and team colours, after a nearest-distance smooth layer.
 LAYERS = ("trails", "velocity", "hull", "lines", "backline", "ghost", "halo", "space", "score", "camera")
 TRAILS, GHOSTS, BACK_LINES = (2, 3, 5), (1, 2, 3), ("deepest", "roles")
-SPACE_MODES, SCALES, PALETTES = ("voronoi", "smooth"), (1, 2, 4), ("teams", "bwr")
-CHOICES = (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES), ("space", SPACE_MODES), ("scale", SCALES),
-           ("palette", PALETTES))
+SPACE_MODES = ("influence", "voronoi")
+CHOICES = (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES), ("space", SPACE_MODES))
 DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": list(MARKER_TYPES),
                 "layers": ["camera"], "trail": 3, "ghost": 2, "bl": "deepest", "seen_only": False,
-                "space": "voronoi", "scale": 2, "project": False, "palette": "teams"}
+                "space": "influence", "project": False}
 
 # payload keys -> what they hold (p = players)
 PAYLOAD_KEYS = {
@@ -89,7 +88,7 @@ CHUNK_ROWS = {"x": "metres", "y": "metres",
               # broadcast cut, so `unseen_s` is NULL), and reading that NULL as "seen" drew estimated players as seen.
               "seen": "1 seen, 0 estimated", "unseen": "seconds since last seen (0 when seen; null when not known)",
               "speed": "m/s"}
-STYLE_KEYS = ["bg", "grass", "line", "text", "muted", "panel", "border", "accent", "font", "teams", "bwr"]
+STYLE_KEYS = ["bg", "grass", "line", "text", "muted", "panel", "border", "accent", "font", "teams"]
 
 
 def _fail(msg: str) -> None:
@@ -207,8 +206,8 @@ def check_payload(p: dict[str, Any]) -> None:
         if not isinstance(o.get(b), bool):
             _fail(f"opts {b} must be true/false, got {o.get(b)!r}")
     style_missing = [k for k in STYLE_KEYS if k not in p["style"]]
-    if style_missing or len(p["style"]["teams"]) != 2 or len(p["style"]["bwr"]) != 3:
-        _fail(f"style needs {STYLE_KEYS} with two team colours and three bwr colours (missing {style_missing})")
+    if style_missing or len(p["style"]["teams"]) != 2:
+        _fail(f"style needs {STYLE_KEYS} with two team colours (missing {style_missing})")
 
 
 def clean_opts(o: Any) -> dict:

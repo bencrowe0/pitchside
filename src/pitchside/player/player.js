@@ -363,22 +363,43 @@ export function gridCentres(length, width, step = 1) {
   return { xs, ys, nx, ny };
 }
 
-// The home team's share of each cell (row by row from the top): the logistic of the gap between the away and home
-// nearest-player distances over `scale` m, 0.5 where they're equally near; a team with no one present controls nothing.
-export function controlGrid(hx, hy, ax, ay, length, width, scale) {
+// The influence model (Fernández & Bornn 2018, with databallpy's parameters; geometry.py's influence_radius,
+// influence_shape, player_influence and influence_grid, step for step). Ben, 18 Nov: rounded zones, not a blurred Voronoi.
+export const INFLUENCE = { minR: 4, maxR: 10, ballCube: 972, maxSpeed: 13 };
+export function influenceRadius(dBall) {
+  if (dBall === null || dBall === undefined || !Number.isFinite(dBall)) return INFLUENCE.maxR;
+  return Math.min(INFLUENCE.minR + dBall ** 3 / INFLUENCE.ballCube, INFLUENCE.maxR);
+}
+// [centre x, centre y, var x, var y, cov xy]: centred 0.5 s ahead; axes R(1 + r) along his run, max(R(1 - r), 0.001)
+// across it, r = (speed capped at 13 m/s)^2 / 13^2.
+export function influenceShape(x, y, vx, vy, dBall) {
+  const R = influenceRadius(dBall), M = INFLUENCE.maxSpeed;
+  const sp = Math.min(Math.hypot(vx, vy), M), ra = sp * sp / (M * M);
+  const s1 = R + R * ra, s2 = Math.max(R - R * ra, 0.001);
+  const an = Math.atan2(vy, vx), c = Math.cos(an), s = Math.sin(an), a = s1 * s1, b = s2 * s2;
+  return [x + 0.5 * vx, y + 0.5 * vy, c * c * a + s * s * b, s * s * a + c * c * b, c * s * (a - b)];
+}
+// The home team's share of each cell (row by row from the top): sigmoid(home influence - away influence), each team's
+// the sum of its players' Gaussians, each scaled to peak 1 on the grid. pts: [{x, y, vx, vy, home}]; ball [x, y] or null.
+export function influenceGrid(pts, ball, length, width) {
   const { xs, ys, nx, ny } = gridCentres(length, width);
-  const g = new Float64Array(nx * ny);
-  if (!hx.length || !ax.length) return { g: g.fill(hx.length ? 1 : 0), nx, ny };
-  const near = (px, py, x, y) => {             // squared distances, one sqrt per team per cell
-    let m = Infinity;
-    for (let i = 0; i < px.length; i++) { const dx = px[i] - x, dy = py[i] - y, q = dx * dx + dy * dy; if (q < m) m = q; }
-    return Math.sqrt(m);
-  };
-  for (let r = 0; r < ny; r++) {
-    for (let c = 0; c < nx; c++) {
-      g[r * nx + c] = 1 / (1 + Math.exp((near(hx, hy, xs[c], ys[r]) - near(ax, ay, xs[c], ys[r])) / scale));
+  const H = new Float64Array(nx * ny), A = new Float64Array(nx * ny), e = new Float64Array(nx * ny);
+  for (const p of pts) {
+    const d = ball ? Math.hypot(p.x - ball[0], p.y - ball[1]) : null;
+    const [mx, my, vxx, vyy, cv] = influenceShape(p.x, p.y, p.vx, p.vy, d), det = vxx * vyy - cv * cv;
+    let m = -Infinity;
+    for (let r = 0; r < ny; r++) {
+      const dy = ys[r] - my;
+      for (let c = 0; c < nx; c++) {
+        const dx = xs[c] - mx, v = -0.5 * (dx * (vyy * dx - cv * dy) + dy * (vxx * dy - cv * dx)) / det;
+        e[r * nx + c] = v; if (v > m) m = v;
+      }
     }
+    const T = p.home ? H : A;
+    for (let i = 0; i < e.length; i++) T[i] += Math.exp(e[i] - m);
   }
+  const g = new Float64Array(nx * ny);
+  for (let i = 0; i < g.length; i++) g[i] = 1 / (1 + Math.exp(-(H[i] - A[i])));
   return { g, nx, ny };
 }
 
@@ -391,17 +412,15 @@ export function spacePlayers(players, dPlayers, seenOnly) {
 }
 
 const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
-export const SPACE_ALPHA = 0.5;
-// A cell's colour for home share v: 'teams' fades each team's colour to clear at 0.5; 'bwr' runs blue (home), white
-// (even), red (away) at one alpha. Returns [r, g, b, alpha 0-1].
-export function spaceRGBA(v, palette, teams, bwr) {
-  const t = Math.min(1, Math.abs(v - 0.5) * 2);
-  if (palette === 'bwr') {
-    const [blue, white, red] = bwr.map(rgbOf);
-    return [...mix(white, v >= 0.5 ? blue : red, t), SPACE_ALPHA];
-  }
-  return [...rgbOf(teams[v >= 0.5 ? 0 : 1]), t * SPACE_ALPHA];
+export const SPACE_ALPHA = 0.6;
+// How strongly a cell is coloured for home share v: 0 where it's even, SPACE_ALPHA where one team has it all, rising
+// as the square root so moderate control shows (a player alone gives about 0.73, which faded in linearly was almost
+// clear on the dark pitch: 18 Nov, browser). Display only; the shares are unchanged.
+export const spaceAlpha = (v) => Math.sqrt(Math.min(1, Math.abs(v - 0.5) * 2)) * SPACE_ALPHA;
+// A cell's colour for home share v: the controlling team's colour, fading to clear where it's even (Ben, 18 Nov: team
+// colours). Returns [r, g, b, alpha 0-1].
+export function spaceRGBA(v, teams) {
+  return [...rgbOf(teams[v >= 0.5 ? 0 : 1]), spaceAlpha(v)];
 }
 
 // What each layer shows, for the legend under the player (one line per layer that's on).
@@ -420,11 +439,13 @@ export const LAYER_NOTES = {
     `${HALO_MAX} m; dashed when the time unseen is unknown. SkillCorner publishes no error figure; one published ` +
     'method stays under 10 m on average with up to 10 s to the nearest sighting (Penn, Donnelly & Bhatt 2025).',
   space: (o) => (o.space === 'voronoi'
-    ? 'Space control (Voronoi): each spot of the pitch goes to the nearest player; an estimated player\'s area is fainter.'
-    : `Space control (smooth): how much nearer each team's nearest player is, softened over ${o.scale} m; ` +
-      (o.palette === 'bwr' ? 'white' : 'clear') + ' where both are equally near.') +
-    (o.project ? ' Players moved 0.5 s ahead at their current velocity.' : '') +
-    ' A visual aid from distances alone, no model fitted on data (after Taki & Hasegawa; Fernández & Bornn 2018).',
+    ? 'Space control (Voronoi): each spot of the pitch goes to the nearest player; an estimated player\'s area is ' +
+      'fainter' + (o.project ? '; players moved 0.5 s ahead at their current velocity' : '') +
+      '. Distances alone (after Taki & Hasegawa 2000).'
+    : 'Space control (influence): each player\'s zone is an oval centred where he\'ll be in 0.5 s, stretched along ' +
+      'his run the faster he goes and wider the further he is from the ball (4-10 m); the colour shows which team\'s ' +
+      'zones outweigh the other\'s, clear where they balance. Fernández & Bornn 2018\'s model with databallpy\'s ' +
+      'published parameters, not fitted to this data.'),
   score: () => 'Scoreboard: score, clock and the moment being played.',
   camera: () => 'Camera view: the part of the pitch the broadcast shows; players outside it are estimated.',
 };
@@ -547,16 +568,12 @@ function build(host, cur) {
   const ghost = select('How far back the earlier positions are', [1, 2, 3], (v) => `${v} s earlier`);
   const bl = select('Which players make the back line', ['deepest', 'roles'],
     (v) => (v === 'deepest' ? 'back line: four deepest' : 'back line: back-line roles'));
-  const space = select('How space control is drawn', ['voronoi', 'smooth'],
-    (v) => (v === 'voronoi' ? 'space: Voronoi' : 'space: smooth'));
-  const scale = select('How soft the smooth layer is: the distance gap that takes a spot from even to about 3 to 1',
-    [1, 2, 4], (v) => `softness ${v} m`);
-  const palette = select('Space control colours', ['teams', 'bwr'],
-    (v) => (v === 'teams' ? 'colours: team' : 'colours: blue/white/red'));
-  const [projectL, project] = check('0.5 s ahead', 'Space control from where the players will be in 0.5 s at their ' +
-    'current velocity');
+  const space = select('How space control is drawn', ['influence', 'voronoi'],
+    (v) => (v === 'voronoi' ? 'space: Voronoi' : 'space: influence'));
+  const [projectL, project] = check('0.5 s ahead', 'Voronoi from where the players will be in 0.5 s at their ' +
+    'current velocity (the influence model already looks 0.5 s ahead)');
   const [seenL, seen] = check('Seen only', 'Hide players out of the camera\'s view (estimated positions)');
-  layersRow.append(mk('span', 'ps-label', 'Layers'), lchips, trail, ghost, bl, space, scale, palette, projectL, seenL);
+  layersRow.append(mk('span', 'ps-label', 'Layers'), lchips, trail, ghost, bl, space, projectL, seenL);
 
   const legend = mk('div', 'ps-legend');
   const dot = (cls, fill) => `<svg width="12" height="12" viewBox="0 0 12 12"><circle class="${cls}" cx="6" cy="6" ` +
@@ -569,8 +586,8 @@ function build(host, cur) {
   const notes = mk('div', 'ps-legend ps-notes');          // a line per layer that's on: what it shows
   host.replaceChildren(canvas, strip, bar, optsRow, layersRow, legend, notes);
   const el = { host, canvas, ctx: canvas.getContext('2d'), strip, sctx: strip.getContext('2d'), play, prev, next,
-    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, space, scale, palette,
-    project, projectL, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null };
+    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, space, project,
+    projectL, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null };
 
   const act = (a) => { const s = cur(); if (s) doAction(s, el, cur, a); };
   play.addEventListener('click', () => act('play'));
@@ -587,11 +604,10 @@ function build(host, cur) {
   const optChanged = () => {
     const s = cur(); s.opts.lead = Number(lead.value); s.opts.stop = stop.checked; s.opts.skip = skip.checked;
     s.opts.flip = flip.checked; s.opts.trail = Number(trail.value); s.opts.ghost = Number(ghost.value);
-    s.opts.bl = bl.value; s.opts.seen_only = seen.checked; s.opts.space = space.value;
-    s.opts.scale = Number(scale.value); s.opts.palette = palette.value; s.opts.project = project.checked;
+    s.opts.bl = bl.value; s.opts.seen_only = seen.checked; s.opts.space = space.value; s.opts.project = project.checked;
     sendOpts(s); styleControls(s, el); draw(s, el);
   };
-  for (const c of [lead, stop, skip, flip, trail, ghost, bl, space, scale, palette, project, seen]) {
+  for (const c of [lead, stop, skip, flip, trail, ghost, bl, space, project, seen]) {
     c.addEventListener('change', optChanged);
   }
   chips.addEventListener('click', (e) => {
@@ -650,21 +666,19 @@ function styleControls(s, el) {
   el.host.style.setProperty('--ps-accent', st.accent);
   el.host.style.fontFamily = `"${st.font}", "Arial Narrow", sans-serif`;
   el.host.style.color = st.text;
-  for (const b of [el.play, el.prev, el.next, el.back, el.fwd, el.lead, el.trail, el.ghost, el.bl, el.space, el.scale,
-    el.palette]) {
+  for (const b of [el.play, el.prev, el.next, el.back, el.fwd, el.lead, el.trail, el.ghost, el.bl, el.space]) {
     b.style.background = st.panel; b.style.color = st.text; b.style.border = `1px solid ${st.border}`;
   }
   el.lead.value = String(s.opts.lead); el.stop.checked = s.opts.stop; el.skip.checked = s.opts.skip;
   el.flip.checked = s.opts.flip; el.seen.checked = s.opts.seen_only;
   el.trail.value = String(s.opts.trail); el.ghost.value = String(s.opts.ghost); el.bl.value = s.opts.bl;
-  el.space.value = s.opts.space; el.scale.value = String(s.opts.scale); el.palette.value = s.opts.palette;
-  el.project.checked = s.opts.project;
+  el.space.value = s.opts.space; el.project.checked = s.opts.project;
   const has = (t) => s.opts.layers.includes(t);
   el.trail.style.display = has('trails') ? '' : 'none';
   el.ghost.style.display = has('ghost') ? '' : 'none';
   el.bl.style.display = has('backline') ? '' : 'none';
-  for (const c of [el.space, el.palette, el.projectL]) c.style.display = has('space') ? '' : 'none';
-  el.scale.style.display = has('space') && s.opts.space === 'smooth' ? '' : 'none';
+  el.space.style.display = has('space') ? '' : 'none';
+  el.projectL.style.display = has('space') && s.opts.space === 'voronoi' ? '' : 'none';
   const chip = (b, on) => {
     b.style.background = on ? st.panel : 'transparent'; b.style.color = on ? st.text : st.muted;
     b.style.border = `1px solid ${on ? st.accent : st.border}`;
@@ -1012,34 +1026,35 @@ function drawSpace(s, el, ctx, st, L, fd, fr) {
     ctx.restore();
     return;
   }
-  const at = (pl) => {                         // optionally 0.5 s ahead at his current velocity
-    const v = s.opts.project ? velocityAt(s.store, d, fr, pl.j) : null;
-    return v ? [pl.x + 0.5 * v[0], pl.y + 0.5 * v[1]] : [pl.x, pl.y];
-  };
-  const P = pts.map(at), team = pts.map((pl) => d.players[pl.j].team);
+  const vel = (pl) => velocityAt(s.store, d, fr, pl.j) || [0, 0];     // null at a chunk edge: treat as still
+  const team = pts.map((pl) => d.players[pl.j].team);
   ctx.save();
   if (s.opts.space === 'voronoi') {
+    const P = pts.map((pl) => {                // optionally 0.5 s ahead at his current velocity
+      if (!s.opts.project) return [pl.x, pl.y];
+      const v = vel(pl); return [pl.x + 0.5 * v[0], pl.y + 0.5 * v[1]];
+    });
     const cells = voronoiCells(P.map((p) => p[0]), P.map((p) => p[1]), d.length, d.width);
     cells.forEach((c, i) => {
       if (c.length < 3) return;
       ctx.beginPath();
       c.forEach(([x, y], k) => (k ? ctx.lineTo(L.px(x), L.py(y)) : ctx.moveTo(L.px(x), L.py(y))));
       ctx.closePath();
-      const [r, g, b] = spaceRGBA(team[i] === 0 ? 1 : 0, s.opts.palette, st.teams, st.bwr);
+      const [r, g, b] = spaceRGBA(team[i] === 0 ? 1 : 0, st.teams);
       ctx.fillStyle = `rgba(${r},${g},${b},${(pts[i].seen ? 0.24 : 0.12)})`; ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke();
     });
   } else {
-    const side = (t) => P.filter((_, i) => team[i] === t);
-    const H = side(0), A = side(1);
-    const { g, nx, ny } = controlGrid(H.map((p) => p[0]), H.map((p) => p[1]), A.map((p) => p[0]), A.map((p) => p[1]),
-      d.length, d.width, s.opts.scale);
+    const inputs = pts.map((pl, i) => { const v = vel(pl); return { x: pl.x, y: pl.y, vx: v[0], vy: v[1], home: team[i] === 0 }; });
+    const ball = fd.ball ? [fd.ball[0], fd.ball[1]] : null;
+    const { g, nx, ny } = influenceGrid(inputs, ball, d.length, d.width);
     const off = el.spaceCanvas ??= document.createElement('canvas');
     if (off.width !== nx || off.height !== ny) { off.width = nx; off.height = ny; }
     const octx = off.getContext('2d'), img = octx.createImageData(nx, ny);
+    const home = spaceRGBA(1, st.teams), away = spaceRGBA(0, st.teams);   // colours parsed once, not per cell
     for (let i = 0; i < g.length; i++) {
-      const [r, gg, b, a] = spaceRGBA(g[i], s.opts.palette, st.teams, st.bwr);
-      img.data[4 * i] = r; img.data[4 * i + 1] = gg; img.data[4 * i + 2] = b; img.data[4 * i + 3] = Math.round(a * 255);
+      const c = g[i] >= 0.5 ? home : away, a = spaceAlpha(g[i]);
+      img.data[4 * i] = c[0]; img.data[4 * i + 1] = c[1]; img.data[4 * i + 2] = c[2]; img.data[4 * i + 3] = Math.round(a * 255);
     }
     octx.putImageData(img, 0, 0);
     ctx.translate(L.px(0), L.py(0)); ctx.scale(L.f, L.f);

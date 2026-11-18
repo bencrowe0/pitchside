@@ -59,6 +59,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9.5 | Agreement and speed | 30 min | done | 40ca935 |
 | 9.6 | Takeaways follow space control | 20 min | done | f53fe4d |
 | 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | done | e1c7301 |
+| 9.8 | CB feedback: influence model (Fernández & Bornn, as databallpy) replaces smooth; team colours only | 60 min | done | (next) |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
@@ -296,11 +297,34 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 ## Open questions
 
 - **Q1** Space-control colours — Ben, at round B's try; blocks nothing in round A.
+- **Q3** (CB feedback, 18 Nov) Ben: "i'm not sure the pitch control overlay should just be a smoothed version of
+  voronoi. see ben griffiths version - it looks a lot smoother, cleaner and high res than ours" (screenshot: a light
+  blue/white/red surface with rounded zones around players). Ours is the logistic of nearest-distance gaps, so it keeps
+  Voronoi's seams, and the 1 m grid plus fade-to-clear shows dark creases. Option found: Fernández & Bornn 2018
+  influence model as databallpy implements it (MIT; per-player Gaussian centred 0.5 s ahead, stretched by speed,
+  radius 4-10 m growing with distance to the ball; control = sigmoid(home - away)). Changes the feature (PLAN.md kept
+  pitch-control models out of the viewer): asked Ben.
 - **Q2** (C2 feedback, 18 Nov) Formation lines after substitutions: keep one shape per match, or re-read per spell?
   **Answered** (Ben, 18 Nov): "re-read after subs", and "anything else that needs re-reading after subs should be
   done too". Built as task 8.1.
 
 ## Decision log
+
+- 2026-11-18 · Q3 answered (Ben, CB) · "Influence model" and "Team colours": the smooth mode becomes Fernández &
+  Bornn 2018's influence model with databallpy's parameters (MIT, credited): per player a Gaussian centred at
+  p + 0.5 v, axes R(1 + r) and max(R(1 - r), 0.001) along and across his velocity (r = min(speed, 13)² / 13²),
+  R = min(4 + d³/972, 10) with d his distance to the ball, normalised to peak 1 on the grid; home share =
+  sigmoid(Σhome - Σaway). Palette switch and `bwr` dropped; team colours fade to clear at 50/50. `scale` dropped (no
+  softness in this model); `project` stays for Voronoi only (the influence model already looks 0.5 s ahead). PLAN.md's
+  "pitch-control models stay out of the viewer" is reversed by Ben here: published parameters, nothing fitted on this
+  data, labelled so · reverse: restore 40ca935's smooth mode.
+- 2026-11-18 · influence grid 1 m (105×68) · node 1.3-1.9 ms a frame at 1 m vs ~5 ms at 0.5 m (bar 8 ms with every
+  layer); a Gaussian surface is smooth, so scaling it up with smoothing should not look blocky (the old look came from
+  the kinks of nearest-distance), checked in the browser · reverse: `step` 0.5.
+- 2026-11-18 · ball unknown · radius takes its maximum (10 m) · never happens in the Cup (0 of 878,863 tracked frames
+  lack a ball) but another source may · reverse: minimum radius.
+- 2026-11-18 · grid · our cell centres (`grid_centres`, tiling the pitch) rather than databallpy's linspace that puts
+  centres on the touchlines · the share weights and drawing assume tiles · reverse: n/a.
 
 - 2026-11-18 · order of 9.4-9.7 · the agreement half of 9.5 and all of 9.6 run before the browser, then one session
   on 8602 checks 9.4's drawing, 9.5's speed and 9.7's screenshot · each browser session writes to Ben's shared
@@ -401,8 +425,19 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 09:57 · #9.5 finished — 50 frames: cell areas ≤0.01 m², grid ≤1e-9; draw median smooth 4.1 ms, voronoi 0.9 ms (bar 8)
 - 2026-11-18 09:57 · #9.7 started
 - 2026-11-18 10:01 · #9.7 finished — suite 198 passed (201 s); docs e1c7301; toolkit 6b2c71a (football-analytics); CB asked
+- 2026-11-18 10:12 · #9.8 started — Ben's CB feedback: influence model, team colours
 
 ## Findings
+
+- 18 Nov, 9.8: influence model built. Python and JS agree to 1e-12 on made-up frames (ball and no ball, a still
+  player, one over 13 m/s) and to 1e-9 on the 50 real frames, using the player's own velocities and ball; per-player
+  Gaussians equal scipy's multivariate normal built databallpy's way (3 shapes; the 15 m/s case is near-singular and
+  skipped). The ball is present in all 878,863 tracked Cup frames. Browser (8602, 71:00 of 1874553): smooth rounded
+  zones, no seams; first look was faint (linear fade: a lone player's 0.73 → alpha 0.23), so opacity now rises as
+  sqrt(|2v - 1|) to 0.6. Draw time, every layer on, 818 px: influence median 3.6 ms (p90 5.4, max 7.2), Voronoi
+  1.1 ms. Takeaway: "Space as drawn (influence): Brisbane FC 53% of the pitch, 46% of Adelaide United's half; Adelaide
+  United 47%, 40% of Brisbane FC's half": empty pitch counts 0.5, so shares lean to 50% (for Ben). Saved choices
+  backed up and restored byte for byte.
 
 - 18 Nov, 9.4/9.5 browser (`pitchside-check`, 8602; match 1874553, 2nd half, 71:00, frame 44600): Voronoi cells
   clipped to the pitch under the camera patch, estimated players' cells fainter; smooth mode with both palettes; flip
