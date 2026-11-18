@@ -28,13 +28,13 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** 9.7: docs written (PLAN, CLAUDE, README, Roadmap, toolkit 6b2c71a); full suite running, then commit
-- **Last done:** browser look on 8602 (both modes, palettes, flip, seen only); draw median 4.1 / 0.9 ms; state restored
-- **Next:** CB: Ben restarts his 8601 server (`pitchside restart`), tries space control, picks the palette; push on
-  his yes (pitchside and football-analytics); then round C (task 10)
-- **Uncommitted:** round B docs until the suite passes
-- **Running / locks:** Ben's pitchside server on port 8601 still runs pre-round-B player code; 8602 stopped
-- **Waiting on:** Ben (CB)
+- **Now:** 9.8 done: influence model (Fernández & Bornn, databallpy's parameters) replaces smooth; team colours only
+- **Last done:** a0fc7d7: suite 197 passed; browser look on 8602; draw median 3.6 ms; saved choices restored
+- **Next:** Ben tries the influence layer (his 8601 server restarted on the new code); open for him: shares lean to
+  50% because empty pitch counts 0.5. Push on his yes (pitchside and football-analytics); then round C (task 10)
+- **Uncommitted:** none
+- **Running / locks:** Ben's pitchside server on 8601; 8602 stopped
+- **Waiting on:** Ben (try round B again)
 
 ---
 
@@ -59,7 +59,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9.5 | Agreement and speed | 30 min | done | 40ca935 |
 | 9.6 | Takeaways follow space control | 20 min | done | f53fe4d |
 | 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | done | e1c7301 |
-| 9.8 | CB feedback: influence model (Fernández & Bornn, as databallpy) replaces smooth; team colours only | 60 min | done | (next) |
+| 9.8 | CB feedback: influence model (Fernández & Bornn, as databallpy) replaces smooth; team colours only | 60 min | done | a0fc7d7 |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
@@ -426,6 +426,7 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 09:57 · #9.7 started
 - 2026-11-18 10:01 · #9.7 finished — suite 198 passed (201 s); docs e1c7301; toolkit 6b2c71a (football-analytics); CB asked
 - 2026-11-18 10:12 · #9.8 started — Ben's CB feedback: influence model, team colours
+- 2026-11-18 10:24 · #9.8 finished — influence model + team colours; agreement 1e-9 on 50 frames; draw median 3.6 ms; suite 197 passed; a0fc7d7
 
 ## Findings
 
