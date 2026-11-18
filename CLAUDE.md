@@ -469,6 +469,26 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   - match report Formations: a "Shape after each change" table (`formation_ui.spell_changes`). The pitches stay
     whole-match per phase (Ben, 16 Nov: shapes over short stretches were noise and the minutes didn't add up).
   - Not changed: the takeaways' "usual" back line (the team's average over its matches) and the team report.
+- 2026-11-18, **phase 3 round B built: space control** (Ben: "round a looks finished. continue with round b"; plan
+  `docs/plans/2026-11-17-phase-3-overlays.md` tasks 9.1-9.7):
+  - one layer chip "Space control" (`space`), drawn first (under the camera patch); opts `space` voronoi/smooth,
+    `scale` 1/2/4 m, `project` (0.5 s ahead by `velocityAt`; Python uses the cleaned vx/vy), `palette` teams/bwr;
+  - **Voronoi is hand-written** half-plane clipping (`geometry.voronoi_cells`, player `voronoiCells`), not
+    d3-delaunay: `st.components.v2` takes player.js as one string with no imports. mplsoccer's `Pitch.voronoi` is the
+    outside check in the tests, on frames with everyone on the pitch only (it reflects points across the touchlines,
+    wrong for the 0.7% of positions outside);
+  - smooth = `1 / (1 + exp((dHome - dAway) / scale))` on a ~1 m grid that tiles the pitch exactly
+    (`grid_centres`: floor(v + 0.5), not Python's round(), so 104.5 m agrees with JS); squared distances with one
+    sqrt per team per cell (6× faster in node). Drawn as an ImageData scaled with smoothing, turned through the
+    canvas transform;
+  - palettes: team colours fading to **clear** at 50/50 (white glared on the dark pitch), or ColorBrewer RdBu
+    (`style.SPACE_BLUE/WHITE/RED`, style key `bwr`). Ben picks at the try;
+  - honesty: "seen only" counts keepers too (space is split among everyone) and draws "Space control incomplete";
+    an estimated player's Voronoi cell is at half alpha; the legend says it's a visual aid with nothing fitted;
+  - takeaways (`window.space_facts`, `TK.moment(..., space=)`): each team's share of the pitch and of the half it
+    attacks. Pitch share sits near 50% in open play (each keeper holds his end); the attacking-half share moves;
+  - measured: 50-frame agreement (cell areas ≤ 0.01 m², grid ≤ 1e-9); draw median 4.1 ms smooth projected / 0.9 ms
+    Voronoi with every layer on (bar 8 ms).
 - Gotcha (18 Nov): DuckDB returns `match_frames` rows in no fixed order; compare such tables after sorting.
 - Gotcha (17 Nov): the player lives in a shadow root (`st.components.v2`). From `javascript_tool`, find `.ps-player`
   by walking `shadowRoot`s; its state is `host.getRootNode().__psPlayer`. With the pane hidden, animation frames

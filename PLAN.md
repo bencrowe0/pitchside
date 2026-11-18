@@ -48,7 +48,7 @@ rewritten to follow it ("Phases 2–5, rewritten 17 Nov"). Ben asked for this.
   - Heatmaps need a full redraw every frame.
   - plotly stays for every static chart: explore, team, timeline, and the paused pitch.
 - **Playback: a custom Streamlit component** (`st.components.v2` in Streamlit 1.67: no iframe, no npm build).
-  - Plain JavaScript, with d3 and d3-delaunay vendored into the repo.
+  - Plain JavaScript, no libraries (d3 and d3-delaunay were planned; not needed, 18 Nov: README library check).
   - Plays frames in the browser with play/pause, a scrubber and 0.1×–10× speed.
   - Draws overlays and hover, and reports the current frame back to Python.
 - **SkillCorner's viewer** (`viz_tools/SkillCorner_Tracking_Viewer.html`, MIT, © 2020 SkillCorner).
@@ -103,7 +103,7 @@ src/pitchside/
     window.py        the JSON payload for one playback window
   player/          the playback component (st.components.v2); usable in any Streamlit app
     __init__.py      pitch_player(payload, overlays, speed, key) -> {"frame", "action"}
-    player.js  player.css  vendor/ (d3, d3-delaunay, licences)
+    player.js  player.css  (no vendored libraries: 18 Nov)
   app/             Streamlit pages: thin, call core/football only
     main.py  sidebar.py  pages/{table,explore,pitch_view,team,timeline,moments}.py
     charts.py        explore charts chosen by column kind; plotly pitch for static views
@@ -519,7 +519,7 @@ first and the player supports its EDA. Ben decides.
     restores filters set before) and opens his first moment with its list marker active. `test_finder` checks the card
     and the finder agree for every player of every match. All three ways in are built; next, Ben's try.
 - **Credit:** SkillCorner's tracking viewer (MIT, © 2020 SkillCorner; its notice stays in any file borrowed from) and
-  d3 / d3-delaunay (vendored with their licences) go in the README's "Credits and sources".
+  the space control sources (18 Nov; no d3 was vendored) go in the README's "Credits and sources".
 - **Tests:**
   - the window contract: frame count, 22 on-pitch players, metres, `unseen_s` ≥ 0;
   - a cap on the payload's size (600 KB for three chunks) and on a chunk's build time;
@@ -552,8 +552,15 @@ first and the player supports its EDA. Ben decides.
   ghost, uncertainty halo, scoreboard, camera view as a layer, "seen only"; `football/geometry.py` mirrors the player
   and an agreement test runs both on 50 real frames; takeaways give the drawn back line and block. Departures from
   below: layer switches are chips in the player (opts, keys `rp_pb_`), not `pick_many` `pv_layers`; flagged jumps aren't
-  marked (nothing visible at them in the smoothed path); the scoreboard has no phase of play yet (round C). Next:
-  Ben's look at round A (C2).
+  marked (nothing visible at them in the smoothed path); the scoreboard has no phase of play yet (round C). Ben's
+  look at round A (C2, 18 Nov): fixes built (shapes re-read after substitutions), then "round a looks finished".
+- **Status (18 Nov): round B built, Ben to try.** A "Space control" layer chip (key `space`), drawn first: Voronoi or
+  smooth, softness 1/2/4 m, "0.5 s ahead", palette team/blue-white-red (Ben picks). Departures from below: Voronoi is
+  hand-written half-plane clipping in both languages, not d3-delaunay (no module imports in `st.components.v2`; README
+  library check); the team palette fades to clear, not white, at 50/50 (white glares on the dark pitch); with "seen
+  only" the layer counts keepers too. Takeaways give each team's share of the pitch and of the half it attacks.
+  Measured: agreement on 50 frames (cell areas ≤ 0.01 m², grid ≤ 1e-9), mplsoccer's Voronoi as an outside check, draw
+  median 4.1 ms smooth / 0.9 ms Voronoi with every layer on. Next: Ben's try (CB), then round C.
 - **Library check first:**
   - PitchAura (vision cones, Voronoi, pitch control; one release, closed source);
   - `ssac26_visual_exploratory_behavior` (vision maps from pose, fits the two pose matches);
@@ -598,7 +605,7 @@ first and the player supports its EDA. Ben decides.
     narrower with speed;
   - when tracker item F1's facing model exists, its intervals replace the interim table through the same interface.
 - **Space control:**
-  - **Voronoi:** d3-delaunay cells clipped to the pitch with white boundaries;
+  - **Voronoi:** each player's cell, the pitch clipped by every bisector (built 18 Nov; d3-delaunay not needed) with white boundaries;
   - **Smooth:** the logistic of the difference in each team's nearest-player distance on a 1 m grid (display scale
     2 m, adjustable; optional 0.5 s projection by velocity). Drawn on a canvas under the players, white at 50/50; a
     visual aid with nothing fitted on data;

@@ -18,3 +18,15 @@ is picked up or resolved, its **Status** line changes and says where it went.
 - **Would unblock:** a source with shot end coordinates (StatsBomb, Opta), or detecting blocks (sudden ball
   direction change near a defender) plus only using detected ball frames. Bar: ≥70% of shots, ≥90% of goals in mouth.
 - **Went to:** nowhere yet; the shot map contract has optional `end_y`, `end_z` columns for a source that has them.
+
+## P-phase-3-overlays-1 · "Incomplete" labels overlap on a narrow pitch
+
+- **From:** `docs/plans/2026-11-17-phase-3-overlays.md`, task 9.4 (browser look) · 2026-11-18
+- **Status:** parked (out of scope for round B; round A's labels)
+- **Known:** with "seen only" on and both teams partly out of view, `drawLayers` writes each team's "team layers
+  incomplete, N not seen" at the bottom left (home) and bottom right (away) of the canvas, same baseline. In the
+  browser pane at ~370 px of pitch (an 800 px pane) the two run into each other. At 818 px (1400 px viewport) they
+  fit. Round B's "Space control incomplete" sits centred one line above and doesn't collide.
+- **Tried:** nothing.
+- **Would unblock:** stack the labels (one line per team) or shorten them when they'd overlap (`ctx.measureText`).
+- **Went to:** nowhere yet.

@@ -106,7 +106,7 @@ PHASES = [
         "replays; go to a match time; replay.",
         "The URL holds the moment, so the back button and bookmarks work.",
     ]),
-    ("Phase 3: overlays and ghosts", "Round A built, to try", [
+    ("Phase 3: overlays and ghosts", "Round B built, to try", [
         "Built 17 Nov, to try (round A): a Layers row in the player. Trails (2, 3 or 5 s), velocity arrows, block "
         "outline, formation lines (this match's shape, as the Formations section reads it), back line (four deepest "
         "or back-line roles, labelled in metres from halfway), earlier positions (1-3 s), an uncertainty ring round "
@@ -116,8 +116,12 @@ PHASES = [
         "After your first look (18 Nov): a player alone in his line gets a short bar; formation lines, the back line, "
         "the takeaways and the hover role are re-read after each substitution when the new eleven plays another "
         "shape; the match report's Formations lists the shape after each change.",
-        "Next: round B (Voronoi and smooth space control; you pick the colours), then round C (facing, vision "
-        "cones, typical-shape ghost, camera follow, vertical pitch).",
+        "Built 18 Nov, to try (round B): a 'Space control' layer, drawn under everything. Voronoi (each spot goes "
+        "to the nearest player; an estimated player's area fainter) or smooth (how much nearer each team's nearest "
+        "player is, softened over 1, 2 or 4 m), optionally from where players will be in 0.5 s. Colours: team "
+        "colours fading to clear where it's even, or blue/white/red: you pick. With it on, the takeaways give each "
+        "team's share of the pitch and of the half it attacks; 'Seen only' says 'incomplete' instead of drawing.",
+        "Next: round C (facing, vision cones, typical-shape ghost, camera follow, vertical pitch).",
         "Tick any of: trails, formation lines (the same lines as the Formations pitches), back line (two "
         "definitions), block outline, velocity arrows, facing, vision cones, camera footprint, Voronoi or smooth "
         "space control, scoreboard; camera follow; vertical pitch. Skeleton panel for the 2 body pose matches.",

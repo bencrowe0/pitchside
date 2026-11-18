@@ -20,7 +20,7 @@ Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only
 | MR5 | Reports round 5: figure and frame caching, reliability-weighted role scores with ties marked, networks on one scale, coloured comparisons, player focus takeaways, side-by-side pizza comparison | built (16 Nov 2026), Ben to try |
 | POS | Positions and formations from tracking: player position maps (whole match, in/out of possession, per phase) with the nearest SkillCorner role, an option to group players by it, and the team's formations per phase of play and per ball third (how the shape changes with height) | built (16 Nov 2026), Ben to try |
 | 2 | Playback component and pitch view | built (17 Nov 2026) as the match report's Playback section, after Ben's first look: any half of any match plays in the browser at 0.1x-10x from 30 s chunks (never the whole match), with a strip of the whole match (possession, broadcast cuts, key events; click the other half to switch), dots gliding between frames, an estimated ball drawn hollow, jumps to a lead-in before any event, skips, keys, go to a time, hover with roles and speed, click a player for his report, URL bookmarks, and takeaways at the paused frame. "Play this moment" from the reports (17 Nov) and an event finder under the pitch whose filtered list is a playlist on the strip (17 Nov) and "His moments in this match" in player focus, whose list opens as his playlist (17 Nov) are built; Ben to try, then a feedback round |
-| 3 | Overlays | round A built (17 Nov 2026), Ben to try: layer chips in the player (trails, velocity, block outline, formation lines, back line, earlier positions, uncertainty halo, scoreboard, camera view), "seen only", takeaways for the drawn back line and block; after Ben's first look (18 Nov) shapes, lines and roles are re-read after substitutions; rounds B (space control) and C (facing, cones, typical-shape ghost) next |
+| 3 | Overlays | round A built (17 Nov 2026), Ben to try: layer chips in the player (trails, velocity, block outline, formation lines, back line, earlier positions, uncertainty halo, scoreboard, camera view), "seen only", takeaways for the drawn back line and block; after Ben's first look (18 Nov) shapes, lines and roles are re-read after substitutions; Ben: round A finished (18 Nov). Round B built (18 Nov), Ben to try: a "Space control" layer, Voronoi or smooth (softness 1/2/4 m, optionally 0.5 s ahead), team or blue/white/red colours (Ben picks), with each team's share of the pitch and of the half it attacks in the takeaways. Round C (facing, cones, typical-shape ghost) next |
 | 4 | Team page, match timeline, saved moments, typical-shape ghost | |
 | 4b | Clip export (MP4/GIF) | |
 | 5 | Docs and portfolio | |
@@ -69,7 +69,8 @@ Checked against the football-analytics toolkit (`../../notes/toolkit.md`) before
 | DuckDB 2.0 | **Used** as the query layer: joins on the fly over parquet, all matches as one table without loading them into memory. |
 | streamlit-soccer 0.0.1 (Devin Pleuler, Jan 2025) | **Not used**: a thin wrapper over one d3 file that loops frames with no play/pause, scrubber, speed, hover or overlays, and its end-of-clip check is broken. |
 | SkillCorner's `viz_tools/SkillCorner_Tracking_Viewer.html` (opendata, MIT, © 2020 SkillCorner) | **Planned as a source, not used** (17 Nov 2026): the player (`pitchside/player/`) was written from scratch for chunked loading, the match strip and the timing rule, so no code comes from it. If phase 3 borrows its Voronoi or pitch control drawing, its notice goes in that file. |
-| mplsoccer 1.8.1 | **Used** for the match report figure (SkillCorner pitch type, `bin_statistic`/`heatmap`, arrows, lines) and, from phase 3, static pitches and the Voronoi of the paused frame (`Pitch.voronoi`), rather than hand-clipping scipy cells. |
+| mplsoccer 1.8.1 | **Used** for the match report figure (SkillCorner pitch type, `bin_statistic`/`heatmap`, arrows, lines). Its `Pitch.voronoi` is the independent check on pitchside's own Voronoi (18 Nov 2026, `tests/test_geometry.py`): equal to 0.01 m² per cell on 20 real frames with everyone on the pitch. It isn't the Voronoi used: it reflects points across the touchlines, which assumes they're inside the pitch (0.7% of Cup positions aren't; one at y 34.21 gave a 1.7 m² gap). |
+| d3-delaunay (Mike Bostock, ISC) | **Not used** (18 Nov 2026, round B): `st.components.v2` takes the player's script as one string, with no module imports, so vendoring it meant pasting d3-delaunay and delaunator into that string with their import/export lines stripped. For 22 players a Voronoi cell is the pitch clipped by 21 bisectors (484 clips a frame, 0.9 ms to draw with every layer on), written once in Python and once in the player with the same arithmetic, like the hull. |
 | socceraction (xT) | **Not used for the match report**: SkillCorner's own xThreat comes with every passing option, so the report sums that instead of fitting an xT grid on 20 matches. |
 | mplsoccer `animate` branch (unreleased, commit `95c2edc`, 27 Oct 2026) | **Used for clip export (phase 4b)**: `mplsoccer.animation` with layer classes for scatter, trails, hulls, lines, arrows, surfaces, polygons, scoreboard and camera follow. Pinned to the commit, kept as a local wheel, behind an optional extra and one wrapper module, until it's released. It renders files (matplotlib), so it's not the in-browser player. |
 | ligafooty 0.3 (PyPI, last updated May 2025) | **Not used**: built on kloppy and mplsoccer, it renders animations (no in-browser playback); mplsoccer's own animation module covers rendered clips with more layers. |
@@ -81,7 +82,7 @@ Checked against the football-analytics toolkit (`../../notes/toolkit.md`) before
 
 ## Tools
 
-Streamlit, plotly, DuckDB, pandas, numpy, scipy, pyarrow, mplsoccer, matplotlib; pytest and node (to run the player's JavaScript rules). JavaScript: plain, no libraries yet (d3-delaunay is planned for phase 3's Voronoi).
+Streamlit, plotly, DuckDB, pandas, numpy, scipy, pyarrow, mplsoccer, matplotlib; pytest and node (to run the player's JavaScript rules). JavaScript: plain, no libraries (d3-delaunay was planned for phase 3's Voronoi and not needed: library check).
 
 ## Practices applied (analysis checklist)
 
@@ -136,6 +137,14 @@ Everything pitchside draws on, directly or indirectly. Anything shown publicly f
   is Penn, Donnelly & Bhatt 2025, "Continuous football player tracking from discrete broadcast data"
   (R Soc Open Sci 12(10):251175; preprint arXiv 2311.14642, 2023, CC BY 4.0): their method's mean error stays under 10 m with up to 10 s to the nearest sighting.
   It's a different method from SkillCorner's, which publishes no error figure.
+- **Space control** (Playback's "Space control" layer: a visual aid from nearest-player distances, nothing fitted):
+  the Voronoi diagram / dominant region of each player after Taki & Hasegawa 2000, "Visualization of dominant region
+  in team games and its application to teamwork analysis" (Computer Graphics International); its use for space in
+  football after Fernández & Bornn 2018, "Wide Open Spaces: A statistical technique for measuring space creation in
+  professional soccer" (MIT Sloan Sports Analytics Conference). The smooth layer (a logistic of the gap between each
+  team's nearest-player distance) is a simplification in the spirit of Spearman 2018, "Beyond Expected Goals" (MIT
+  Sloan), not his pitch control model. Polygon clipping: Sutherland & Hodgman 1974. Blue/white/red option: ColorBrewer
+  RdBu (Cynthia Brewer); PLAN.md's spec names it with Ben Griffis' work as the reference.
 
 **Design references**
 - Ben Griffis' player report and match dashboard (@BeGriffis): the player and match report layouts, pizza chart,
@@ -150,7 +159,7 @@ Everything pitchside draws on, directly or indirectly. Anything shown publicly f
 - SkillCorner's `viz_tools/SkillCorner_Tracking_Viewer.html` (MIT, © 2020 SkillCorner): borrowed from for the playback
   component's drawing and timing; its notice stays in any file that borrows code.
 - Libraries: Streamlit, plotly, DuckDB, pandas, numpy, scipy, pyarrow, mplsoccer (Andrew Rowlinson, Anmol Durgapal),
-  matplotlib, d3 and d3-delaunay (Mike Bostock, ISC).
+  matplotlib. mplsoccer's Voronoi checks pitchside's own in the tests.
 
 ## Licence
 

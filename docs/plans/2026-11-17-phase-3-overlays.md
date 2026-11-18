@@ -28,12 +28,13 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** 9.6 takeaways (9.4 drawing written and node-tested, its browser look waits for the one browser session)
-- **Last done:** 9.5's agreement half: 50 real frames, cell areas ≤ 0.01 m², grid ≤ 1e-9 (speed still to measure)
-- **Next:** 9.6, then one browser session on 8602: 9.4 look, 9.5 speed, 9.7 screenshot; then docs, suite, CB
-- **Uncommitted:** none after the 9.4/9.5 commit
-- **Running / locks:** Ben's pitchside server on port 8601 (don't restart it); check new code on `pitchside-check` (8602)
-- **Waiting on:** nothing until CB
+- **Now:** 9.7: docs written (PLAN, CLAUDE, README, Roadmap, toolkit 6b2c71a); full suite running, then commit
+- **Last done:** browser look on 8602 (both modes, palettes, flip, seen only); draw median 4.1 / 0.9 ms; state restored
+- **Next:** CB: Ben restarts his 8601 server (`pitchside restart`), tries space control, picks the palette; push on
+  his yes (pitchside and football-analytics); then round C (task 10)
+- **Uncommitted:** round B docs until the suite passes
+- **Running / locks:** Ben's pitchside server on port 8601 still runs pre-round-B player code; 8602 stopped
+- **Waiting on:** Ben (CB)
 
 ---
 
@@ -54,10 +55,10 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9.1 | Library check; B1-B3 | 20 min | done | |
 | 9.2 | Python geometry: voronoi_cells, control_grid, space_shares | 40 min | done | 6572f51 |
 | 9.3 | Opts: space layer and its settings | 20 min | done | 9fecb61 |
-| 9.4 | Draw space control in player.js | 60 min | doing | |
-| 9.5 | Agreement and speed | 30 min | todo | |
-| 9.6 | Takeaways follow space control | 20 min | doing | |
-| 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | todo | |
+| 9.4 | Draw space control in player.js | 60 min | done | 40ca935 |
+| 9.5 | Agreement and speed | 30 min | done | 40ca935 |
+| 9.6 | Takeaways follow space control | 20 min | done | f53fe4d |
+| 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | done | (this commit) |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
@@ -393,8 +394,29 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 09:48 · #9.4 started
 - 2026-11-18 09:52 · #9.4 paused — drawing written and node-tested; browser look moved to one session after 9.6 (Decision log)
 - 2026-11-18 09:52 · #9.6 started
+- 2026-11-18 09:54 · #9.6 finished — space_facts + TK.moment space line; test equals geometry.space_shares in 3 modes; seen-only says not drawn
+- 2026-11-18 09:54 · #9.4 resumed
+- 2026-11-18 09:56 · #9.4 finished — both modes, both palettes, flip, seen only, settings row checked in browser 8602; node tests pass; 40ca935
+- 2026-11-18 09:57 · #9.5 started — worked inside 9.4's stretches (agreement test, browser speed); logged here for the record
+- 2026-11-18 09:57 · #9.5 finished — 50 frames: cell areas ≤0.01 m², grid ≤1e-9; draw median smooth 4.1 ms, voronoi 0.9 ms (bar 8)
+- 2026-11-18 09:57 · #9.7 started
 
 ## Findings
+
+- 18 Nov, 9.4/9.5 browser (`pitchside-check`, 8602; match 1874553, 2nd half, 71:00, frame 44600): Voronoi cells
+  clipped to the pitch under the camera patch, estimated players' cells fainter; smooth mode with both palettes; flip
+  off turns the image round with the players (home keeper's end stays home colour); "seen only" draws nothing and says
+  "Space control incomplete: 10 not seen"; the settings show only while the layer is on, softness only for smooth.
+  Draw time with every layer on, 818 px pitch in a 1400 px viewport, 60 draws driven through the speed slider: smooth
+  projected median 4.1 ms (p90 5.3, max 7.0), Voronoi median 0.9 ms (p90 1.4). Bar ≤ 8 ms met. Smooth costs ~10×
+  node's grid time (0.36 ms): per-cell colour work (`spaceRGBA` parses hex each cell) and the image upload; room to
+  cut if needed. Ben's `pitchside_state.json` backed up before and restored byte for byte after.
+- 18 Nov, 9.6 browser: the takeaway read "Space as drawn (Voronoi): Brisbane FC 50% of the pitch, 15% of Adelaide
+  United's half; Adelaide United 50% …, 15% …". Checked in Python, not a bug: 0.499/0.501 and 0.131/0.134 at 44600,
+  0.502/0.498 at 44610. With play in midfield each keeper and back line hold their own end, so the pitch share sits
+  near 50%; the share of the attacking half is the number that moves. Worth Ben's view at CB.
+- 18 Nov, 9.4: out of scope, parked P-phase-3-overlays-1: round A's two "team layers incomplete" labels overlap at
+  narrow pitch widths (800 px pane).
 
 - 18 Nov, 9.2: mplsoccer's Voronoi disagreed on match 1874553 frame 33635 (cells 36.93 vs 38.60 m²): one player at
   y = 34.21, just over the touchline. mplsoccer reflects points across the pitch edges, which assumes every point is
