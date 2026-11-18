@@ -26,7 +26,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** C2: Ben's look at round A
+- **Now:** C2 feedback: lone-player line bar done; Q2 (lines after subs) asked
 - **Last done:** task #8: suite 182 passed, browser look, docs (4210b21)
 - **Next:** Ben's feedback on round A (fixes first), then task #9 (round B: library check, Voronoi, smooth control)
 - **Uncommitted:** none
@@ -228,6 +228,8 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 ## Open questions
 
 - **Q1** Space-control colours — Ben, at round B's try; blocks nothing in round A.
+- **Q2** (C2 feedback, 18 Nov) Formation lines after substitutions: keep one shape per match (the Formations
+  section's), or re-read each team's lines per spell of an unchanged eleven? Ben's call (changes what the layer shows).
 
 ## Decision log
 
@@ -258,6 +260,11 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
   bridge the null gaps anyway) · the hero chips already show the phase at the paused frame · reverse: add phase
   runs to the strip.
 
+- 2026-11-18 · a player alone in his line (C2 feedback) · drawn as a bar 4 m either side of him across the pitch
+  (`lineSegments`, `LONE_BAR`), dashed like him when estimated · a line of one had nothing to join and drew nothing;
+  13 of 80 match shapes have a one-player line by formation (lone strikers in 4-2-3-1, 5-4-1, 4-5-1, 3-4-2-1), and
+  substitutions make more · reverse: return `[]` for a one-player line in `lineSegments`.
+
 ## Progress log
 
 - 2026-11-17 16:52 · #1 started
@@ -278,6 +285,16 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-17 17:19 · #8 finished — suite 182 passed; browser look; docs; C2 to Ben
 
 ## Findings
+
+- 18 Nov, C2 (Ben: "why isn't blue dm connected"): match 1874553, 2nd half, Brisbane without the ball. Their match
+  shape out of possession is 4-2-3-1 (LCM #8 Shour and RCM #6 Caletti in line 2). #17 Van Der Saag replaced #6 at frame
+  34979; his own average spot is nearest RB, so he joined line 1, and #7/#10 (on for #16/#27 at 43128) both joined line
+  4. Line 2 was #8 alone, and a one-player line drew nothing. Where they stood in that spell (43128-50723, without the
+  ball, m from halfway in the attacking frame): #4 -18.6, #15 -18.3, #21 -16.4, #3 -12.7, #17 -9.3, #8 -8.1, #26 -6.7,
+  #23 -0.2, #10 3.3, #7 7.0: a back three with wing-backs, #8 holding. So the match shape no longer describes them
+  after the subs; neither the nearest-role rule (#17 in a back five) nor like-for-like (#17 beside #8) draws that. Q2.
+  Fixed now: the lone-player bar. Checked in the browser at frame 44600 (a second server on port 8602,
+  `pitchside-check`, since Ben's server on 8601 still runs yesterday's player code).
 
 - 17 Nov, task 8: full suite 182 passed (142 s, slow included). Browser, match 1874553 at 69:50 with every layer on:
   both teams' outlines, lines and back lines drawn (Brisbane's dashed through its 3 estimated players); takeaways read

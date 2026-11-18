@@ -117,7 +117,7 @@ def test_javascript_geometry_on_made_up_frames():
     r = _node("""
 const P = [{team: 0, gk: true}, {team: 0, line_in: 1, line_out: 2}, {team: 0, line_in: 1, line_out: 1},
            {team: 1, line_in: 1, line_out: 1}, {team: 0, line_in: 2, line_out: null}];
-const F = [{j: 0, x: 0, y: 0}, {j: 1, x: 0, y: 5}, {j: 2, x: 0, y: -5}, {j: 3, x: 0, y: 0}, {j: 4, x: 0, y: 0}];
+const F = [{j: 0, x: 0, y: 0}, {j: 1, x: 0, y: 5}, {j: 2, x: 0, y: -5}, {j: 3, x: 0, y: 0}, {j: 4, x: 0, y: 0, seen: false}];
 const X = [-30, -28, -29, -31, -10, -12, 0, 2, 5, 10], Y = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 console.log(JSON.stringify({
   sq: m.hull([0, 4, 4, 0, 2, 2], [0, 0, 4, 4, 2, 0]), two: m.hull([0, 1], [0, 1]), line: m.hull([0, 1, 2], [0, 1, 2]),
@@ -127,6 +127,8 @@ console.log(JSON.stringify({
   few: m.backLine([1, 2, 3], [0, 0, 0], 1, null, 'deepest'),
   lines: m.teamLines(P, F, 0, true, 1).map((l) => l.map((p) => p.j)),
   linesOut: m.teamLines(P, F, 0, false, -1).map((l) => l.map((p) => p.j)),
+  segs: m.teamLines(P, F, 0, true, 1).map((l) => m.lineSegments(l).map(([a, b]) => [a.x, a.y, b.x, b.y, !!b.seen])),
+  bar: m.LONE_BAR,
   score: m.scoreAt([{t: 'goal', f: 5, team: 1}, {t: 'shot', f: 6, team: 0}, {t: 'goal', f: 9, team: 0},
                     {t: 'finder', f: 3, team: 0}], 8),
 }));
@@ -138,6 +140,9 @@ console.log(JSON.stringify({
     assert r["few"] == {"idx": [], "h": None}
     assert r["lines"] == [[2, 1], [4]]          # keeper left out; line 1 right (low y) to left; then line 2
     assert r["linesOut"] == [[2], [1]]          # without the ball the other shape; attacking -x, right is high y
+    # a line joins its players in order; a player alone in his line gets a bar across the pitch through him, dashed
+    # like him when he's estimated (Ben, 18 Nov: a lone holding midfielder showed no line at all)
+    assert r["segs"] == [[[0, -5, 0, 5, False]], [[0, -r["bar"], 0, r["bar"], False]]] and 2 <= r["bar"] <= 6
     assert r["score"] == [0, 1]                 # goals only (not shots or the finder's list), up to the frame
 
 

@@ -281,6 +281,18 @@ export function teamLines(dPlayers, players, team, hasBall, d) {
   return [...by.keys()].sort((a, b) => a - b).map((k) => by.get(k).sort((a, b) => a.y * d - b.y * d));
 }
 
+// The segments that draw one line: its players joined in order, or, for a player alone in his line (the lone striker
+// of a 4-2-3-1, a holding midfielder whose partner was substituted), a bar LONE_BAR m either side of him across the
+// pitch, so a line of one still shows (Ben, 18 Nov: "why isn't blue dm connected"). The bar's ends carry his `seen`.
+export const LONE_BAR = 4;
+export function lineSegments(line) {
+  if (line.length === 1) {
+    const p = line[0], end = (dy) => ({ x: p.x, y: p.y + dy, seen: p.seen });
+    return [[end(-LONE_BAR), end(LONE_BAR)]];
+  }
+  return line.slice(1).map((b, k) => [line[k], b]);
+}
+
 // A team's outfield players at one frame for the team layers, and how many "seen only" hides: with any hidden, the
 // team layers aren't drawn (a partial team draws a false shape) and say "incomplete" instead.
 export function teamOutfield(players, dPlayers, team, seenOnly) {
@@ -304,7 +316,8 @@ export const LAYER_NOTES = {
   velocity: () => 'Velocity: where each player would be in 1 s at his current speed (none under 0.5 m/s).',
   hull: () => 'Block outline: the area the ten outfield players of each team cover; dashed through an estimated player.',
   lines: () => 'Formation lines: each line of the team\'s shape in this match (with or without the ball), as the ' +
-    'Formations section reads it.',
+    'Formations section reads it; a substitute joins the line of the role nearest where he played. A player alone ' +
+    'in his line gets a short bar.',
   backline: (o) => (o.bl === 'deepest' ? 'Back line: the four deepest outfield players'
     : 'Back line: the players in the back line of the team\'s shape') + ', height in metres from halfway.',
   ghost: (o) => `Earlier: faint discs where the players were ${o.ghost} s ago.`,
@@ -780,7 +793,7 @@ function drawLayers(s, ctx, st, L, fd, fr) {
     }
     const hasBall = kind === team;               // strip run kinds: 0 home ball, 1 away ball
     if (on('lines')) {
-      for (const line of teamLines(P, out, team, hasBall, dir)) polyline(ctx, L, line, colour, 0.7, 2);
+      for (const line of teamLines(P, out, team, hasBall, dir)) strokeSegments(ctx, L, lineSegments(line), colour, 0.7, 2);
     }
     if (on('backline')) {
       const lines = out.map((pl) => P[pl.j][hasBall ? 'line_in' : 'line_out']);
@@ -865,9 +878,12 @@ function drawLayers(s, ctx, st, L, fd, fr) {
 
 // A line through players in order, dashed where it touches an estimated one.
 function polyline(ctx, L, pts, colour, alpha, width) {
+  strokeSegments(ctx, L, pts.slice(1).map((b, k) => [pts[k], b]), colour, alpha, width);
+}
+
+function strokeSegments(ctx, L, segs, colour, alpha, width) {
   ctx.strokeStyle = colour; ctx.globalAlpha = alpha; ctx.lineWidth = width;
-  for (let k = 1; k < pts.length; k++) {
-    const a = pts[k - 1], b = pts[k];
+  for (const [a, b] of segs) {
     ctx.setLineDash(a.seen && b.seen ? [] : [6, 4]);
     ctx.beginPath(); ctx.moveTo(L.px(a.x), L.py(a.y)); ctx.lineTo(L.px(b.x), L.py(b.y)); ctx.stroke();
   }
