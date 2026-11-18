@@ -28,12 +28,12 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** 9.9 done: space settings (even colour white/black, smoothing, even band)
+- **Now:** 9.9 done: settings, Ben's defaults (smooth, most, white, 50% only), space surface cached per data frame
 - **Last done:** browser look on 8602; saved choices restored; docs updated; suite running before the commit
 - **Next:** commit, restart Ben's 8601 server; Ben tries smooth / influence / Voronoi. Open for him: the takeaway
   shares. Push on his yes (pitchside and football-analytics); then round C (task 10)
 - **Uncommitted:** none
-- **Running / locks:** Ben's pitchside server on 8601, restarted on 91a2123; 8602 stopped
+- **Running / locks:** Ben's pitchside server on 8601, restarted on 9ba479f; 8602 stopped
 - **Waiting on:** Ben (try the three modes)
 
 ---
@@ -60,7 +60,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9.6 | Takeaways follow space control | 20 min | done | f53fe4d |
 | 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | done | e1c7301 |
 | 9.8 | CB feedback: smooth rebuilt (dA^4 / (dH^4 + dA^4), 0.5 m) as default; influence and Voronoi as modes; team colours | 60 min | done | 31c83f8 |
-| 9.9 | Ben: space settings: even colour white/black, smoothing (smooth power), even band | 40 min | done | 91a2123 |
+| 9.9 | Ben: space settings: even colour white/black, smoothing (smooth power), even band; defaults; speed | 40 min | done | 9ba479f |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
@@ -453,6 +453,7 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 10:43 · #9.9 started — Ben: even colour white/black, smoothing, neutral band
 - 2026-11-18 10:50 · #9.9 finished — even white/black, smoothing k, even band; suite 201 passed; browser checked; 91a2123
 - 2026-11-18 10:57 · #9.9 resumed — Ben: defaults set; "it runs a bit laggy as well. improve efficiency"
+- 2026-11-18 11:07 · #9.9 finished — defaults (k 2) 70b5583; speed: cache per data frame + multiply powers, ~3x less drawing at 1x; rerun crash fixed + guard; suite 202 passed; 9ba479f
 
 ## Findings
 
