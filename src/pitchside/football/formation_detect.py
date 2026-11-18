@@ -15,7 +15,8 @@ Comparing an average team shape with formation templates follows Bialkowski et a
 soccer matches using spatiotemporal tracking data" (IEEE ICDM), and Shaw & Glickman 2019, "Dynamic analysis of team
 strategy in professional football" (Barca Sports Analytics Summit). The templates here are simple hand-made ones,
 not fitted: lines evenly spaced from the deepest to the highest player, each line spread evenly across the width
-(`LINE_WIDTHS`). Formation changes inside a match (SoccerCPD, Kim et al. 2022) aren't detected.
+(`LINE_WIDTHS`). Formation changes inside a match are read only at substitutions (`spell_lines`, 18 Nov, after
+SoccerCPD's sessions, Kim et al. 2022); its change-point detection between substitutions isn't used.
 
 Checked 16 Nov 2026 against the labelled formation (`formations.formation`), first spell of each of the 40 Cup
 team-matches: medium block agreed 45%, out of possession 42%. Average depth alone (splitting lines at gaps, or the
@@ -451,13 +452,39 @@ LINE_COST = 0.05     # per line, in squared depth (0-1 scale): a new line must t
 WIDTH_WEIGHT = 0.1   # spread across the width, relative to depth
 
 
+def _unit(v: np.ndarray) -> np.ndarray:
+    return (v - v.min()) / ((v.max() - v.min()) or 1)
+
+
+def _line_cost(xs: np.ndarray, ys: np.ndarray, idx: np.ndarray) -> float:
+    """One line's cost in `match_lines` (spots on the 0-1 scale): spread in depth plus how far its players, right to
+    left, sit from the line's even spread across the width."""
+    by_y = idx[np.argsort(ys[idx], kind="stable")]
+    return float(((xs[idx] - xs[idx].mean()) ** 2).sum()) + \
+        WIDTH_WEIGHT * float(((ys[by_y] - np.array(LINE_WIDTHS[len(idx)])) ** 2).sum())
+
+
+def lines_cost(x, y, line_of) -> float:
+    """`match_lines`' cost for a given cut of the players into lines (`line_of`: each player's line, 1 = deepest), so
+    a kept set of lines can be weighed against the best reading of the same spots. Lines needn't be contiguous in
+    depth. Infinite when a line has more players than any formation line (5)."""
+    x, y, line_of = np.asarray(x, float), np.asarray(y, float), np.asarray(line_of)
+    xs, ys = _unit(x), _unit(y)
+    cost = 0.0
+    for ln in np.unique(line_of):
+        idx = np.flatnonzero(line_of == ln)
+        if len(idx) not in LINE_WIDTHS:
+            return float("inf")
+        cost += _line_cost(xs, ys, idx) + LINE_COST
+    return cost
+
+
 def match_lines(x, y) -> dict:
     """Best and runner-up formation for ten average spots (pitch metres, attacking frame), each player's slot ('1R'
     ...) in the best; lines are contiguous in depth, players in a line ordered right to left."""
     x, y = np.asarray(x, float), np.asarray(y, float)
     order = np.argsort(x, kind="stable")
-    xs = (x - x.min()) / ((x.max() - x.min()) or 1)
-    ys = (y - y.min()) / ((y.max() - y.min()) or 1)
+    xs, ys = _unit(x), _unit(y)
     res = []
     for f in FORMATIONS:
         sizes = [int(n) for n in f.split("-")]
@@ -466,10 +493,8 @@ def match_lines(x, y) -> dict:
         cost, i, slots = 0.0, 0, {}
         for li, n in enumerate(sizes):
             idx = order[i:i + n]
-            gx = xs[idx]
-            cost += float(((gx - gx.mean()) ** 2).sum())
+            cost += _line_cost(xs, ys, idx)
             by_y = idx[np.argsort(ys[idx], kind="stable")]          # right (low y) to left
-            cost += WIDTH_WEIGHT * float(((ys[by_y] - np.array(LINE_WIDTHS[n])) ** 2).sum())
             for spot, p in zip(LINE_SPOTS[n], by_y):
                 slots[int(p)] = f"{li + 1}{spot}"
             i += n
@@ -530,6 +555,109 @@ def player_lines(db, team_id: int, mid: int) -> pd.DataFrame:
                 vals.append(np.nan)
         out[col] = vals
     return out
+
+
+# Lines re-read after each change of players (Ben, 18 Nov: "re-read after subs"; Brisbane switched to a back three with
+# wing-backs after two substitutions, and the match's 4-2-3-1 left their holding midfielder alone in his line). The
+# match splits at every change of a team's eleven (`positions.spells`), as SoccerCPD (Kim et al. 2022, "SoccerCPD:
+# Formation and Role Change-Point Detection in Soccer Matches Using Spatiotemporal Tracking Data", KDD) splits a match
+# into sessions at substitutions and red cards; its change-point detection inside a session isn't used. A spell's own
+# reading replaces the lines carried over from the spell before only when it fits clearly better: the same eleven read
+# twice changes its lines often (18 Nov, first spell of all 80 team-match contexts, all ten players in the same line:
+# halves 67%, first and last 4 minutes 57%, first and last 2 minutes 45%), so re-reading at every substitution would
+# move lines at like-for-like changes. With SPELL_SWITCH = 0.30, the same eleven switches in 4% of half-vs-half
+# readings, 5% of 4-minute and 12.5% of 2-minute ones (an upper bound: those are an hour apart, with real changes in).
+SPELL_SWITCH = 0.30
+
+
+def _pair(new: list, gone: list, spot_new: dict, spot_gone: dict) -> dict:
+    """Each newcomer's leaver (the cheapest pairing by distance between the newcomer's spot now and the leaver's spot
+    before; in order where a spot is missing). Newcomers without a leaver map to None."""
+    from itertools import permutations
+    best, out = None, {}
+    if new and gone:
+        k = min(len(new), len(gone))
+        for perm in permutations(gone, k):
+            d = sum(float(np.hypot(*(np.subtract(spot_new[a], spot_gone[b]))))
+                    if a in spot_new and b in spot_gone else 0.0 for a, b in zip(new, perm))
+            if best is None or d < best[0]:
+                best = (d, dict(zip(new, perm)))
+        out = best[1]
+    return {a: out.get(a) for a in new}
+
+
+@R._memo
+def spell_lines(db, team_id: int, mid: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Each outfield player's line (1 = back line) in every spell of match `mid`, with the ball and without.
+
+    Spell 0 (the starting eleven) uses the match's shape (`player_lines`), so Playback agrees with the Formations
+    pitches until the first change. At each later change the lines carry over: players who stayed keep theirs, a
+    newcomer takes the line of the player he replaced (paired by where they stood when several change at once). If the
+    new spell has at least MIN_SHAPE_FRAMES in that context, its own reading (`match_lines` on the ten players' average
+    spots in the spell) replaces the carried lines when it costs SPELL_SWITCH less (`lines_cost`); the carried lines
+    are kept otherwise. Returns (spells: spell, f0 (first frame; NaN for spell 0), key, formation, how ('match',
+    'kept', 're-read' or 'short'), frames, on, off; lines: spell, player_id, line_in, line_out)."""
+    from .positions import shape_sums, spell_cuts
+    s = shape_sums(db)
+    s = s[(s.match_id == int(mid)) & (s.team_id == int(team_id))]
+    cuts = spell_cuts(db, int(mid)).get(int(team_id), np.array([], dtype=np.int64))
+    base = player_lines(db, int(team_id), int(mid)).set_index("player_id")
+    sh, _, _ = role_shapes(db, int(team_id), (int(mid),))
+    nsp = len(cuts) + 1
+    # who is on the pitch in each spell, from the lineups (a spell can have no in-play frames: at half-time a leaver's
+    # last frame and his replacement's first are often 10 frames apart, 18 Nov)
+    lu = db.df(f"""SELECT player_id, start_frame, end_frame FROM lineups WHERE match_id = {int(mid)}
+                   AND team_id = {int(team_id)} AND NOT is_goalkeeper AND start_frame IS NOT NULL""")
+    edges = [-np.inf, *cuts.tolist(), np.inf]
+    present = {sp: sorted(int(r.player_id) for r in lu.itertuples()
+                          if r.start_frame < edges[sp + 1] and (pd.isna(r.end_frame) or r.end_frame >= edges[sp]))
+               for sp in range(nsp)}
+    spells, lines = [], {}
+    for key, col, in_poss in (("In possession", "line_in", True), ("Out of possession", "line_out", False)):
+        match_form = read_shape(sh[sh.key == key])[1]["formation"] if len(sh) else None
+        prev, spot, pool = None, {}, {}       # pool: players who left, not yet replaced -> their line
+        for sp in range(nsp):
+            who = present.get(sp, [])
+            g = s[(s.spell == sp) & (s.in_poss == in_poss)].groupby("player_id")[["ax", "ay", "n"]].sum()
+            g = g[g.n > 0]
+            now = {int(p): (r.ax / r.n, r.ay / r.n) for p, r in g.iterrows()}
+            frames = int(g.n.max()) if len(g) else 0
+            if prev is None:
+                cur = {p: (int(base.at[p, col]) if p in base.index and pd.notna(base.at[p, col]) else None)
+                       for p in who}
+                how, form = "match", match_form
+            else:
+                new = [p for p in who if p not in prev]
+                pool.update({p: prev[p] for p in prev if p not in who})
+                pairs = _pair(new, list(pool), now, spot)
+                carried = {p: prev[p] for p in who if p in prev}
+                for p, q in pairs.items():
+                    carried[p] = pool.pop(q) if q is not None else None
+                how, cur = "short", carried
+                if len(who) == 10 and frames >= MIN_SHAPE_FRAMES and all(p in now for p in who):
+                    x, y = [now[p][0] for p in who], [now[p][1] for p in who]
+                    best = match_lines(x, y)
+                    kept = lines_cost(x, y, [carried[p] for p in who]) \
+                        if all(carried[p] is not None for p in who) else float("inf")
+                    if best["formation"] is not None and best["cost"] < kept * (1 - SPELL_SWITCH):
+                        how, cur = "re-read", {p: int(sl[0]) for p, sl in zip(who, best["slots"])}
+                        pool.clear()                    # a new shape: earlier leavers' lines are gone
+                    else:
+                        how = "kept"
+                sizes = pd.Series([v for v in cur.values() if v is not None]).value_counts().sort_index()
+                form = "-".join(str(int(n)) for n in sizes) if len(sizes) else None
+            spot.update(now)
+            spells.append({"spell": sp, "f0": float(cuts[sp - 1]) if sp else np.nan, "key": key, "formation": form,
+                           "how": how, "frames": frames,
+                           "on": [p for p in who if prev is not None and p not in prev],
+                           "off": [p for p in (prev or {}) if p not in who]})
+            for p in who:
+                lines.setdefault((sp, p), {})[col] = cur.get(p)
+            prev = cur
+    out = pd.DataFrame([{"spell": sp, "player_id": p, "line_in": v.get("line_in"), "line_out": v.get("line_out")}
+                        for (sp, p), v in sorted(lines.items())],
+                       columns=["spell", "player_id", "line_in", "line_out"])
+    return pd.DataFrame(spells), out
 
 
 def role_lines(shapes: pd.DataFrame) -> pd.DataFrame:

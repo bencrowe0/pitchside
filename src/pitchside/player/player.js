@@ -267,16 +267,30 @@ export function velocityAt(store, d, f, j) {
   return [(pb.x - pa.x) / dt, (pb.y - pa.y) / dt];
 }
 
+// The spell (stretch with an unchanged eleven) a frame is in, from the team's change frames: how many come at or
+// before it (positions.spell_at).
+export function spellAt(cuts, f) {
+  let lo = 0, hi = cuts.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (cuts[m] <= f) lo = m + 1; else hi = m; }
+  return lo;
+}
+
+// A player's line in his team's shape in spell `sp`, with or without the ball, or null.
+export function lineOf(p, hasBall, sp) {
+  const v = (hasBall ? p.line_in : p.line_out)?.[sp];
+  return v === undefined ? null : v;
+}
+
 // Each team's lines at one frame: [[line 1 players], [line 2 players], ...] (frameData players), each line ordered
 // right to left as the team attacks. With the ball a team uses its in-possession shape, otherwise (and when nobody has
-// it) its out-of-possession one.
-export function teamLines(dPlayers, players, team, hasBall, d) {
-  const key = hasBall ? 'line_in' : 'line_out', by = new Map();
+// it) its out-of-possession one, as read for spell `sp` (lines are re-read after substitutions: Ben, 18 Nov).
+export function teamLines(dPlayers, players, team, hasBall, d, sp) {
+  const by = new Map();
   for (const pl of players) {
-    const p = dPlayers[pl.j];
-    if (p.team !== team || p.gk || p[key] == null) continue;
-    if (!by.has(p[key])) by.set(p[key], []);
-    by.get(p[key]).push(pl);
+    const p = dPlayers[pl.j], ln = lineOf(p, hasBall, sp);
+    if (p.team !== team || p.gk || ln == null) continue;
+    if (!by.has(ln)) by.set(ln, []);
+    by.get(ln).push(pl);
   }
   return [...by.keys()].sort((a, b) => a - b).map((k) => by.get(k).sort((a, b) => a.y * d - b.y * d));
 }
@@ -315,9 +329,10 @@ export const LAYER_NOTES = {
   trails: (o) => `Trails: the last ${o.trail} s of each player's movement, fading with age.`,
   velocity: () => 'Velocity: where each player would be in 1 s at his current speed (none under 0.5 m/s).',
   hull: () => 'Block outline: the area the ten outfield players of each team cover; dashed through an estimated player.',
-  lines: () => 'Formation lines: each line of the team\'s shape in this match (with or without the ball), as the ' +
-    'Formations section reads it; a substitute joins the line of the role nearest where he played. A player alone ' +
-    'in his line gets a short bar.',
+  lines: () => 'Formation lines: each line of the team\'s shape (with or without the ball), as the Formations ' +
+    'section reads it for the starting eleven, then re-read after each substitution when the players on the pitch ' +
+    'fit another shape clearly better (otherwise a substitute takes his predecessor\'s line; the Formations section ' +
+    'lists the shape after each change). A player alone in his line gets a short bar.',
   backline: (o) => (o.bl === 'deepest' ? 'Back line: the four deepest outfield players'
     : 'Back line: the players in the back line of the team\'s shape') + ', height in metres from halfway.',
   ghost: (o) => `Earlier: faint discs where the players were ${o.ghost} s ago.`,
@@ -792,11 +807,14 @@ function drawLayers(s, ctx, st, L, fd, fr) {
       }
     }
     const hasBall = kind === team;               // strip run kinds: 0 home ball, 1 away ball
+    const sp = spellAt(d.spells[team], fr);
     if (on('lines')) {
-      for (const line of teamLines(P, out, team, hasBall, dir)) strokeSegments(ctx, L, lineSegments(line), colour, 0.7, 2);
+      for (const line of teamLines(P, out, team, hasBall, dir, sp)) {
+        strokeSegments(ctx, L, lineSegments(line), colour, 0.7, 2);
+      }
     }
     if (on('backline')) {
-      const lines = out.map((pl) => P[pl.j][hasBall ? 'line_in' : 'line_out']);
+      const lines = out.map((pl) => lineOf(P[pl.j], hasBall, sp));
       const b = backLine(out.map((p) => p.x), out.map((p) => p.y), dir, lines, s.opts.bl);
       if (b.idx.length) {
         const mem = b.idx.map((i) => out[i]).sort((a, c) => a.y * dir - c.y * dir);
@@ -1049,12 +1067,24 @@ function hover(s, el) {
   const p = hit.player, pl = hit.pl;
   const name = (p.number !== null && p.number !== undefined ? `#${p.number} ` : '') + (p.name || p.id);
   const lines = [`<b>${esc(name)}</b>`];
-  if (p.match_role && p.role) lines.push(esc(`${p.match_role} in this match (SkillCorner: ${p.role})`));
+  const mv = moveAt(p.moves, s.pos);              // his role at this moment, where it moved off his match role
+  if (mv) {
+    lines.push(esc(`${mv[1]} since ${Math.floor(mv[2])}'` + (p.match_role ? `; ${p.match_role} over the match` : '')));
+    if (p.role) lines.push(esc(`SkillCorner: ${p.role}`));
+  } else if (p.match_role && p.role) lines.push(esc(`${p.match_role} in this match (SkillCorner: ${p.role})`));
   else if (p.match_role || p.role) lines.push(esc(p.match_role || p.role));
   if (pl.speed !== null) lines.push(`${(pl.speed * 3.6).toFixed(1)} km/h`);
   lines.push(pl.seen ? 'seen' : pl.unseen === null ? 'estimated, time unseen not known'
     : `estimated, unseen for ${pl.unseen.toFixed(1)} s`);
   showBox(s, lines, st.teams[p.team], hit.cx, hit.cy, hit.rect);
+}
+
+// A player's role at frame f where his role over match time has left his match role: [first frame, role, minute],
+// or null (no move, or back to his match role).
+export function moveAt(moves, f) {
+  let at = null;
+  for (const m of moves || []) { if (m[0] <= f) at = m; else break; }
+  return at && at[1] ? at : null;
 }
 
 function hitTest(s, el, e) {

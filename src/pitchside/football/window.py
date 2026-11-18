@@ -108,9 +108,12 @@ def _period_rows(db, mid: int, fps: float) -> pd.DataFrame:
 @R._memo
 def players(db, mid: int, period: int) -> pd.DataFrame:
     """Everyone with a position in the half, home team first, by shirt number: player_id, team (0 home, 1 away),
-    number, name, role (SkillCorner's label), match_role (the tracking role in this match, where read), gk, and his
-    line in the team's shape with and without the ball (`line_in`, `line_out`: 1 = back line; NaN for goalkeepers
-    and where not read; `formation_detect.player_lines`), which Playback's formation lines and back line draw from."""
+    number, name, role (SkillCorner's label), match_role (the tracking role in this match, where read), gk, his
+    line in the team's shape with and without the ball in each spell of his team (`line_in`, `line_out`: lists, one
+    entry per spell of an unchanged eleven, `spells`; 1 = back line; None where he wasn't on, for goalkeepers and
+    where not read; `formation_detect.spell_lines`), which Playback's formation lines and back line draw from, and
+    `moves`: where his role over match time (`positions.match_windows`) left or came back to his match role, as
+    [first frame, role or None (back to his match role), match minute] (empty when it never did)."""
     h = halves(db, mid)[period]
     m = R.info(db, mid)
     ids = db.df("SELECT DISTINCT player_id FROM positions WHERE match_id = ? AND frame BETWEEN ? AND ?",
@@ -123,18 +126,58 @@ def players(db, mid: int, period: int) -> pd.DataFrame:
     lu["gk"] = lu.player_id.isin(gk)
     lines = _player_lines(db, mid, lu)
     lu = lu.merge(lines, on="player_id", how="left")
+    mv = _moves(db, mid)
+    lu["moves"] = [mv.get(int(p), []) for p in lu.player_id]
     lu = lu.sort_values(["team", "number"], na_position="last")
     return lu.rename(columns={"player": "name"})[["player_id", "team_id", "team", "number", "name", "role",
-                                                  "match_role", "gk", "line_in", "line_out"]].reset_index(drop=True)
+                                                  "match_role", "gk", "line_in", "line_out", "moves"]]         .reset_index(drop=True)
+
+
+def spells(db, mid: int) -> list[list[int]]:
+    """Per team (home, away): the frames where its eleven changed (`positions.spell_cuts`); a frame's spell is how
+    many of these come at or before it."""
+    from .positions import spell_cuts
+    m = R.info(db, mid)
+    cuts = spell_cuts(db, int(mid))
+    return [[int(f) for f in cuts.get(int(t), [])] for t in (m.home_id, m.away_id)]
 
 
 def _player_lines(db, mid: int, lu: pd.DataFrame) -> pd.DataFrame:
-    """`formation_detect.player_lines` for both teams (empty columns when the source has no SkillCorner events)."""
+    """`formation_detect.spell_lines` for both teams: per player, `line_in` and `line_out` as lists with one entry
+    per spell of his team (None where he wasn't on or it wasn't read; all None when the source has no SkillCorner
+    events, which the shapes need)."""
     from . import formation_detect as FD
-    cols = ["player_id", "line_in", "line_out"]
+    m = R.info(db, mid)
+    cuts = dict(zip((m.home_id, m.away_id), spells(db, mid)))
+    rows = []
+    for tid, g in lu.groupby("team_id"):
+        n = len(cuts.get(int(tid), [])) + 1
+        by = {}
+        if R.supported(db):
+            _, ln = FD.spell_lines(db, int(tid), int(mid))
+            by = {(int(r.spell), int(r.player_id)): r for r in ln.itertuples()}
+        for p in g.player_id:
+            rows.append({"player_id": int(p), **{c: [_line(getattr(by[(s, int(p))], c)) if (s, int(p)) in by else None
+                                                     for s in range(n)] for c in ("line_in", "line_out")}})
+    return pd.DataFrame(rows, columns=["player_id", "line_in", "line_out"])
+
+
+def _moves(db, mid: int) -> dict[int, list]:
+    """Per player: [first frame, role or None, match minute] at each change of his role over match time
+    (`positions.match_windows`), None meaning back to his whole-match role."""
+    from .positions import match_windows
     if not R.supported(db):
-        return pd.DataFrame(columns=cols)
-    return pd.concat([FD.player_lines(db, int(t), int(mid)) for t in lu.team_id.unique()], ignore_index=True)[cols]
+        return {}
+    w = match_windows(db, int(mid))
+    out: dict[int, list] = {}
+    for pid, g in (w.sort_values(["player_id", "window"]).groupby("player_id") if len(w) else []):
+        last = None
+        for r in g.itertuples():
+            now = r.role if r.role != r.match_role else None
+            if now != last:
+                out.setdefault(int(pid), []).append([int(r.f0), now, round(float(r.start_min), 2)])
+                last = now
+    return out
 
 
 def _match_roles(db, mid: int, lu: pd.DataFrame) -> pd.Series:
@@ -350,7 +393,9 @@ def payload(db, mid: int, period: int, around: int, *, version: str, seek: dict 
         "players": [{"id": int(r.player_id), "team": int(r.team),
                      "number": None if pd.isna(r.number) else int(r.number), "name": _plain(r.name),
                      "role": _plain(r.role), "match_role": _plain(r.match_role), "gk": bool(r.gk),
-                     "line_in": _line(r.line_in), "line_out": _line(r.line_out)} for r in pl.itertuples()],
+                     "line_in": list(r.line_in), "line_out": list(r.line_out), "moves": list(r.moves)}
+                    for r in pl.itertuples()],
+        "spells": spells(db, mid),
         "chunks": [{"k": k, "data": chunk_json(db, mid, period, k)} for k in chunks_around(h, around)],
         "strip": strip, "seek": seek, "opts": opts, "style": style,
     }
@@ -441,9 +486,10 @@ def layer_facts(db, mid: int, frame: int, bl: str, seen_only: bool) -> list[dict
     measures them (tests/test_geometry.py checks the two agree): {name, has_ball, hidden (outfielders "seen only"
     hides: then nothing is measured, as nothing is drawn), outfield, back_line (height in metres from halfway, by the
     `bl` definition, or None), back_n, length, width (the block outline's extent)}. Lines come from the shape with the
-    ball for the team that has it, without it otherwise, as the player draws them. Empty when the frame has no
-    tracking or isn't inside a half."""
+    ball for the team that has it, without it otherwise, in the frame's spell, as the player draws them. Empty when
+    the frame has no tracking or isn't inside a half."""
     from . import geometry as G
+    from .positions import spell_at
     h = half_of(db, mid, frame)
     if h is None:
         return []
@@ -455,8 +501,9 @@ def layer_facts(db, mid: int, frame: int, bl: str, seen_only: bool) -> list[dict
     poss = None if poss is None or pd.isna(poss) else int(poss)
     pl = players(db, mid, h.period).set_index("player_id")
     pos = pos[pos.player_id.isin(pl.index)].sort_values("player_id")
-    out = []
+    out, cuts = [], spells(db, mid)
     for team, tid in ((0, m.home_id), (1, m.away_id)):
+        sp = int(spell_at(np.array(cuts[team], dtype=np.int64), int(frame)))
         o = pos[(pos.team_id == tid) & ~pos.player_id.map(pl.gk).astype(bool)]
         has_ball = poss == tid
         row = {"name": m.home if team == 0 else m.away, "has_ball": has_ball, "outfield": len(o),
@@ -464,7 +511,7 @@ def layer_facts(db, mid: int, frame: int, bl: str, seen_only: bool) -> list[dict
                "length": None, "width": None}
         if len(o) and not row["hidden"]:
             d = h.team_dir(team)
-            lines = [_line(v) for v in o.player_id.map(pl.line_in if has_ball else pl.line_out)]
+            lines = [v[sp] for v in o.player_id.map(pl.line_in if has_ball else pl.line_out)]
             idx, ht = G.back_line(o.x, o.y, d, lines=lines, how=bl)
             length, width = G.block(o.x, o.y, d)
             row.update(back_line=ht, back_n=len(idx), length=length, width=width)

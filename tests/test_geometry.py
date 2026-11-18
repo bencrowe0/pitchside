@@ -1,6 +1,7 @@
 """Phase 3 round A geometry (football/geometry.py) and the payload extras the layers draw from: each player's line in
 his team's shape (formation_detect.player_lines), goalkeepers, and the measures the player and Python both compute."""
 import numpy as np
+import pandas as pd
 import pytest
 
 from pitchside import player as P
@@ -89,6 +90,142 @@ def test_player_lines_follow_the_formations_reading(cup):
                     assert getattr(r, col) == want, (mid, tid, key, r.player_id)
 
 
+def test_lines_cost_is_match_lines_cost_for_its_own_reading(cup):
+    """`lines_cost` (a given cut into lines) and `match_lines` (the best cut) score the same way: on every Cup match
+    shape the best reading's lines cost exactly its cost."""
+    src, db = cup
+    n = 0
+    for mid in src.match_ids():
+        m = R.info(db, mid)
+        for tid in (m.home_id, m.away_id):
+            sh, _, _ = FD.role_shapes(db, tid, (mid,))
+            for key in ("In possession", "Out of possession"):
+                d = sh[sh.key == key]
+                if len(d) != 10:
+                    continue
+                r = FD.match_lines(d.x, d.y)
+                assert FD.lines_cost(d.x, d.y, [int(s[0]) for s in r["slots"]]) == pytest.approx(r["cost"], abs=1e-12)
+                n += 1
+    assert n == 80
+    assert FD.lines_cost([0] * 10, range(10), [1] * 6 + [2] * 4) == float("inf")      # no line holds six
+
+
+def test_lines_are_re_read_after_substitutions_only_when_the_shape_changed(cup):
+    """Ben, 18 Nov: "re-read after subs". Every Cup team-match and context: spell 0 is the match's shape
+    (`player_lines`, as the Formations pitches); in a later spell players who stayed keep their line and newcomers take
+    the lines of the players who left ('kept', or 'short' when the spell is under MIN_SHAPE_FRAMES in that context),
+    unless the spell's own reading costs SPELL_SWITCH less than those lines, which then gives every line ('re-read')."""
+    from collections import Counter
+    src, db = cup
+    hows = Counter()
+    s_all = PS.shape_sums(db)
+    for mid in src.match_ids():
+        m = R.info(db, mid)
+        cuts = PS.spell_cuts(db, mid)
+        for tid in (m.home_id, m.away_id):
+            sp, ln = FD.spell_lines(db, tid, mid)
+            c = cuts.get(tid, np.array([], dtype=np.int64))
+            assert set(ln.spell) <= set(range(len(c) + 1))
+            assert list(sp[sp.spell > 0].f0.astype(int)) == list(c) * 2
+            base = FD.player_lines(db, tid, mid).set_index("player_id")
+            s = s_all[(s_all.match_id == mid) & (s_all.team_id == tid)]
+            for key, col, ip in (("In possession", "line_in", True), ("Out of possession", "line_out", False)):
+                k = sp[sp.key == key].set_index("spell")
+                prev, pool = None, Counter()
+                for spell, g in ln.groupby("spell"):
+                    cur = {int(p): (None if pd.isna(v) else int(v)) for p, v in zip(g.player_id, g[col])}
+                    how = k.at[spell, "how"]
+                    hows[how] += 1
+                    if spell == 0:
+                        assert how == "match"
+                        assert all(cur[p] == (None if pd.isna(base.at[p, col]) else int(base.at[p, col])) for p in cur)
+                    else:
+                        t = s[(s.spell == spell) & (s.in_poss == ip)].groupby("player_id")[["ax", "ay", "n"]].sum()
+                        t = t[t.n > 0]
+                        readable = len(cur) == 10 and len(t) == 10 and int(t.n.max()) >= FD.MIN_SHAPE_FRAMES
+                        if readable:
+                            who = sorted(cur)
+                            x, y = (t.ax / t.n).loc[who], (t.ay / t.n).loc[who]
+                            best = FD.match_lines(x, y)
+                        if how == "re-read":
+                            assert readable and [cur[p] for p in who] == [int(sl[0]) for sl in best["slots"]]
+                            assert k.at[spell, "formation"] == best["formation"]
+                            pool = Counter()                    # a new shape: earlier leavers' lines are gone
+                        else:
+                            assert how == ("kept" if readable else "short"), (mid, tid, key, spell)
+                            stay = [p for p in cur if p in prev]
+                            assert all(cur[p] == prev[p] for p in stay)
+                            new = Counter(cur[p] for p in cur if p not in prev)     # one leaver's line each
+                            pool += Counter(prev[p] for p in prev if p not in cur)  # left, not yet replaced
+                            assert not (new - pool - Counter({None: len(cur)})), (mid, tid, key, spell)
+                            pool -= new
+                            if readable and all(v is not None for v in cur.values()):
+                                assert best["cost"] >= FD.lines_cost(x, y, [cur[p] for p in who]) * \
+                                    (1 - FD.SPELL_SWITCH) - 1e-12
+                    prev = cur
+    assert all(hows[h] for h in ("match", "kept", "short", "re-read")), hows
+
+
+def test_brisbanes_back_three_after_their_substitutions(cup):
+    """The case Ben found (18 Nov): Brisbane, match 1874553, without the ball after #7 and #10 came on (spell 2). The
+    match shape (4-2-3-1) left #8 alone in his line; re-read, the three centre-backs are the back line and #8 sits in
+    midfield with the wing-backs #3 and #17."""
+    _, db = cup
+    lu = db.df("SELECT player_id, number FROM lineups WHERE match_id = 1874553 AND team_id = 1802")
+    num = dict(zip(lu.player_id, lu.number))
+    sp, ln = FD.spell_lines(db, 1802, 1874553)
+    g = ln[ln.spell == 2]
+    lines = {k: sorted(num[p] for p in d.player_id) for k, d in g.groupby("line_out")}
+    assert sp[(sp.key == "Out of possession") & (sp.spell == 2)].how.iloc[0] == "re-read"
+    assert lines[1] == [4, 15, 21]
+    assert {3, 8, 17} <= set(lines[2])
+
+
+def test_the_match_report_lists_the_shape_after_each_change(cup):
+    """Formations section, one match: a row per spell with play (a spell without any, between a half-time leaver and
+    his replacement, folds into the next row), its clock, who came on and off, and both shapes as `spell_lines` read
+    them, marked where they were kept rather than re-read."""
+    from pitchside.app import formation_ui as FU
+    src, db = cup
+    lu = db.df("SELECT player_id, number, short_name FROM lineups")
+    names = {int(r.player_id): f"#{r.number}" for r in lu.itertuples()}
+    t = FU.spell_changes(db, 1802, 1874553, names)
+    assert list(t.From) == ["kick-off", "54:37", "68:18", "81:27"]
+    assert t.Change.iloc[1] == "on: #17 / off: #6"
+    assert list(t["Without the ball"]) == ["4-2-3-1", "5-4-1", "3-4-3", "5-4-1"]
+    assert t["With the ball"].iloc[1] == "2-4-4 (kept: too short to read)"
+    for mid in src.match_ids():
+        m = R.info(db, mid)
+        for tid in (m.home_id, m.away_id):
+            sp, _ = FD.spell_lines(db, tid, mid)
+            g = sp.groupby("spell").frames.sum()
+            t = FU.spell_changes(db, tid, mid, names)
+            assert len(t) == 1 + int((g.iloc[1:-1] > 0).sum()) + (len(g) > 1), (mid, tid)
+            assert not t.Change.iloc[1:].eq("").any()
+
+
+def test_match_windows_are_the_players_windows_and_moves_follow_them(cup):
+    """`match_windows` (all of a match's players at once) gives each player's `player_windows` for that match, and the
+    payload's `moves` mark exactly where his settled role leaves or returns to his match role."""
+    _, db = cup
+    mw = PS.match_windows(db, MID)
+    for pid in mw.player_id.unique()[:6]:
+        w, _ = PS.player_windows(db, int(pid))
+        w = w[w.match_id == MID].reset_index(drop=True)
+        assert w.equals(mw[mw.player_id == pid].drop(columns="player_id").reset_index(drop=True)[w.columns]), pid
+    pl = W.players(db, MID, 2).set_index("player_id")
+    moved = 0
+    for pid, g in mw.sort_values("window").groupby("player_id"):
+        mv = pl.at[pid, "moves"] if pid in pl.index else []
+        state = [r.role if r.role != r.match_role else None for r in g.itertuples()]
+        starts = [[int(r.f0), st, round(float(r.start_min), 2)] for i, (r, st) in enumerate(zip(g.itertuples(), state))
+                  if st != (state[i - 1] if i else None)]
+        if pid in pl.index:
+            assert mv == starts, pid
+            moved += any(e[1] for e in mv)
+    assert moved >= 1
+
+
 def test_the_payload_carries_goalkeepers_and_lines_and_stays_under_its_cap(cup):
     _, db = cup
     for period in (1, 2):
@@ -98,12 +235,17 @@ def test_the_payload_carries_goalkeepers_and_lines_and_stays_under_its_cap(cup):
         P.check_payload(p)
         gk = [x for x in p["players"] if x["gk"]]
         assert len({x["team"] for x in gk}) == 2
-        assert all(x["line_in"] is None and x["line_out"] is None for x in gk)
-        assert all(x["line_in"] in (1, 2, 3, 4, 5) for x in p["players"] if not x["gk"])
+        assert all(set(x["line_in"]) == set(x["line_out"]) == {None} for x in gk)
+        assert all(set(x["line_in"]) <= {None, 1, 2, 3, 4, 5} and set(x["line_in"]) != {None}
+                   for x in p["players"] if not x["gk"])
+        assert all(len(x["line_in"]) == len(p["spells"][x["team"]]) + 1 for x in p["players"])
         assert sum(len(c["data"]) for c in p["chunks"]) < 600_000
-    bad = dict(p, players=[dict(p["players"][0], line_in=9)] + p["players"][1:])
-    with pytest.raises(ValueError, match="line"):
-        P.check_payload(bad)
+    pl0 = p["players"][0]
+    for bad_pl, bad_p in ((dict(pl0, line_in=[9] * len(pl0["line_in"])), {}), (dict(pl0, line_in=[1]), {}),
+                          (pl0, {"spells": [[5, 3], []]}), (dict(pl0, moves=[[5, "LB", 1.0], [3, None, 2.0]]), {})):
+        bad = dict(p, players=[bad_pl] + p["players"][1:], **bad_p)
+        with pytest.raises(ValueError, match="line|spells|moves"):
+            P.check_payload(bad)
 
 
 def test_the_player_allows_as_many_lines_as_any_formation_has():
@@ -115,8 +257,8 @@ def test_the_player_allows_as_many_lines_as_any_formation_has():
 def test_javascript_geometry_on_made_up_frames():
     from test_player import _node
     r = _node("""
-const P = [{team: 0, gk: true}, {team: 0, line_in: 1, line_out: 2}, {team: 0, line_in: 1, line_out: 1},
-           {team: 1, line_in: 1, line_out: 1}, {team: 0, line_in: 2, line_out: null}];
+const P = [{team: 0, gk: true}, {team: 0, line_in: [1, 3], line_out: [2, 2]}, {team: 0, line_in: [1, 3], line_out: [1, 2]},
+           {team: 1, line_in: [1], line_out: [1]}, {team: 0, line_in: [2, null], line_out: [null, 1]}];
 const F = [{j: 0, x: 0, y: 0}, {j: 1, x: 0, y: 5}, {j: 2, x: 0, y: -5}, {j: 3, x: 0, y: 0}, {j: 4, x: 0, y: 0, seen: false}];
 const X = [-30, -28, -29, -31, -10, -12, 0, 2, 5, 10], Y = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 console.log(JSON.stringify({
@@ -125,9 +267,14 @@ console.log(JSON.stringify({
   roles: m.backLine(X, Y, 1, [1, 1, 1, 2, 2, 2, 3, 3, 3, 4], 'roles'),
   turned: m.backLine(X.map((x) => -x), Y, -1, null, 'deepest'),
   few: m.backLine([1, 2, 3], [0, 0, 0], 1, null, 'deepest'),
-  lines: m.teamLines(P, F, 0, true, 1).map((l) => l.map((p) => p.j)),
-  linesOut: m.teamLines(P, F, 0, false, -1).map((l) => l.map((p) => p.j)),
-  segs: m.teamLines(P, F, 0, true, 1).map((l) => m.lineSegments(l).map(([a, b]) => [a.x, a.y, b.x, b.y, !!b.seen])),
+  lines: m.teamLines(P, F, 0, true, 1, 0).map((l) => l.map((p) => p.j)),
+  linesOut: m.teamLines(P, F, 0, false, -1, 0).map((l) => l.map((p) => p.j)),
+  later: m.teamLines(P, F, 0, true, 1, 1).map((l) => l.map((p) => p.j)),
+  laterOut: m.teamLines(P, F, 0, false, 1, 1).map((l) => l.map((p) => p.j)),
+  spells: [0, 9, 10, 11, 19, 20, 99].map((f) => m.spellAt([10, 20], f)),
+  noCuts: m.spellAt([], 5),
+  moves: [5, 10, 15, 20, 25].map((f) => m.moveAt([[10, 'LWB', 55.2], [20, null, 70.0]], f)),
+  segs: m.teamLines(P, F, 0, true, 1, 0).map((l) => m.lineSegments(l).map(([a, b]) => [a.x, a.y, b.x, b.y, !!b.seen])),
   bar: m.LONE_BAR,
   score: m.scoreAt([{t: 'goal', f: 5, team: 1}, {t: 'shot', f: 6, team: 0}, {t: 'goal', f: 9, team: 0},
                     {t: 'finder', f: 3, team: 0}], 8),
@@ -140,6 +287,9 @@ console.log(JSON.stringify({
     assert r["few"] == {"idx": [], "h": None}
     assert r["lines"] == [[2, 1], [4]]          # keeper left out; line 1 right (low y) to left; then line 2
     assert r["linesOut"] == [[2], [1]]          # without the ball the other shape; attacking -x, right is high y
+    assert r["later"] == [[2, 1]] and r["laterOut"] == [[4], [2, 1]]     # spell 1's lines; j4 off in spell 1 in poss
+    assert r["spells"] == [0, 0, 1, 1, 1, 2, 2] and r["noCuts"] == 0   # a cut frame starts its spell
+    assert r["moves"] == [None, [10, "LWB", 55.2], [10, "LWB", 55.2], None, None]
     # a line joins its players in order; a player alone in his line gets a bar across the pitch through him, dashed
     # like him when he's estimated (Ben, 18 Nov: a lone holding midfielder showed no line at all)
     assert r["segs"] == [[[0, -5, 0, 5, False]], [[0, -r["bar"], 0, r["bar"], False]]] and 2 <= r["bar"] <= 6
@@ -186,7 +336,7 @@ console.log(JSON.stringify(frames.map((f) => {
     const dir = team === 0 ? d.home_dir : -d.home_dir;
     const o = [...pos].filter(([j]) => d.players[j].team === team && !d.players[j].gk);
     const xs = o.map(([, q]) => q.x), ys = o.map(([, q]) => q.y), js = o.map(([j]) => j);
-    const lines = js.map((j) => d.players[j].line_out);
+    const lines = js.map((j) => m.lineOf(d.players[j], false, m.spellAt(d.spells[team], f)));
     res.teams.push({ js, hull: m.hull(xs, ys), deepest: m.backLine(xs, ys, dir, lines, 'deepest'),
                      roles: m.backLine(xs, ys, dir, lines, 'roles'),
                      vel: js.map((j) => m.velocityAt(store, d, f, j)) });
@@ -207,7 +357,8 @@ console.log(JSON.stringify(frames.map((f) => {
                 d = h.team_dir(team)
                 o = pos.set_index("j").loc[t["js"]]
                 assert G.hull(o.x, o.y) == t["hull"], (mid, f, team)
-                lines = [p["players"][j]["line_out"] for j in t["js"]]
+                sp = int(PS.spell_at(np.array(p["spells"][team], dtype=np.int64), f))
+                lines = [p["players"][j]["line_out"][sp] for j in t["js"]]
                 for how in ("deepest", "roles"):
                     idx, ht = G.back_line(o.x, o.y, d, lines=lines, how=how)
                     assert idx == t[how]["idx"], (mid, f, team, how)
@@ -284,7 +435,8 @@ def test_takeaways_give_the_drawn_back_line_and_block(cup):
         for team, tid, t in zip((0, 1), (m.home_id, m.away_id), facts):
             o = pos[(pos.team_id == tid) & ~pos.player_id.map(pl.gk).astype(bool)].sort_values("player_id")
             col = "line_in" if poss == tid else "line_out"
-            idx, ht = G.back_line(o.x, o.y, h.team_dir(team), lines=list(o.player_id.map(pl[col])), how=bl)
+            sp = int(PS.spell_at(np.array(W.spells(db, MID)[team], dtype=np.int64), fr))
+            idx, ht = G.back_line(o.x, o.y, h.team_dir(team), lines=[v[sp] for v in o.player_id.map(pl[col])], how=bl)
             assert t["back_line"] == pytest.approx(ht) and t["back_n"] == len(idx)
             assert (t["length"], t["width"]) == pytest.approx(G.block(o.x, o.y, h.team_dir(team)))
             assert t["has_ball"] == (poss == tid)

@@ -436,7 +436,8 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
     the ±0.2 s central difference, which *is* the cleaned vx/vy (median gap 0.01 m/s), so no new payload arrays;
   - **lines from the Formations reading**: `formation_detect.player_lines` (line_in, line_out per player; a player
     outside the ten kept roles takes the nearest kept role's line: 80 of 583 Cup outfielders). The payload's players
-    carry `gk`, `line_in`, `line_out`; a team uses its with-ball shape when it has the ball;
+    carry `gk`, `line_in`, `line_out`; a team uses its with-ball shape when it has the ball (18 Nov: lines are now
+    per spell, below; `player_lines` gives spell 0);
   - **honest estimated positions**: "seen only" hides them and a team with anyone hidden draws no team layer ("team
     layers incomplete, N not seen"); outlines and lines through an estimated player are dashed; the halo is 1 m per
     second unseen, capped 20 m, dashed when unknown, an assumption whose nearest published figure is Penn, Donnelly &
@@ -448,6 +449,26 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   - found on the way: the player's options were saved only on the next full run (a reload before one lost them);
     the fragment now calls `prefs.save()` when the player reports options (`test_nav`). `_node` sends its script on
     stdin (a real payload overflowed the Windows command line).
+- 2026-11-18, **shapes re-read after substitutions** (Ben, C2: "why isn't blue dm connected", then "re-read after
+  subs" and "anything else that needs re-reading after subs should be done too"):
+  - a player alone in his line draws a 4 m bar across the pitch (`lineSegments`); 13 of 80 match shapes have a line
+    of one by formation;
+  - **lines per spell** (`formation_detect.spell_lines`; a spell = an unchanged eleven, `positions.spell_cuts`, the
+    same cuts `match_frames` uses): spell 0 is the match shape (agrees with the Formations pitches); later spells
+    carry the lines (newcomers take a leaver's line, paired by spot; leavers wait in a pool until replaced) unless
+    the spell's own `match_lines` reading costs `SPELL_SWITCH` = 30% less (`lines_cost`). Why a margin: the same
+    eleven read twice keeps all ten lines only 45-67% of the time, so re-reading at every sub would move lines at
+    like-for-like changes. Under `MIN_SHAPE_FRAMES` in a context the lines carry over. Who's on comes from the
+    lineups, not in-play frames (half-time leaver and replacement are often 10 frames apart: an empty spell);
+  - the payload's `line_in`/`line_out` are lists per spell with `spells` (cut frames per team); the back line
+    ("roles") and the takeaways' drawn numbers use the frame's spell;
+  - hover: a player's role at the moment where his role over match time (`positions.match_windows`: the Position
+    section's 5-minute windows, all players of a match in one read, 0.4-1.4 s against 27 s per player) moved off his
+    match role ("LWB since 55'; LB over the match"), from the payload's `moves`;
+  - match report Formations: a "Shape after each change" table (`formation_ui.spell_changes`). The pitches stay
+    whole-match per phase (Ben, 16 Nov: shapes over short stretches were noise and the minutes didn't add up).
+  - Not changed: the takeaways' "usual" back line (the team's average over its matches) and the team report.
+- Gotcha (18 Nov): DuckDB returns `match_frames` rows in no fixed order; compare such tables after sorting.
 - Gotcha (17 Nov): the player lives in a shadow root (`st.components.v2`). From `javascript_tool`, find `.ps-player`
   by walking `shadowRoot`s; its state is `host.getRootNode().__psPlayer`. With the pane hidden, animation frames
   don't run: drive `draw()` through the speed slider's `input` event (it sends nothing to Python).

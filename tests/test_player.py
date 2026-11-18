@@ -25,6 +25,7 @@ def _payload(players=2):
         "id": "t", "fps": 10.0, "length": 105.0, "width": 68.0, "first": 100, "last": 104, "clock0": 0.0,
         "period": 1, "home_dir": 1, "chunk_len": 3, "teams": ["Home", "Away"],
         "players": [{"id": k, "team": k % 2, "number": k + 1, "name": f"P{k}"} for k in range(players)],
+        "spells": [[], []],
         "chunks": [_chunk(0, 100, 3, players), _chunk(1, 103, 2, players)],
         "strip": {"halves": [{"period": 1, "first": 100, "last": 104, "clock0": 0.0},
                              {"period": 2, "first": 200, "last": 203, "clock0": 2700.0}],

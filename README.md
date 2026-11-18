@@ -76,7 +76,7 @@ Checked against the football-analytics toolkit (`../../notes/toolkit.md`) before
 | databallpy, accessible-space, PitchAura | **Not used in the viewer.** These are pitch-control and space models; the viewer's control layer is a visual aid with no fitted parameters. They stay candidates for analyses (Cup idea D). |
 | ffmpeg via imageio-ffmpeg | For MP4 export (phase 4b), as a bundled binary so nothing is installed system-wide. |
 | Hadi Sotudeh's `analytics_cup_research` (MIT, research code, Nov 2025) | **Method reimplemented, code not used** (16 Nov 2026): position maps and templates (`football/positions.py`). His code reads SkillCorner's raw JSON row by row; here it runs on the cached positions, out of sample, with seen shares. |
-| SoccerCPD (research code, last commit 2023) | **Not used**: frame-by-frame role assignment and formation-change detection. Formations here are matched per unchanged-XI stretch instead (`football/formation_detect.py`); changes inside a stretch aren't found. |
+| SoccerCPD (research code, last commit 2023) | **Idea used, code not used** (18 Nov 2026): like its sessions, the match splits at every change of a team's eleven, and Playback's formation lines and the match report's "Shape after each change" are re-read per spell when the new players fit another shape clearly better (`formation_detect.spell_lines`). Its change-point detection inside a session and frame-by-frame role assignment aren't used. |
 | scipy `linear_sum_assignment` | **Used** to match players to formation template spots (Hungarian algorithm). |
 
 ## Tools
@@ -123,7 +123,9 @@ Everything pitchside draws on, directly or indirectly. Anything shown publicly f
 - **Formations from tracking by matching average shapes to templates**: after Bialkowski, Lucey, Carr, Yue, Sridharan
   & Matthews 2014, "Large-scale analysis of soccer matches using spatiotemporal tracking data" (IEEE ICDM), and Shaw &
   Glickman 2019, "Dynamic analysis of team strategy in professional football" (Barca Sports Analytics Summit).
-  SoccerCPD (Kim et al. 2022, KDD) is the reference for formation changes within a match, not used.
+  SoccerCPD (Kim, Kim, Chung, Kim, Ko & Yoon 2022, "SoccerCPD: Formation and Role Change-Point Detection in Soccer
+  Matches Using Spatiotemporal Tracking Data", KDD): splitting a match into sessions at substitutions, which
+  `formation_detect.spell_lines` follows to re-read shapes after each change; its change-point detection isn't used.
 - **Split-half reliability with the Spearman-Brown step-up** (role-score weights): standard psychometrics (Spearman
   1910; Brown 1910).
 - **Intervals**: exact Poisson (Garwood 1936) and Wilson score (Wilson 1927) intervals, Student's t.

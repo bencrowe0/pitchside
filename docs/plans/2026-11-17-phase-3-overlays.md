@@ -26,7 +26,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** C2 feedback: lone-player line bar done; Q2 (lines after subs) asked
+- **Now:** C2 feedback: task 8.1 done (re-read after subs); waiting on Ben's look
 - **Last done:** task #8: suite 182 passed, browser look, docs (4210b21)
 - **Next:** Ben's feedback on round A (fixes first), then task #9 (round B: library check, Voronoi, smooth control)
 - **Uncommitted:** none
@@ -47,6 +47,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 6 | Agreement and speed checks (node, browser) | 30 min | done | 30aac06 |
 | 7 | Takeaways follow the layers | 20 min | done | cff2e5e |
 | 8 | Browser look, docs, full suite, commit (C2) | 30 min | done | 4210b21 |
+| 8.1 | C2 fixes: lone-player bar; lines, back line, takeaways, hover role and a match report table re-read after substitutions | 60 min | done | |
 | 9 | Round B: space control (detailed when it starts) | 120 min | todo | |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
@@ -228,8 +229,9 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 ## Open questions
 
 - **Q1** Space-control colours — Ben, at round B's try; blocks nothing in round A.
-- **Q2** (C2 feedback, 18 Nov) Formation lines after substitutions: keep one shape per match (the Formations
-  section's), or re-read each team's lines per spell of an unchanged eleven? Ben's call (changes what the layer shows).
+- **Q2** (C2 feedback, 18 Nov) Formation lines after substitutions: keep one shape per match, or re-read per spell?
+  **Answered** (Ben, 18 Nov): "re-read after subs", and "anything else that needs re-reading after subs should be
+  done too". Built as task 8.1.
 
 ## Decision log
 
@@ -265,6 +267,22 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
   13 of 80 match shapes have a one-player line by formation (lone strikers in 4-2-3-1, 5-4-1, 4-5-1, 3-4-2-1), and
   substitutions make more · reverse: return `[]` for a one-player line in `lineSegments`.
 
+- 2026-11-18 · lines after substitutions (Q2, Ben: re-read) · per spell, with the match shape for spell 0 and a 30%
+  cost margin (`SPELL_SWITCH`) before a spell's own reading replaces the carried lines · the same eleven read twice
+  keeps all ten lines only 45-67% of the time (first spells of 80 team-match contexts: 2-minute chunks, 4-minute,
+  halves), so plain re-reading would move lines at like-for-like subs; at 30% the same eleven switches in 4%, 5%,
+  12.5% of those comparisons. Result: of 248 later spell-contexts, 74 re-read, 93 kept, 81 too short · reverse:
+  `SPELL_SWITCH = 0` (always re-read) or return spell 0's lines for every spell.
+- 2026-11-18 · what else is re-read after subs · the back line ("roles") and takeaways (use the spell's lines); the
+  hover role (from the Position section's role over match time, `positions.match_windows`); a "Shape after each
+  change" table in the match report Formations · not re-read: the Formations pitches (whole match per phase: Ben,
+  16 Nov, short stretches were noise and minutes didn't add up), the "usual" back line (an average over matches), the
+  team report · reverse: drop `moves` from the payload, drop the table.
+- 2026-11-18 · newcomers' lines · a newcomer takes the line of the player he replaced (paired by spot when several
+  change at once; leavers not yet replaced wait in a pool), the hypothesis "shape unchanged" that a re-read must beat ·
+  the 17 Nov nearest-role rule put Brisbane's #17 in a back five while he played level with #8 · reverse: pair by
+  nearest role spot again.
+
 ## Progress log
 
 - 2026-11-17 16:52 · #1 started
@@ -285,6 +303,13 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-17 17:19 · #8 finished — suite 182 passed; browser look; docs; C2 to Ben
 
 ## Findings
+
+- 18 Nov, task 8.1: spells without any in-play frames exist (6 team-matches): at half-time a leaver's last frame and
+  his replacement's first are 10 frames apart. Who's on per spell comes from the lineups, and leavers wait in a pool
+  for their replacement; the tests caught the first version handing those newcomers no line.
+- 18 Nov, task 8.1: Brisbane (1874553) without the ball now reads 4-2-3-1 → 5-4-1 (#17 on, 54:37) → 3-4-3 (#7, #10
+  on, 68:18; back three #4 #15 #21, #3 #8 #17 #26 across midfield) → 5-4-1 (81:27). `match_windows` gives the same
+  windows as `player_windows` (tests), 1.4 s for the match against 27 s player by player.
 
 - 18 Nov, C2 (Ben: "why isn't blue dm connected"): match 1874553, 2nd half, Brisbane without the ball. Their match
   shape out of possession is 4-2-3-1 (LCM #8 Shour and RCM #6 Caletti in line 2). #17 Van Der Saag replaced #6 at frame

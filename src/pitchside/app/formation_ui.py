@@ -26,6 +26,35 @@ def _keys(split: str) -> tuple[list[str], list[str]]:
     return FD.IN_KEYS[1:4], FD.OUT_KEYS[1:4][::-1]    # build-up -> finish; low -> high block (Ben, 16 Nov)
 
 
+HOW = {"match": "", "re-read": "", "kept": " (kept)", "short": " (kept: too short to read)"}
+
+
+def spell_changes(db, team_id: int, mid: int, names: dict) -> pd.DataFrame:
+    """One row per spell of the team's eleven (`formation_detect.spell_lines`): match clock, who came on and off,
+    and the shape with and without the ball, marked where the lines carried over rather than re-read."""
+    from pitchside.football import window as W
+    sp, _ = FD.spell_lines(db, int(team_id), int(mid))
+    rows, held = [], ([], [])
+    for spell, g in sp.groupby("spell"):
+        r = g.set_index("key")
+        first = r.iloc[0]
+        ons, offs = held[0] + list(first.on), held[1] + list(first.off)
+        if spell and not g.frames.any() and spell < sp.spell.max():
+            held = (ons, offs)          # no play in it (a leaver and his replacement a few frames apart): fold on
+            continue
+        held = ([], [])
+        h = W.half_of(db, int(mid), int(first.f0)) if spell else None
+        on = ", ".join(names.get(p, str(p)) for p in ons if p not in offs)
+        off = ", ".join(names.get(p, str(p)) for p in offs if p not in ons)
+        shape = {k: (f"{r.at[k, 'formation']}{HOW[r.at[k, 'how']]}" if r.at[k, 'formation'] else "not read")
+                 for k in ("In possession", "Out of possession")}
+        rows.append({"From": "kick-off" if not spell else (h.clock(int(first.f0)) if h else "half-time"),
+                     "Change": "starting eleven" if not spell else " / ".join(
+                         x for x in (f"on: {on}" if on else "", f"off: {off}" if off else "") if x),
+                     "With the ball": shape["In possession"], "Without the ball": shape["Out of possession"]})
+    return pd.DataFrame(rows, columns=["From", "Change", "With the ball", "Without the ball"])
+
+
 def render(db, chart, team_id: int, team: str, mids: tuple, sample: str, players: pd.DataFrame, length: float,
            width: float, split: str, focus: int | None, colours: tuple[str, str], match_labels: dict,
            wkey: str, one_match: bool = False) -> None:
@@ -83,6 +112,17 @@ def render(db, chart, team_id: int, team: str, mids: tuple, sample: str, players
                                                          + ("third" if split.startswith("Ball") else "phase")
                                                          + " (by minutes), then each match"), hover),
                   f"prog_{word}_{split}_{wkey}{len(mids)}", notes=notes)
+
+    if one_match:
+        changes = spell_changes(db, int(team_id), int(mids[0]), names)
+        if len(changes) > 1:
+            UI.heading("Shape after each change", "with and without the ball, read for the players on the pitch "
+                       "(Playback's formation lines follow it)")
+            st.dataframe(changes, hide_index=True, width="stretch", height=35 * (len(changes) + 1) + 3)
+            st.caption("The pitches below are the whole match. After each substitution the lines carry over (a "
+                       "substitute takes the line of the player he replaced) unless the new players' own average "
+                       "spots fit a shape clearly better: the same eleven read twice often differs, so a small "
+                       "difference isn't taken as a change. Under 2 minutes in a context is too short to read.")
 
     # 2. the ten roles in each phase or third ---------------------------------------------------------------------
     rank = {"Most common shape": 0, "2nd most common": 1}.get(view)

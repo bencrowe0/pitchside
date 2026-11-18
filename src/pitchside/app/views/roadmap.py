@@ -113,6 +113,9 @@ PHASES = [
         "estimated players (an assumption, says so), a scoreboard, the camera view; 'Seen only' hides estimated "
         "players and a team with anyone hidden says 'incomplete' instead of drawing a false shape. A line under the "
         "player says what each layer shows; with the back line or block on, the takeaways give the drawn numbers.",
+        "After your first look (18 Nov): a player alone in his line gets a short bar; formation lines, the back line, "
+        "the takeaways and the hover role are re-read after each substitution when the new eleven plays another "
+        "shape; the match report's Formations lists the shape after each change.",
         "Next: round B (Voronoi and smooth space control; you pick the colours), then round C (facing, vision "
         "cones, typical-shape ghost, camera follow, vertical pitch).",
         "Tick any of: trails, formation lines (the same lines as the Formations pitches), back line (two "

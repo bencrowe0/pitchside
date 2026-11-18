@@ -93,6 +93,24 @@ def spells(lineups: pd.DataFrame, last_frame: int) -> dict[int, np.ndarray]:
     return out
 
 
+@R._memo
+def spell_cuts(db, mid: int) -> dict[int, np.ndarray]:
+    """`spells` for match `mid`: per team, the frames where its eleven changed. The last frame is the last in-play
+    frame with an outfield player placed, as in `match_frames` (a player leaving on it starts no spell)."""
+    last = db.df(f"""
+        SELECT max(p.frame) AS f FROM positions p JOIN frames f ON f.match_id = p.match_id AND f.frame = p.frame
+        JOIN lineups l ON l.match_id = p.match_id AND l.player_id = p.player_id
+        WHERE p.match_id = {int(mid)} AND f.possession_team_id IS NOT NULL AND NOT l.is_goalkeeper
+          AND p.x_s IS NOT NULL AND p.y_s IS NOT NULL""").f.iloc[0]
+    lu = db.df(f"SELECT team_id, player_id, start_frame, end_frame FROM lineups WHERE match_id = {int(mid)}")
+    return spells(lu, int(last)) if pd.notna(last) else {}
+
+
+def spell_at(cuts: np.ndarray, frame) -> np.ndarray:
+    """The spell number of each frame: how many of the team's cuts come at or before it."""
+    return np.searchsorted(cuts, np.asarray(frame), side="right")
+
+
 def match_frames(db, mid: int) -> pd.DataFrame:
     """Every outfield player in every in-play frame of the match, in his team's attacking frame, with his grid cell,
     his position relative to the team's centre, the team's phase, the ball zone and the spell."""
@@ -121,12 +139,10 @@ def match_frames(db, mid: int) -> pd.DataFrame:
     df["cell"] = grid_cells(df.rx.to_numpy(), df.ry.to_numpy())
     zone = np.floor((df.bx / m.length + 0.5) * N_ZONES)
     df["zone"] = zone.clip(0, N_ZONES - 1).astype("Int64")       # NA where the ball position is missing
-    lu = db.df(f"SELECT team_id, player_id, start_frame, end_frame FROM lineups WHERE match_id = {int(mid)}")
-    cuts = spells(lu, int(df.frame.max()))
     df["spell"] = 0
-    for tid, c in cuts.items():
+    for tid, c in spell_cuts(db, mid).items():
         sel = df.team_id == tid
-        df.loc[sel, "spell"] = np.searchsorted(c, df.loc[sel, "frame"].to_numpy(), side="right")
+        df.loc[sel, "spell"] = spell_at(c, df.loc[sel, "frame"].to_numpy())
     df["match_id"] = int(mid)
     return df
 
@@ -342,58 +358,36 @@ SWITCH_GAP = 0.05         # Hellinger: another role must be this much closer tha
 SWITCH_RUN = 2            # ...for this many windows in a row (10 minutes) to count as a move
 
 
-@R._memo
-def player_windows(db, player_id: int) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """A player's role window by window: each `WINDOW_MIN` minutes of each match, his position map is matched to the
-    role templates (whole-match templates, Hellinger distance, as `assign`). A window keeps the player's role for
-    the whole match (`assigned`) unless at least `SWITCH_RUN` windows in a row read as the same other role, each by a
-    clear margin (`SWITCH_GAP` closer than his match role). Why (Ben, 16 Nov): with every window labelled on its own,
-    Halloran (LW and RW on the team sheet) showed 10 minutes at CF from two windows ten minutes apart, each a near
-    call against LF/LW; a real move (right wing to left at half-time) lasts longer than a window. Returns (windows: match_id, window, start_min, end_min, role, raw_role, dist, dist2, frames;
-    frames: match_id, frame, minute, x, y, in_poss, window, role), every 5th in-play frame, attacking frame."""
-    from .formations import SLOT_LABEL
-    c = cell_counts(db)
-    mids = sorted(int(m) for m in c[c.player_id == int(player_id)].match_id.unique())
-    tmpl = assigned(db)[1]
-    tmpl = tmpl[tmpl.state == "all"]
-    tq = tmpl[CELLS].to_numpy(dtype=float)
-    roles = list(tmpl.role)
-    a = assigned(db)[0]
-    mrole = a[(a.state == "all") & (a.player_id == int(player_id))].set_index("match_id").best.to_dict()
-    wins, frames = [], []
-    for mid in mids:
-        f = match_frames(db, mid)
-        f = f[f.player_id == int(player_id)]
-        if f.empty:
+def _window_rows(f: pd.DataFrame, mid: int, mr, tq: np.ndarray, roles: list) -> list[dict]:
+    """One player's windows in one match (`f`: his `match_frames` rows with `minute` and `window`), each matched to
+    the role templates, against his whole-match role `mr`."""
+    rows = []
+    for w, g in f.groupby("window"):
+        if len(g) < WINDOW_MIN_FRAMES:
             continue
-        clock = db.df(f"SELECT frame, period, period_time_s FROM frames WHERE match_id = {int(mid)}")
-        f = f.merge(clock, on="frame", how="left")
-        f["minute"] = f.period_time_s / 60 + 45 * (f.period - 1)
-        f["window"] = (f.minute // WINDOW_MIN).astype("Int64")
-        for w, g in f.groupby("window"):
-            if len(g) < WINDOW_MIN_FRAMES:
-                continue
-            counts = g.cell.value_counts().reindex(CELLS, fill_value=0).to_numpy(dtype=float)
-            d = hellinger((counts / counts.sum())[None, :], tq)[0]
-            o = np.argsort(d)
-            mr = mrole.get(mid, roles[o[0]])
-            d_match = float(d[roles.index(mr)]) if mr in roles else float(d[o[0]])
-            wins.append({"match_id": mid, "window": int(w), "start_min": float(g.minute.min()),
-                         "end_min": float(g.minute.max()), "raw_role": roles[o[0]], "match_role": mr,
-                         "second": roles[o[1]], "dist": float(d[o[0]]), "dist2": float(d[o[1]]),
-                         "gap": d_match - float(d[o[0]]), "frames": int(len(g))})
-        frames.append(f[f.frame % 5 == 0][["frame", "minute", "x", "y", "in_poss", "window", "cell"]].assign(match_id=mid))
-    w = pd.DataFrame(wins)
-    if w.empty:
-        return w, pd.DataFrame()
+        counts = g.cell.value_counts().reindex(CELLS, fill_value=0).to_numpy(dtype=float)
+        d = hellinger((counts / counts.sum())[None, :], tq)[0]
+        o = np.argsort(d)
+        m = mr if isinstance(mr, str) else roles[o[0]]
+        d_match = float(d[roles.index(m)]) if m in roles else float(d[o[0]])
+        rows.append({"match_id": mid, "window": int(w), "start_min": float(g.minute.min()),
+                     "end_min": float(g.minute.max()), "f0": int(g.frame.min()), "f1": int(g.frame.max()),
+                     "raw_role": roles[o[0]], "match_role": m, "second": roles[o[1]], "dist": float(d[o[0]]),
+                     "dist2": float(d[o[1]]), "gap": d_match - float(d[o[0]]), "frames": int(len(g))})
+    return rows
+
+
+def _settle(w: pd.DataFrame, keys=("match_id",)) -> pd.DataFrame:
+    """A window keeps the whole-match role unless SWITCH_RUN windows in a row read as the same other role by a clear
+    margin; roles under football names."""
+    from .formations import SLOT_LABEL
     w["role"] = w.match_role
     clear = (w.raw_role != w.match_role) & (w.gap >= SWITCH_GAP)
-    for _, g in w.groupby("match_id"):
+    for _, g in w.groupby(list(keys)):
         g = g.sort_values("window")
         run: list = []
         for i in list(g.index) + [None]:
-            same = i is not None and clear[i] and run and w.at[run[-1], "raw_role"] == w.at[i, "raw_role"] \
-                and w.at[i, "window"] == w.at[run[-1], "window"] + 1
+            same = i is not None and clear[i] and run and w.at[run[-1], "raw_role"] == w.at[i, "raw_role"]                 and w.at[i, "window"] == w.at[run[-1], "window"] + 1
             if same:
                 run.append(i)
                 continue
@@ -402,9 +396,72 @@ def player_windows(db, player_id: int) -> tuple[pd.DataFrame, pd.DataFrame]:
             run = [i] if i is not None and clear[i] else []
     for col in ("role", "raw_role", "second", "match_role"):
         w[col] = w[col].map(lambda r: SLOT_LABEL.get(r, r))
+    return w
+
+
+def _clocked(db, mid: int, f: pd.DataFrame) -> pd.DataFrame:
+    clock = db.df(f"SELECT frame, period, period_time_s FROM frames WHERE match_id = {int(mid)}")
+    f = f.merge(clock, on="frame", how="left")
+    f["minute"] = f.period_time_s / 60 + 45 * (f.period - 1)
+    f["window"] = (f.minute // WINDOW_MIN).astype("Int64")
+    return f
+
+
+def _templates(db) -> tuple[np.ndarray, list]:
+    tmpl = assigned(db)[1]
+    tmpl = tmpl[tmpl.state == "all"]
+    return tmpl[CELLS].to_numpy(dtype=float), list(tmpl.role)
+
+
+@R._memo
+def player_windows(db, player_id: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """A player's role window by window: each `WINDOW_MIN` minutes of each match, his position map is matched to the
+    role templates (whole-match templates, Hellinger distance, as `assign`). A window keeps the player's role for
+    the whole match (`assigned`) unless at least `SWITCH_RUN` windows in a row read as the same other role, each by a
+    clear margin (`SWITCH_GAP` closer than his match role). Why (Ben, 16 Nov): with every window labelled on its own,
+    Halloran (LW and RW on the team sheet) showed 10 minutes at CF from two windows ten minutes apart, each a near
+    call against LF/LW; a real move (right wing to left at half-time) lasts longer than a window. Returns (windows: match_id, window, start_min, end_min, f0, f1, role, raw_role, dist, dist2, frames;
+    frames: match_id, frame, minute, x, y, in_poss, window, role), every 5th in-play frame, attacking frame."""
+    c = cell_counts(db)
+    mids = sorted(int(m) for m in c[c.player_id == int(player_id)].match_id.unique())
+    tq, roles = _templates(db)
+    a = assigned(db)[0]
+    mrole = a[(a.state == "all") & (a.player_id == int(player_id))].set_index("match_id").best.to_dict()
+    wins, frames = [], []
+    for mid in mids:
+        f = match_frames(db, mid)
+        f = f[f.player_id == int(player_id)]
+        if f.empty:
+            continue
+        f = _clocked(db, mid, f)
+        wins += _window_rows(f, mid, mrole.get(mid), tq, roles)
+        frames.append(f[f.frame % 5 == 0][["frame", "minute", "x", "y", "in_poss", "window", "cell"]].assign(match_id=mid))
+    w = pd.DataFrame(wins)
+    if w.empty:
+        return w, pd.DataFrame()
+    w = _settle(w)
     fr = pd.concat(frames, ignore_index=True)
     fr = fr.merge(w[["match_id", "window", "role"]], on=["match_id", "window"], how="left")
     return w, fr
+
+
+@R._memo
+def match_windows(db, mid: int) -> pd.DataFrame:
+    """`player_windows`' windows for every outfield player of one match at once (one `match_frames` read, not one
+    per player and match: 0.4 s against 27 s for a match's 34 players, 18 Nov), with player_id. Playback's hover
+    names a player's role at the moment from it."""
+    f = match_frames(db, mid)
+    if f.empty:
+        return pd.DataFrame()
+    f = _clocked(db, mid, f)
+    tq, roles = _templates(db)
+    a = assigned(db)[0]
+    mrole = a[(a.state == "all") & (a.match_id == int(mid))].set_index("player_id").best.to_dict()
+    rows = []
+    for pid, g in f.groupby("player_id"):
+        rows += [dict(r, player_id=int(pid)) for r in _window_rows(g, int(mid), mrole.get(pid), tq, roles)]
+    w = pd.DataFrame(rows)
+    return _settle(w, keys=("match_id", "player_id")) if len(w) else w
 
 
 def positions_played(windows: pd.DataFrame, min_share: float = 0.1) -> pd.DataFrame:

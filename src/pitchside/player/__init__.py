@@ -55,8 +55,12 @@ PAYLOAD_KEYS = {
     "chunk_len": "frames per chunk; chunk k starts at first + k * chunk_len",
     "teams": "[home name, away name]",
     "players": "p dicts: id, team (0 home, 1 away), number, name; optional role, match_role, gk (a goalkeeper), "
-               "line_in and line_out (his line in the team's shape with and without the ball, 1 = back line, up to "
-               "MAX_LINES; null for a goalkeeper or where not read)",
+               "line_in and line_out (his line in the team's shape with and without the ball in each spell of his "
+               "team, one entry per spell: 1 = back line, up to MAX_LINES; null where he wasn't on, for a goalkeeper "
+               "or where not read), moves ([[first frame, role or null, match minute]]: his role over match time "
+               "where it left his match role; null = back to it)",
+    "spells": "[home, away]: the frames where each team's eleven changed; a frame's spell is how many come at or "
+              "before it",
     "chunks": "[{k, data}] in order of k; data is the chunk as a JSON string: {k, f0, n, p, x, y, seen, unseen, "
               "speed, ball, cam}; ball rows are [x, y, z, seen] or null",
     "strip": "the whole match: {halves: [{period, first, last, clock0}], runs: [[f0, f1, kind]] covering each half, "
@@ -127,14 +131,23 @@ def check_payload(p: dict[str, Any]) -> None:
         _fail(f"first frame {p['first']} is after last {p['last']}")
     if p["home_dir"] not in (1, -1) or len(p["teams"]) != 2:
         _fail("home_dir must be 1 or -1, with two team names")
+    if len(p["spells"]) != 2 or any(not isinstance(c, list) or c != sorted(set(c)) for c in p["spells"]):
+        _fail("spells must be two lists of frames, each in order")
     if not p["players"]:
         _fail("needs at least one player")
     for pl in p["players"]:
         if pl.get("team") not in (0, 1) or "id" not in pl:
             _fail(f"player entry {pl!r} needs an id and team 0 or 1")
-        if not all(pl.get(k) is None or (isinstance(pl[k], int) and 1 <= pl[k] <= MAX_LINES)
+        n_sp = len(p["spells"][pl["team"]]) + 1
+        if not all(pl.get(k) is None or isinstance(pl[k], list) and len(pl[k]) == n_sp
+                   and all(v is None or (isinstance(v, int) and 1 <= v <= MAX_LINES) for v in pl[k])
                    for k in ("line_in", "line_out")) or not isinstance(pl.get("gk", False), bool):
-            _fail(f"player entry {pl!r}: line_in/line_out must be 1-{MAX_LINES} or null, gk true/false")
+            _fail(f"player entry {pl!r}: line_in/line_out must list {n_sp} spells of 1-{MAX_LINES} or null, "
+                  "gk true/false")
+        mv = pl.get("moves", [])
+        if not isinstance(mv, list) or any(not (isinstance(e, list) and len(e) == 3 and isinstance(e[0], int)
+                                                and (e[1] is None or isinstance(e[1], str))) for e in mv)                 or [e[0] for e in mv] != sorted({e[0] for e in mv}):
+            _fail(f"player entry {pl!r}: moves must be [first frame, role or null, minute] in frame order")
     ks = []
     for item in p["chunks"]:
         c = json.loads(item["data"])
