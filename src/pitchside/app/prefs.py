@@ -16,7 +16,9 @@ from pitchside.app import state
 from pitchside.app.widgets import NOT_SETTABLE, PERSIST_PREFIXES
 
 LOADED, LAST = "prefs__loaded", "prefs__last"
-SKIP = ("__ed_", "__find", "csv_", "dl_", "ch_", "nav__")
+# Not saved: one-off widget state, and Playback's marker types and layers, which open as the player's defaults every
+# session (Ben, 18 Nov: "default to this setup on open": goals only, camera view only); they hold within a session.
+SKIP = ("__ed_", "__find", "csv_", "dl_", "ch_", "nav__", "rp_pb_types_", "rp_pb_layers_")
 
 
 def _path() -> Path:

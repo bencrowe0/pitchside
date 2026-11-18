@@ -25,6 +25,7 @@ import pandas as pd
 
 from . import facing as FA
 from . import frames as FR
+from . import pose as PO
 from . import report as R
 
 CHUNK_S = 30
@@ -383,12 +384,17 @@ def _line(v) -> int | None:
     return None if v is None else int(v)
 
 
+# What a payload may weigh: the chunks around the playhead (17 Nov), and with a clicked player's body pose 650 KB
+# (Ben, 18 Nov: his pose took the worst pose-match payload from 566 to 639 KB). Tests check every window of every half.
+CAP, CAP_WITH_POSE = 600_000, 650_000
+
+
 def payload(db, mid: int, period: int, around: int, *, version: str, seek: dict | None, opts: dict,
-            style: dict, extra_markers: list | None = None) -> dict:
+            style: dict, extra_markers: list | None = None, pose_player: int | None = None) -> dict:
     """The player's payload (`pitchside.player.PAYLOAD_KEYS`) for one half, with the chunks around frame `around`.
     `version` names the data (the source's cache fingerprint) so the player never mixes chunks from two versions.
     `extra_markers` (the event finder's `playlist`) join the strip's markers in frame order; the cached strip itself
-    is never changed."""
+    is never changed. `pose_player`: the clicked player, whose body pose rides along where the match has it."""
     strip = strip_data(db, mid)
     if extra_markers:
         strip = {**strip, "markers": sorted(strip["markers"] + list(extra_markers), key=lambda x: x["f"])}
@@ -406,6 +412,7 @@ def payload(db, mid: int, period: int, around: int, *, version: str, seek: dict 
                     for r in pl.itertuples()],
         "spells": spells(db, mid),
         "chunks": [{"k": k, "data": chunk_json(db, mid, period, k)} for k in chunks_around(h, around)],
+        "pose": PO.chunks(db, mid, [(k, *h.chunk_range(k)) for k in chunks_around(h, around)], pose_player),
         "strip": strip, "seek": seek, "opts": opts, "style": style,
         "facing": FA.table_payload(FA.miss_table(db)) if FA.has_facing(db) else None,
     }

@@ -125,8 +125,9 @@ PHASES = [
         "Built 18 Nov, to try (round C, first part): 'Facing' (a half-ring on each dot: bright where body pose "
         "measured it, on 2 matches; faint where estimated from his run or the ball, a rule that misses by a median "
         "22°), 'Vision' (the clicked player's field of view, else the one nearest the ball: Wide Open Gazes' model, "
-        "wider where his facing is a guess; ±60° or ±90°), and a body pose skeleton under the action bar when you "
-        "click a player on the 2 pose matches.",
+        "wider where his facing is a guess; ±60° or ±90°), and, when you click a player on the 2 pose matches, his "
+        "body pose in a panel right of the pitch that moves with playback; drag it to turn it. After your first "
+        "look: vision drawn exactly, Playback opens with goals and the camera view only.",
         "Next: the typical-shape ghost, the phase of play on the scoreboard, camera follow, vertical pitch.",
         "Tick any of: trails, formation lines (the same lines as the Formations pitches), back line (two "
         "definitions), block outline, velocity arrows, facing, vision cones, camera footprint, Voronoi or smooth "

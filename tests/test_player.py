@@ -34,7 +34,7 @@ def _payload(players=2):
                                "p": 1},
                               {"f": 201, "t": "goal", "team": 1, "label": "#2 P1, goal, 45:00", "a": None, "f1": 221,
                                "p": 2}]},
-        "seek": {"frame": 102, "token": 1}, "opts": dict(P.DEFAULT_OPTS), "facing": None,
+        "seek": {"frame": 102, "token": 1}, "opts": dict(P.DEFAULT_OPTS), "facing": None, "pose": None,
         "style": {k: "#000" for k in P.STYLE_KEYS} | {"teams": ["#33BBEE", "#EE7733"],
                                                        "neutral": ["#C8D0DC", "#000000"]},
     }
@@ -459,8 +459,11 @@ def test_the_component_mounts_reruns_and_draws_every_layer(cup):
     mid = 1996435                                  # a body pose match: real facing in its chunks
     h = W.halves(db, mid)[1]
     opts = dict(P.DEFAULT_OPTS, layers=list(P.LAYERS))
+    pid = int(db.df(f"SELECT player_id FROM positions WHERE match_id = {mid} AND frame = {h.first + 9000} "
+                    "AND detected LIMIT 1").player_id.iloc[0])
     p = W.payload(db, mid, 1, h.first + 9000, version="t", seek={"frame": h.first + 9000, "token": 1}, opts=opts,
-                  style=style.player_style())
+                  style=style.player_style(), pose_player=pid)          # with a pose stream: the skeleton panel draws
+    assert p["pose"] is not None
     r = _node(FAKE_DOM + """
 const p = %s, sent = [];
 const host = fake('host'), parent = { querySelector: () => host };     // one host: reruns reuse its elements
@@ -472,8 +475,17 @@ for (const space of ['smooth', 'influence', 'voronoi']) {
   s.opts = { ...s.opts, space, project: space !== 'influence', seen_only: space === 'voronoi', fov: 90 };
   m.default(comp({ ...p, opts: { ...p.opts, space } }));
 }
-s.selected = 3; s.pos += 7;
+s.selected = 3; s.pos += 7; s.skelYaw = 1.2;
 m.default(comp(p));
+m.default(comp({ ...p, pose: null }));               // the panel goes when no player is picked
 console.log(JSON.stringify({ draws: s.drawMs.length, id: s.id }));
 """ % _json.dumps(p))
-    assert r["draws"] >= 5 and r["id"] == p["id"]
+    assert r["draws"] >= 6 and r["id"] == p["id"]
+
+
+def test_playback_opens_with_goals_and_the_camera_view():
+    """Ben, 18 Nov: "default to this setup on open": goals only, camera view only, every new session (not saved)."""
+    from pitchside.app import prefs
+    assert P.DEFAULT_OPTS["types"] == ["goal"] and P.DEFAULT_OPTS["layers"] == ["camera"]
+    assert not prefs.wanted("rp_pb_types_cup") and not prefs.wanted("rp_pb_layers_cup")
+    assert prefs.wanted("rp_pb_space_cup") and prefs.wanted("rp_pb_lead_cup")      # other choices still kept

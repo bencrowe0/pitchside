@@ -74,7 +74,7 @@ def test_the_largest_payload_with_facing_stays_under_its_cap(cup):
     for mid in POSE:
         for period, h in W.halves(db, mid).items():
             s = [len(W.chunk_json(db, mid, period, k)) for k in range(h.n_chunks)]
-            assert max(sum(s[i:i + 3]) for i in range(max(1, len(s) - 2))) < 600_000, (mid, period)
+            assert max(sum(s[i:i + 3]) for i in range(max(1, len(s) - 2))) < W.CAP, (mid, period)
 
 
 def test_chunks_carry_real_facing_on_the_pose_matches_only(cup):
@@ -110,27 +110,19 @@ def test_the_payload_carries_the_table_and_stays_under_its_cap(cup):
 
 
 def test_vision_follows_the_published_field_of_view():
-    """Wide Open Gazes' field of view: inside the wedge, distance and angle off the facing fade it, more so at speed;
-    nothing behind; the facing's uncertainty widens it. The player stands on a row centre (y 0.5), so that row is his
-    facing line (θ = 0)."""
-    L, Wd = 105.0, 68.0
-    g = F.vision_grid(0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 60, L, Wd)
-    from pitchside.football.geometry import grid_centres
-    xs, ys, _, _ = grid_centres(L, Wd)               # 105 m: column centres on whole metres; rows on .5
-    r0 = int(np.argmin(np.abs(ys - 0.5)))
-    ahead = g[r0, xs > 0]
-    assert g.max() == pytest.approx(1) and (np.diff(ahead) < 0).all()            # fades with distance ahead
-    assert (g[:, xs < -1] == 0).all()                                          # nothing behind (120° wedge)
-    c30, c1 = int(np.argmin(np.abs(xs - 30))), int(np.argmin(np.abs(xs - 1)))
-    assert (xs[c30], xs[c1]) == (30, 1)
-    want = np.exp(-0.1 * (30 / 75) ** 2) / np.exp(-0.1 * (1 / 75) ** 2)           # c_r = 0.1 standing still
-    assert g[r0, c30] / g[r0, c1] == pytest.approx(want, rel=1e-9)
-    fast = F.vision_grid(0.0, 0.5, 0.0, 8.0, 0.0, 0.0, 60, L, Wd)
-    assert fast[r0, c30] < g[r0, c30]                                          # at speed it fades sooner
-    off = int(np.argmin(np.abs(ys - 15.5)))                                   # 15 m off the line at 30 m: ~26°
-    wide = F.vision_grid(0.0, 0.5, 0.0, 0.0, 30.0, 40.0, 60, L, Wd)
-    assert wide[off, c30] > g[off, c30] and (wide[:, xs < -1] > 0).any()       # uncertainty widens it
-    assert (F.vision_grid(0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 90, L, Wd)[:, xs < -1] == 0).all()   # ±90: still none behind
+    """Wide Open Gazes' field of view: 1 where he stands looking straight on; distance and angle off the facing fade
+    it, more so at speed; nothing outside the wedge; the facing's uncertainty widens it."""
+    v = lambda d, th, speed=0.0, sigma=0.0, p80=0.0, fov=60: float(F.vision_at(d, th, speed, sigma, p80, fov))  # noqa: E731
+    assert v(0, 0) == 1
+    assert v(30, 0) == pytest.approx(np.exp(-0.1 * (30 / 75) ** 2))           # c_r = 0.1 standing still
+    assert v(30, 0, speed=8) == pytest.approx(np.exp(-2.1 * (30 / 75) ** 2))   # c_r = 0.25 x 8 + 0.1 at 8 m/s
+    ca = 0.2
+    assert v(0, 0.5) == pytest.approx(np.exp(-0.25 / (2 * 0.16 / (2 * ca))))   # angular Gaussian, variance 0.4²/(2 c_a)
+    assert v(30, np.radians(61)) == 0 and v(30, np.radians(89), fov=90) > 0 and v(30, np.radians(91), fov=90) == 0
+    assert v(30, np.radians(45), sigma=30) > v(30, np.radians(45))             # a spread facing widens it
+    assert v(30, np.radians(80), p80=40) > 0 == v(30, np.radians(80))          # and its 80% arc widens the wedge
+    ahead = F.vision_at(np.arange(0, 100, 5.0), 0.0, 0.0, 0.0, 0.0, 60)
+    assert (np.diff(ahead) < 0).all()                                          # fades with distance
 
 
 def test_the_player_shares_the_vision_settings():
@@ -151,8 +143,8 @@ console.log(JSON.stringify({
   behind: pts.map((p) => m.ballBehind(...p)),
   bucket: [[0.5, false], [1, false], [1.5, true], [3, false], [5, true]].map(([s, b]) => m.facingBucket(s, b)),
   face: [0, 1, 2, 3, 4].map((q) => m.decodeFace(%s, q)),
-  vis: [...m.visionGrid(3.2, -7.5, 33.3, 4.2, 12.5, 30.1, 60, 105, 68).g],
-  vis90: [...m.visionGrid(-20, 10, -150, 0.3, 0, 0, 90, 104.4, 68).g],
+  vis: [[0, 0], [30, 0.3], [12.5, -1.1], [80, 1.5], [5, 2.9]].map(([d, th]) =>
+    [m.visionAt(d, th, m.visionParams(4.2, 12.5, 30.1, 60)), m.visionAt(d, th, m.visionParams(0.3, 0, 0, 90))]),
   target: [m.visionTarget(new Map([[1, {x: 0, y: 0}], [2, {x: 9, y: 0}]]), 1, [10, 0]),
            m.visionTarget(new Map([[1, {x: 0, y: 0}], [2, {x: 9, y: 0}]]), 7, [10, 0]),
            m.visionTarget(new Map([[1, {x: 0, y: 0}]]), null, null)],
@@ -166,8 +158,9 @@ console.log(JSON.stringify({
     assert r["bucket"] == F.bucket([0.5, 1, 1.5, 3, 5], [False, False, True, False, True]).tolist()
     assert r["face"][3] is None and np.allclose([v for v in r["face"] if v is not None],
                                                 [v for v in F.decode_row(row) if v is not None], atol=1e-12)
-    assert np.abs(np.array(r["vis"]) - F.vision_grid(3.2, -7.5, 33.3, 4.2, 12.5, 30.1, 60, 105, 68).ravel()).max() < 1e-12
-    assert np.abs(np.array(r["vis90"]) - F.vision_grid(-20, 10, -150, 0.3, 0, 0, 90, 104.4, 68).ravel()).max() < 1e-12
+    for (d, th), (a, b) in zip([(0, 0), (30, 0.3), (12.5, -1.1), (80, 1.5), (5, 2.9)], r["vis"]):
+        assert abs(a - float(F.vision_at(d, th, 4.2, 12.5, 30.1, 60))) < 1e-12
+        assert abs(b - float(F.vision_at(d, th, 0.3, 0, 0, 90))) < 1e-12
     assert r["target"] == [1, 2, None]          # the clicked player, else nearest the ball, else none
 
 

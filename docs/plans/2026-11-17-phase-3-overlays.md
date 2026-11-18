@@ -68,6 +68,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 10.3 | Facing arrows and vision cones in the player | 50 min | done | 485ddf0 |
 | 10.4 | Skeleton panel for a clicked player (pose matches) | 35 min | done | d7a551b |
 | 10.5 | Browser look, suite, commit (CC1: Ben tries facing, cones, skeleton) | 25 min | done | d7a551b |
+| 10.5.1 | CC1 feedback: vision drawn exactly; skeleton animated in the player, right of the pitch, view kept; opening setup | 60 min | done | (next) |
 | 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | todo | |
 | 10.7 | Camera follow and vertical pitch | 45 min | todo | |
 | 10.8 | Browser look, docs, suite, commit (CC2/C3: Ben tries the rest) | 30 min | todo | |
@@ -363,6 +364,23 @@ commit.
 
 ## Decision log
 
+- 2026-11-18 · payload cap with pose (Ben: "Raise cap to 650 KB", asked: the clicked player's pose at 5 fps over the
+  three chunks took the worst pose-match payload from 566 to 639 KB) · 650 KB for a payload carrying a pose stream,
+  600 KB otherwise, both tested over every window of every pose half with the heaviest player · reverse: pose for one
+  chunk only, or compact the positions.
+- 2026-11-18 · vision drawn exactly · 1° slices with radial gradients of `visionAt`, added up on an offscreen canvas
+  ('lighter': shared edges sum to one, no seams), clipped to the pitch; `vision_grid`/`visionGrid` replaced by the
+  point formula `vision_at`/`visionAt` · a 0.25 m grid cost 4 ms a rebuild (1 m: 0.36 ms) and still steps · reverse:
+  the 1 m grid (485ddf0).
+
+- 2026-11-18 · CC1 feedback (Ben: "improve resolution of vision"; "the skeleton doesn't move when i click play. it
+  snaps into position when i pasue again, but also resets the view. can this view also be shown to the right side of
+  the pitch in matches where it's available") · vision drawn exactly as thin polar slices with radial gradients (the
+  field is radial(d) x angular(θ) inside a wedge: no grid, any resolution); the skeleton moves into the player: the
+  clicked player's pose streams in the payload by chunk, a canvas right of the pitch draws and turns it per frame, the
+  view (drag to turn) kept in the player's state; the plotly panel and its Python figure go · plotly rebuilt on each
+  pause by Python can't animate and resets its camera · reverse: d7a551b.
+
 - 2026-11-18 · real facing in the chunks · two base-64 characters per player-frame (4095 steps: 0.09°, "__"
   unknown), not JSON numbers, not every other frame · the cap was set before measuring; this halves facing's size
   with no interpolation and no visible loss · reverse: JSON numbers (and raise the cap with Ben).
@@ -543,6 +561,14 @@ commit.
 - 2026-11-18 11:44 · #10.5 finished — browser look on 1996435; has-TDZ bug fixed + fake-DOM smoke test; 1.1/2.8 ms; suite 220 passed; CC1 to Ben
 
 ## Findings
+
+- 18 Nov, 10.5.1: pose streams fit only with a larger cap (Ben chose 650 KB): one player's pose is 21 KB a chunk at
+  5 fps as two-character codes (204 KB as JSON numbers); worst windows 639 KB with the heaviest player. Real data: no
+  joint more than 1.5 m from the hips (0% of 200,000 sampled rows); feet read a cm or two below the ground (z offset
+  added). Browser (8602, 1996435 at 23:23): vision smooth with no steps; Playback opened with goals only and the
+  camera view; a click on #17 Cáceres loaded his pose (chunks 45-47) and the panel right of the pitch; playing, his
+  limbs moved frame to frame (14042 to 14063); a drag turned him (yaw 1.37) and the turn held through pause and its
+  rerun.
 
 - 18 Nov, 10.5 browser (8602, 1996435): at frame 15000 every player and the ball were estimated (ball 57.5 m, past
   the touchline), so the nearest player's facing was a wide-spread guess and his field covered most of the pitch:

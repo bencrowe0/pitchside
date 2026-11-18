@@ -1,7 +1,11 @@
 .ps-player { display: flex; flex-direction: column; gap: 6px; user-select: none; outline: none; }
 .ps-player:focus-visible { box-shadow: 0 0 0 1px var(--ps-accent); border-radius: 4px; }
 .ps-player canvas { display: block; width: 100%; cursor: default; }
-.ps-player canvas.ps-pitch { border-radius: 4px; }
+.ps-player canvas.ps-pitch { border-radius: 4px; flex: 0 0 auto; }
+.ps-stage { display: flex; gap: 8px; align-items: flex-start; }
+.ps-player canvas.ps-skel { display: none; width: 240px; flex: 0 0 240px; border-radius: 4px; cursor: grab;
+  touch-action: none; }
+.ps-stage.has-skel canvas.ps-skel { display: block; }
 .ps-player canvas.ps-strip { cursor: pointer; touch-action: none; }
 .ps-player canvas.over { cursor: pointer; }
 .ps-bar, .ps-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14px; }

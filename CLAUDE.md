@@ -529,14 +529,24 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   - real facing travels in the chunks as `face`: per frame a string of two base-64 characters per player (4095
     steps, "__" unknown; `encode_row`/`decode_row`, player `decodeFace`): as JSON numbers it pushed every pose half
     over the 600 KB cap (worst 611 KB); a test checks every pose half's largest three-chunk window;
-  - **vision**: Wide Open Gazes' field of view (BSD-3; `vision_grid` / `visionGrid`, equal to 1e-12): within the
-    wedge (±`fov`, 60 or 90, + the facing's p80), exp(-c_r (d/75)²) exp(-θ² / (2 (0.4²/(2 c_a) + σ²))), peak 1. One
-    player: the clicked one (`s.selected`), else the one nearest the ball (`visionTarget`). White over the pitch;
-  - **skeleton**: `Capability.POSE` when a match has `<id>_pose_frames/joints.parquet`; views `pose_frames`,
-    `pose_joints` read the cleaned files where they are (never copied); `football/pose.py` `skeleton` takes the pose
-    frame nearest the tracking frame (pose = 25 + 2.5 (tracking - 10), read from `tracking_frame`); `pitch.skeleton_
-    fig` draws it in 3D under the action bar (faint joints known to over 15 cm; SkillCorner's implausible-bones flag
-    said);
+  - **vision**: Wide Open Gazes' field of view (BSD-3; `vision_at` / `visionAt` + `visionParams`, equal to 1e-12):
+    within the wedge (±`fov`, 60 or 90, + the facing's p80), exp(-c_r (d/75)²) exp(-θ² / (2 (0.4²/(2 c_a) + σ²))),
+    1 where he stands. One player: the clicked one (`s.selected`), else the one nearest the ball (`visionTarget`).
+    Drawn exactly (Ben: "improve resolution of vision"): 1° slices from the player, each a radial gradient of
+    `visionAt`, added up ('lighter') on an offscreen canvas the size of the pitch canvas, clipped to the pitch (a 1 m
+    grid stepped; 0.25 m cost 4 ms a rebuild);
+  - **skeleton** (Ben: "the skeleton doesn't move when i click play ... resets the view ... right side of the
+    pitch"): `Capability.POSE` when a match has `<id>_pose_frames/joints.parquet`; views `pose_frames`, `pose_joints`
+    read the cleaned files where they are (never copied). The clicked player's pose rides in the payload (`pose`:
+    `pose.chunks` / `track`, cached per chunk): the pose frames that fall on whole tracking frames (5 a second), per
+    joint x, y relative to his hips and z, two base-64 characters each in cm + 2048 (feet read a cm or two below
+    ground). The player interpolates (`poseAt`) and draws an orthographic figure in a canvas right of the pitch
+    (`drawSkeleton`; the pitch narrows by 248 px), turned by dragging (`s.skelYaw`, `s.skelTilt`: kept through
+    playback and reruns). A click on a pose match reruns the fragment once (the payload of the click's run was built
+    before it arrived). Payloads carrying pose may weigh `window.CAP_WITH_POSE` 650 KB (Ben's call: worst 639 KB),
+    others `CAP` 600 KB; tests size every window from counts (`_pose_size`, checked against real tracks);
+  - **opening setup** (Ben: "default to this setup on open"): marker types goals only, layers the camera view only,
+    and `prefs.SKIP` keeps `rp_pb_types_`/`rp_pb_layers_` out of the saved file, so every session opens that way;
   - facing and vision are cached per data frame like space (`el.faceCache`, `el.visCache`); every layer on, a frame
     draws in 1.1 ms reused, 2.8 ms when a new data frame rebuilds them;
   - estimated facing is drawn faint and solid: dashes on so small a ring looked like gear teeth (browser).

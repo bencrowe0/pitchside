@@ -510,27 +510,18 @@ export function facingFrame(store, d, f) {
   return out;
 }
 
-// Wide Open Gazes' field of view (Bekkers 2026, BSD-3, © UnravelSports; facing.vision_grid): how well a player sees
-// each cell (rows from the top), 0-1, peak 1. Speed shortens and narrows it; the facing's sigma widens its angular
-// spread and its 80% half-width the wedge.
+// Wide Open Gazes' field of view (Bekkers 2026, BSD-3, © UnravelSports; facing.vision_params / vision_at): how
+// well a player sees a spot d metres away and th radians off his facing, 0-1. Speed shortens and narrows it; the
+// facing's sigma widens its angular spread and its 80% half-width the wedge.
 export const FOV = { sigmaR: 75, sigmaA: 0.4 };
-export function visionGrid(x, y, deg, speed, sigmaDeg, p80Deg, fovHalf, length, width) {
-  const { xs, ys, nx, ny } = gridCentres(length, width);
-  const cr = Math.min(0.25 * speed + 0.1, 2.6), ca = Math.min(0.03 * speed + 0.2, 0.5);
-  const s = sigmaDeg * RAD, v = FOV.sigmaA * FOV.sigmaA / (2 * ca) + s * s, lim = (fovHalf + p80Deg) * RAD;
-  const g = new Float64Array(nx * ny);
-  let m = 0;
-  for (let r = 0; r < ny; r++) {
-    const dy = ys[r] - y;
-    for (let c = 0; c < nx; c++) {
-      const dx = xs[c] - x, d = Math.sqrt(dx * dx + dy * dy);
-      const th = Math.abs(wrapDeg(Math.atan2(dy, dx) * DEG - deg) * RAD);
-      const val = th <= lim ? Math.exp(-cr * (d / FOV.sigmaR) ** 2) * Math.exp(-th * th / (2 * v)) : 0;
-      g[r * nx + c] = val; if (val > m) m = val;
-    }
-  }
-  if (m > 0) for (let i = 0; i < g.length; i++) g[i] /= m;
-  return { g, nx, ny };
+export function visionParams(speed, sigmaDeg, p80Deg, fovHalf) {
+  const ca = Math.min(0.03 * speed + 0.2, 0.5), s = sigmaDeg * RAD;
+  return { cr: Math.min(0.25 * speed + 0.1, 2.6), v: FOV.sigmaA * FOV.sigmaA / (2 * ca) + s * s,
+    lim: (fovHalf + p80Deg) * RAD };
+}
+export function visionAt(d, th, p) {
+  const a = Math.abs(th);
+  return a <= p.lim ? Math.exp(-p.cr * (d / FOV.sigmaR) ** 2) * Math.exp(-a * a / (2 * p.v)) : 0;
 }
 
 // Whose vision is drawn: the clicked player while he's on the pitch, else whoever is nearest the ball.
@@ -540,6 +531,49 @@ export function visionTarget(faces, selected, ball) {
   let best = null, bd = Infinity;
   for (const [j, q] of faces) { const dd = (q.x - ball[0]) ** 2 + (q.y - ball[1]) ** 2; if (dd < bd) { bd = dd; best = j; } }
   return best;
+}
+
+// -- body pose (round C; football/pose.py): the clicked player's joints stream with the chunks (`data.pose`), one
+// string per frame where a pose frame falls on it (5 a second): per joint x, y relative to his hips and z, two base-64
+// characters each in cm + 2048. The panel right of the pitch draws them, interpolated, so it moves with playback (Ben,
+// 18 Nov: "the skeleton doesn't move when i click play ... can this view also be shown to the right side of the pitch").
+export const JOINTS = ['nose', 'neck', 'lEye', 'rEye', 'lEar', 'rEar', 'lShoulder', 'rShoulder', 'lElbow', 'rElbow',
+  'lWrist', 'rWrist', 'lThumb', 'rThumb', 'lPinky', 'rPinky', 'midHip', 'lHip', 'rHip', 'lKnee', 'rKnee', 'lAnkle',
+  'rAnkle', 'lHeel', 'rHeel', 'lBigToe', 'rBigToe', 'lSmallToe', 'rSmallToe'];
+export const BONES = [['nose', 'lEye'], ['nose', 'rEye'], ['lEye', 'lEar'], ['rEye', 'rEar'], ['nose', 'neck'],
+  ['neck', 'lShoulder'], ['neck', 'rShoulder'], ['lShoulder', 'lElbow'], ['rShoulder', 'rElbow'],
+  ['lElbow', 'lWrist'], ['rElbow', 'rWrist'], ['lWrist', 'lThumb'], ['rWrist', 'rThumb'], ['lWrist', 'lPinky'],
+  ['rWrist', 'rPinky'], ['neck', 'midHip'], ['midHip', 'lHip'], ['midHip', 'rHip'], ['lHip', 'lKnee'],
+  ['rHip', 'rKnee'], ['lKnee', 'lAnkle'], ['rKnee', 'rAnkle'], ['lAnkle', 'lHeel'], ['rAnkle', 'rHeel'],
+  ['lAnkle', 'lBigToe'], ['rAnkle', 'rBigToe'], ['lBigToe', 'lSmallToe'], ['rBigToe', 'rSmallToe']];
+const BONE_IX = BONES.map(([a, b]) => [JOINTS.indexOf(a), JOINTS.indexOf(b)]);
+export function decodePose(s) {
+  const out = new Float64Array(JOINTS.length * 3);
+  for (let i = 0; i < out.length; i++) {
+    const a = s.charAt(2 * i), b = s.charAt(2 * i + 1);
+    out[i] = a === '_' && b === '_' ? NaN : (B64.indexOf(a) * 64 + B64.indexOf(b) - 2048) / 100;
+  }
+  return out;
+}
+// The pose at playhead `pos`: between the stored frames either side (each within 2 frames: they come every other
+// frame), linearly; one side alone when it's within a frame; else null (not seen, or no pose for him here).
+export function poseAt(poseStore, d, pos) {
+  const row = (f) => {
+    const c = poseStore.get(chunkOf(f, d.first, d.chunk_len));
+    const i = c ? f - c.f0 : -1;
+    return c && i >= 0 && i < c.n && c.rows[i] ? c.rows[i] : null;
+  };
+  const f = Math.floor(pos + 1e-9);
+  let fa = null, fb = null;
+  for (let k = 0; k <= 2 && fa === null; k++) if (row(f - k)) fa = f - k;
+  for (let k = 1; k <= 2 && fb === null; k++) if (row(f + k)) fb = f + k;
+  if (fa !== null && fb !== null) {
+    const A = decodePose(row(fa)), B = decodePose(row(fb)), t = (pos - fa) / (fb - fa);
+    return A.map((v, i) => v + (B[i] - v) * t);
+  }
+  if (fa !== null && pos - fa <= 1) return decodePose(row(fa));
+  if (fb !== null && fb - pos <= 1) return decodePose(row(fb));
+  return null;
 }
 
 // The even colour and band in words, for the space legend line.
@@ -623,6 +657,10 @@ export default function (component) {
   s.send = { setStateValue, setTriggerValue };
   if (tickFinder) { s.opts.types = [...s.opts.types, 'finder']; sendOpts(s); }
   s.store = mergeChunks(s.store, data.chunks);
+  if (data.pose) {                         // the clicked player's body pose; a new player starts a new store
+    if (s.posePlayer !== data.pose.player) { s.poseStore = new Map(); s.posePlayer = data.pose.player; }
+    s.poseStore = mergeChunks(s.poseStore, data.pose.chunks);
+  } else { s.poseStore = null; s.posePlayer = null; }
   if (data.seek && data.seek.token !== s.token) {          // Python moved the player (a moment, a bookmark, Back)
     s.token = data.seek.token; s.pos = Math.min(data.last, Math.max(data.first, data.seek.frame));
     s.playing = false; s.last = null; s.reqK = null;
@@ -658,6 +696,8 @@ function build(host, cur) {
   };
   const btn = (label, title) => { const b = mk('button', null, label); b.type = 'button'; b.title = title; return b; };
   const canvas = mk('canvas', 'ps-pitch');
+  const skel = mk('canvas', 'ps-skel'), stage = mk('div', 'ps-stage');
+  stage.append(canvas, skel);
   const strip = mk('canvas', 'ps-strip');
   const bar = mk('div', 'ps-bar');
   const prev = btn('⏮', 'Previous key event ( [ )'), back = btn('−10 s', 'Back 10 s (← 5 s, Shift+← 30 s)');
@@ -725,8 +765,18 @@ function build(host, cur) {
     `<span>Keys (click the pitch first): Space, ← →, Shift+← →, comma and full stop for a frame, [ ] events, ` +
     `&lt; &gt; speed, R replay</span>`;
   const notes = mk('div', 'ps-legend ps-notes');          // a line per layer that's on: what it shows
-  host.replaceChildren(canvas, strip, bar, optsRow, layersRow, legend, notes);
-  const el = { host, canvas, ctx: canvas.getContext('2d'), strip, sctx: strip.getContext('2d'), play, prev, next,
+  host.replaceChildren(stage, strip, bar, optsRow, layersRow, legend, notes);
+  let turning = null;                      // dragging the skeleton round
+  skel.addEventListener('pointerdown', (e) => { turning = { x: e.clientX, y: e.clientY }; skel.setPointerCapture(e.pointerId); });
+  skel.addEventListener('pointermove', (e) => {
+    if (!turning) return;
+    const s = cur();
+    s.skelYaw = (s.skelYaw ?? 0) + (e.clientX - turning.x) * 0.012;
+    s.skelTilt = Math.min(1.3, Math.max(-0.2, (s.skelTilt ?? 0.2) + (e.clientY - turning.y) * 0.006));
+    turning = { x: e.clientX, y: e.clientY }; draw(s, el);
+  });
+  skel.addEventListener('pointerup', () => { turning = null; });
+  const el = { host, canvas, skel, stage, ctx: canvas.getContext('2d'), strip, sctx: strip.getContext('2d'), play, prev, next,
     back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, space, soft, even,
     band, project, projectL, fov, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null,
     spaceImg: null, spaceCache: null, faceCache: null, visCanvas: null, visCache: null };
@@ -948,7 +998,10 @@ function sendOpts(s) {
 
 function layout(s, el) {
   const d = s.data;
-  const w = el.host.clientWidth || 600;
+  const panel = !!s.poseStore;
+  el.stage.classList.toggle('has-skel', panel);
+  const w = Math.max(200, (el.host.clientWidth || 600) - (panel ? SKEL_W + SKEL_GAP : 0));
+  el.canvas.style.width = w + 'px';
   const k = w / (d.length + 2 * MARGIN);
   const h = Math.round(k * (d.width + 2 * MARGIN));
   const dpr = window.devicePixelRatio || 1;
@@ -1037,6 +1090,7 @@ function drawFrame(s, el) {
     }
   }
   drawStrip(s, el);
+  drawSkeleton(s, el, st, L);
   el.play.textContent = s.playing ? 'Pause' : 'Play';
   const half = { 1: '1st half', 2: '2nd half' }[d.period] ?? 'extra time';
   el.clock.textContent = `${clockLabel(d.clock0, d.first, d.fps, fr)} · ${half}${s.waiting ? ' · loading' : ''}`;
@@ -1232,8 +1286,11 @@ function drawFacing(s, el, ctx, st, L, fd, fr) {
   ctx.restore();
 }
 
-// The vision field of one player (visionTarget), white over the pitch, cached per data frame and player; under the
-// dots. Not drawn for a player "seen only" hides.
+// The vision field of one player (visionTarget), white over the pitch, under the dots; not drawn for a player
+// "seen only" hides. Drawn exactly (Ben, 18 Nov: "improve resolution of vision"; a 1 m grid showed steps): 1° slices
+// from the player, each a radial gradient of visionAt, added up ('lighter') on an offscreen canvas so the slices'
+// shared edges sum to one (no seams), clipped to the pitch; cached per data frame, player, setting and size.
+const VISION_ALPHA = 0.42, VISION_STOPS = 10;
 function drawVision(s, el, ctx, st, L, fd, fr) {
   const d = s.data, faces = facesAt(s, el, fr);
   if (!faces || !fd.players.length) return;
@@ -1241,25 +1298,88 @@ function drawVision(s, el, ctx, st, L, fd, fr) {
   const j = visionTarget(faces, s.selected, ball);
   const fc = j === null ? null : faces.get(j), shown = fd.players.find((p) => p.j === j);
   if (!fc || fc.deg === null || !shown || (s.opts.seen_only && !shown.seen)) return;
-  const key = `${d.id}|${fr}|${j}|${s.opts.fov}`;
+  const W_ = Math.round(L.w * L.dpr), H_ = Math.round(L.h * L.dpr);
+  const key = `${d.id}|${fr}|${j}|${s.opts.fov}|${W_}x${H_}|${L.f}`;
   if (!el.visCache || el.visCache.key !== key) {
-    const { g, nx, ny } = visionGrid(fc.x, fc.y, fc.deg, fc.speed, fc.sigma ?? 0, fc.p80 ?? 0, s.opts.fov,
-      d.length, d.width);
     const off = el.visCanvas ??= document.createElement('canvas');
-    if (off.width !== nx || off.height !== ny) { off.width = nx; off.height = ny; }
-    const octx = off.getContext('2d'), img = octx.createImageData(nx, ny);
-    for (let i = 0; i < g.length; i++) {
-      img.data[4 * i] = 255; img.data[4 * i + 1] = 255; img.data[4 * i + 2] = 255;
-      img.data[4 * i + 3] = Math.round(g[i] * 0.42 * 255);
+    if (off.width !== W_ || off.height !== H_) { off.width = W_; off.height = H_; }
+    const o = off.getContext('2d');
+    o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, W_, H_);
+    o.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
+    const xs = [L.px(-d.length / 2), L.px(d.length / 2)], ys = [L.py(-d.width / 2), L.py(d.width / 2)];
+    o.save(); o.beginPath();
+    o.rect(Math.min(...xs), Math.min(...ys), Math.abs(xs[1] - xs[0]), Math.abs(ys[1] - ys[0])); o.clip();
+    o.globalCompositeOperation = 'lighter';
+    const p = visionParams(fc.speed, fc.sigma ?? 0, fc.p80 ?? 0, s.opts.fov);
+    const R = Math.max(...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) =>
+      Math.hypot(a * d.length / 2 - fc.x, b * d.width / 2 - fc.y))) + 1;
+    const cx = L.px(fc.x), cy = L.py(fc.y), face = fc.deg * RAD, lim = Math.min(p.lim, Math.PI);
+    for (let a0 = -lim; a0 < lim; a0 += RAD) {
+      const a1 = Math.min(a0 + RAD, lim), w = visionAt(0, (a0 + a1) / 2, p);
+      if (w < 0.002) continue;
+      const g = o.createRadialGradient(cx, cy, 0, cx, cy, R * L.k);
+      for (let k = 0; k <= VISION_STOPS; k++) {
+        g.addColorStop(k / VISION_STOPS,
+          `rgba(255,255,255,${(VISION_ALPHA * visionAt(R * k / VISION_STOPS, (a0 + a1) / 2, p)).toFixed(4)})`);
+      }
+      o.beginPath(); o.moveTo(cx, cy);
+      o.lineTo(L.px(fc.x + R * Math.cos(face + a0)), L.py(fc.y + R * Math.sin(face + a0)));
+      o.lineTo(L.px(fc.x + R * Math.cos(face + a1)), L.py(fc.y + R * Math.sin(face + a1)));
+      o.closePath(); o.fillStyle = g; o.fill();
     }
-    octx.putImageData(img, 0, 0);
+    o.restore();
     el.visCache = { key, canvas: off };
   }
-  ctx.save();
-  ctx.translate(L.px(0), L.py(0)); ctx.scale(L.f, L.f);
-  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(el.visCache.canvas, (-d.length / 2) * L.k, (-d.width / 2) * L.k, d.length * L.k, d.width * L.k);
-  ctx.restore();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(el.visCache.canvas, 0, 0); ctx.restore();
+}
+
+// The skeleton panel right of the pitch: the clicked player's pose at the playhead, looked at from the broadcast side
+// by default (pitch x across, as on the pitch), turned by dragging (kept in the player's state: it survives playback
+// and reruns). Orthographic, metres, his team's colour; says so when there's no pose at this moment.
+const SKEL_W = 240, SKEL_GAP = 8;
+function drawSkeleton(s, el, st, L) {
+  const c = el.skel, d = s.data;
+  if (!s.poseStore) return;
+  const H = L.h, dpr = L.dpr;
+  if (c.width !== Math.round(SKEL_W * dpr) || c.height !== Math.round(H * dpr)) {
+    c.width = Math.round(SKEL_W * dpr); c.height = Math.round(H * dpr); c.style.height = H + 'px';
+  }
+  const x = c.getContext('2d');
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  x.fillStyle = st.bg; x.fillRect(0, 0, SKEL_W, H);
+  const p = d.players.find((q) => q.id === s.posePlayer);
+  const colour = p ? st.teams[p.team] : st.text;
+  x.font = `600 13px "${st.font}", "Arial Narrow", sans-serif`; x.textAlign = 'left'; x.textBaseline = 'top';
+  x.fillStyle = st.text;
+  x.fillText(p ? `${p.number != null ? '#' + p.number + ' ' : ''}${p.name ?? ''}` : '', 10, 8);
+  x.fillStyle = st.muted; x.font = `12px "${st.font}", "Arial Narrow", sans-serif`;
+  x.fillText('Body pose · drag to turn', 10, 26);
+  const pose = poseAt(s.poseStore, d, s.pos);
+  if (!pose) {
+    x.textAlign = 'center'; x.fillText('No pose at this moment', SKEL_W / 2, H / 2 - 8);
+    x.fillText('(only while the camera sees him)', SKEL_W / 2, H / 2 + 8);
+    return;
+  }
+  const yaw = s.skelYaw ?? 0, tilt = s.skelTilt ?? 0.2, S = (H - 70) / 2.1, cx = SKEL_W / 2, gy = H - 18;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), ct = Math.cos(tilt), stt = Math.sin(tilt);
+  const P = (j) => {
+    const px = pose[3 * j] * L.f, py = pose[3 * j + 1] * L.f, pz = pose[3 * j + 2];
+    const u = px * cy - py * sy, w = px * sy + py * cy;
+    return [cx + u * S, gy - (pz * ct + w * stt) * S, Number.isFinite(px + py + pz)];
+  };
+  x.strokeStyle = st.border; x.lineWidth = 1;
+  x.beginPath(); x.ellipse(cx, gy, 0.45 * S, 0.45 * S * stt + 2, 0, 0, 2 * Math.PI); x.stroke();     // the ground
+  x.strokeStyle = colour; x.lineWidth = 3; x.lineCap = 'round';
+  for (const [a, b] of BONE_IX) {
+    const A = P(a), B = P(b);
+    if (!A[2] || !B[2]) continue;
+    x.beginPath(); x.moveTo(A[0], A[1]); x.lineTo(B[0], B[1]); x.stroke();
+  }
+  x.fillStyle = st.text;
+  for (let j = 0; j < JOINTS.length; j++) {
+    const A = P(j);
+    if (A[2]) { x.beginPath(); x.arc(A[0], A[1], 2, 0, 2 * Math.PI); x.fill(); }
+  }
 }
 
 // What decides the space surface: the half, the data frame and the space settings (not the flip: drawing turns it).

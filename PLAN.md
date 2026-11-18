@@ -580,8 +580,10 @@ first and the player supports its EDA. Ben decides.
   player-frame to keep the payload under its cap) and estimated elsewhere by "the run above 2 m/s, else the ball",
   whose miss is measured on the pose matches in 8 buckets (speed band x ball behind; cross-match 80% arcs cover 81.2%
   and 78.7%). Vision is Wide Open Gazes' field of view (BSD-3; PLAN's ±60° default, ±90° option), its angular spread
-  widened by the facing's sigma and its wedge by the 80% half-width. The skeleton reads the pose joints where they
-  are (POSE capability, views over the cleaned files). Departure from below: cones for one player (clicked, else
+  widened by the facing's sigma and its wedge by the 80% half-width, drawn exactly (1° slices of radial gradients,
+  added up: no grid). The clicked player's body pose streams with the chunks (5 a second, interpolated) and a panel
+  right of the pitch draws it, turned by dragging (Ben's first look, 18 Nov); payloads carrying it may weigh 650 KB
+  (Ben's call). Playback opens with goals and the camera view only, every session. Departure from below: cones for one player (clicked, else
   nearest the ball), not all 22 (unreadable at once). Next: Ben's try (CC1), then the ghost, phase, camera follow,
   vertical pitch (C2).
 - **Library check first:**

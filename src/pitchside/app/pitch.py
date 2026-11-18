@@ -14,7 +14,6 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-from pitchside.football.pose import BONES
 from pitchside.style import AWAY, BG, GRASS, GREY, HOME, MUTED, PANEL, TEXT  # noqa: F401 (re-exported)
 from pitchside.style import ACCENT as PASS
 from pitchside.style import FONT_STACK as FONT
@@ -454,34 +453,3 @@ def cache_figures(namespace: dict, names) -> None:
     """Wrap the named chart builders of a module in `figcache` (call at the end of the module)."""
     for n in names:
         namespace[n] = figcache(namespace[n])
-
-
-# -- skeleton panel (PLAN.md phase 3, round C) ------------------------------------------------------------------------
-POSE_ERR_CM = 15     # joints SkillCorner knows only to more than this are drawn faint (its own shoulder gate)
-
-
-def skeleton_fig(joints: pd.DataFrame, title: str, sub: str, colour: str) -> go.Figure:
-    """One player's body pose in 3D (`football.pose.skeleton`'s joints): bones as lines, joints as dots (faint where
-    known only to over POSE_ERR_CM cm), centred on his hips, metres, true proportions; drag to turn it."""
-    j = joints.set_index("joint")
-    ox, oy = j.loc["midHip", "x"], j.loc["midHip", "y"]
-    bx, by, bz = [], [], []
-    for a, b in BONES:
-        if j.loc[[a, b], ["x", "y", "z"]].notna().all().all():
-            bx += [j.loc[a, "x"] - ox, j.loc[b, "x"] - ox, None]
-            by += [j.loc[a, "y"] - oy, j.loc[b, "y"] - oy, None]
-            bz += [j.loc[a, "z"], j.loc[b, "z"], None]
-    fig = go.Figure(go.Scatter3d(x=bx, y=by, z=bz, mode="lines", line=dict(color=colour, width=7), hoverinfo="skip"))
-    ok = j.err.fillna(np.inf) <= POSE_ERR_CM
-    for keep, alpha in ((ok, 1.0), (~ok, 0.3)):
-        d = j[keep]
-        fig.add_trace(go.Scatter3d(
-            x=d.x - ox, y=d.y - oy, z=d.z, mode="markers", opacity=alpha, marker=dict(size=4, color=TEXT),
-            text=[f"{n}: known to {e:.0f} cm" if np.isfinite(e) else n for n, e in zip(d.index, d.err)],
-            hovertemplate="%{text}<extra></extra>"))
-    span = max(1.0, float(np.nanmax(np.abs(np.r_[j.x - ox, j.y - oy]))))
-    axis = dict(showbackground=False, gridcolor=LINE, zerolinecolor=LINE, color=MUTED, title="")
-    fig.update_layout(scene=dict(xaxis=dict(axis, range=[-span, span]), yaxis=dict(axis, range=[-span, span]),
-                                 zaxis=dict(axis, range=[0, max(2.0, float(j.z.max()))]), aspectmode="data",
-                                 camera=dict(eye=dict(x=1.6, y=1.6, z=0.6))))
-    return base_layout(fig, title, sub, height=420)

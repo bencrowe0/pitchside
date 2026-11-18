@@ -26,7 +26,6 @@ import streamlit as st
 from pitchside import style
 from pitchside.app import nav, prefs
 from pitchside.app import report_ui as UI
-from pitchside.app.pitch import skeleton_fig
 from pitchside.app.widgets import init, pick_many
 from pitchside.core.sources import Capability
 from pitchside.football import pose as PO
@@ -411,10 +410,15 @@ def render(name: str, db, src, mid: int) -> None:
                                       "stop": st.session_state.get(K["seekstop"]),
                                       "marker": st.session_state.get(K["seekmark"]),
                                       "event": _event_arrow(st.session_state.get(K["seekevent"]))}, opts=opts(),
-                                style=style.player_style(), extra_markers=plist)
+                                style=style.player_style(), extra_markers=plist,
+                                pose_player=st.session_state.get(K["clicked"]))
             out = pitch_player(payload, key=K["player"])
             if out.get("clicked") is not None:
+                before = st.session_state.get(K["clicked"])
                 st.session_state[K["clicked"]] = int(out["clicked"])
+                # the payload above was built before the click arrived: send his body pose now (one fragment rerun)
+                if before != int(out["clicked"]) and int(mid) in PO.pose_matches(db):
+                    st.rerun(scope="fragment")
             pid = st.session_state.get(K["clicked"])
             if pid is not None:
                 names = {p["id"]: p for p in payload["players"]}
@@ -424,7 +428,6 @@ def render(name: str, db, src, mid: int) -> None:
                     who = f"{'#' + str(p['number']) + ' ' if p['number'] else ''}{p['name']}"
                     nav.action_bar("player", pid, f"{who} ({team})", name, compare_key=f"pl_compare_{name}",
                                    focus_match=mid, key="pb")
-                    _skeleton(db, mid, frame, pid, who, p["team"])
             o_ = opts()
             drawn = (W.layer_facts(db, mid, frame, o_["bl"], o_["seen_only"])
                      if {"backline", "hull"} & set(o_["layers"]) else None)
@@ -439,19 +442,3 @@ def render(name: str, db, src, mid: int) -> None:
 
     player_card()
     finder(K, idx, ch, fopts, sub)
-
-
-def _skeleton(db, mid: int, frame: int, pid: int, who: str, team: int) -> None:
-    """The clicked player's body pose at the frame shown (round C), on matches with pose; says why when there's none
-    at that frame (he wasn't seen, or a broadcast cut)."""
-    if int(mid) not in PO.pose_matches(db):
-        return
-    sk = PO.skeleton(db, mid, frame, pid)
-    if sk is None:
-        st.caption(f"Body pose: none for {who} at this frame (pose exists only while the camera sees him).")
-        return
-    sub = (f"Pose frame {sk['pose_frame']} (25 a second), centred on his hips, metres; drag to turn it. "
-           + ("SkillCorner flags implausible bone lengths here: read with care. " if sk["implausible"] else "")
-           + "Faint dots: joints known only to over 15 cm.")
-    st.plotly_chart(skeleton_fig(sk["joints"], f"{who}: body pose", sub, style.player_style()["teams"][team]),
-                    key=f"ch_pb_pose_{mid}", use_container_width=True)

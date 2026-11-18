@@ -137,21 +137,19 @@ FOV_HALVES = (60, 90)        # degrees either side of the facing: 60 is the mode
 SIGMA_R, SIGMA_A = 75.0, 0.4
 
 
-def vision_grid(x, y, deg, speed, sigma_deg, p80_deg, fov_half, length, width, step: float = 1.0) -> np.ndarray:
-    """How well a player at (x, y) facing `deg` sees each grid cell (rows top to bottom, as geometry.grid_centres),
-    0-1, peak 1."""
-    from .geometry import grid_centres
-    xs, ys, _, _ = grid_centres(length, width, step)
-    cr = min(0.25 * speed + 0.1, 2.6)
+def vision_params(speed, sigma_deg, p80_deg, fov_half) -> tuple[float, float, float]:
+    """(c_r, the angular variance in rad², the wedge half-width in rad) for a player's speed and facing spread."""
     ca = min(0.03 * speed + 0.2, 0.5)
     s = np.radians(sigma_deg)
-    var = SIGMA_A * SIGMA_A / (2 * ca) + s * s
-    dx, dy = xs[None, :] - x, ys[:, None] - y
-    d = np.sqrt(dx * dx + dy * dy)
-    th = np.abs(np.radians(ang(np.degrees(np.arctan2(dy, dx)) - deg)))
-    v = np.exp(-cr * (d / SIGMA_R) ** 2) * np.exp(-th * th / (2 * var)) * (th <= np.radians(fov_half + p80_deg))
-    m = v.max()
-    return v / m if m > 0 else v
+    return min(0.25 * speed + 0.1, 2.6), SIGMA_A * SIGMA_A / (2 * ca) + s * s, np.radians(fov_half + p80_deg)
+
+
+def vision_at(d, th, speed, sigma_deg, p80_deg, fov_half):
+    """How well a player sees a spot `d` metres away and `th` radians off his facing (|th|), 0-1: 1 where he stands,
+    looking straight on. The player draws the same function as thin radial slices (exact at any size)."""
+    cr, var, lim = vision_params(speed, sigma_deg, p80_deg, fov_half)
+    d, th = np.asarray(d, float), np.abs(np.asarray(th, float))
+    return np.exp(-cr * (d / SIGMA_R) ** 2) * np.exp(-th * th / (2 * var)) * (th <= lim)
 
 
 def table_payload(t: pd.DataFrame) -> list | None:
