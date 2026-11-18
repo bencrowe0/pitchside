@@ -34,7 +34,7 @@ def _payload(players=2):
                                "p": 1},
                               {"f": 201, "t": "goal", "team": 1, "label": "#2 P1, goal, 45:00", "a": None, "f1": 221,
                                "p": 2}]},
-        "seek": {"frame": 102, "token": 1}, "opts": dict(P.DEFAULT_OPTS),
+        "seek": {"frame": 102, "token": 1}, "opts": dict(P.DEFAULT_OPTS), "facing": None,
         "style": {k: "#000" for k in P.STYLE_KEYS} | {"teams": ["#33BBEE", "#EE7733"],
                                                        "neutral": ["#C8D0DC", "#000000"]},
     }

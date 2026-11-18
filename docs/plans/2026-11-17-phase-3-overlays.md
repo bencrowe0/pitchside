@@ -64,9 +64,9 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9.8 | CB feedback: smooth rebuilt (dA^4 / (dH^4 + dA^4), 0.5 m) as default; influence and Voronoi as modes; team colours | 60 min | done | 31c83f8 |
 | 9.9 | Ben: space settings: even colour white/black, smoothing (smooth power), even band; defaults; speed | 40 min | done | 9ba479f |
 | 10 | Round C: facing, cones, typical-shape ghost (split into 10.1-10.8 when it started, 18 Nov) | 180 min | split — detailed into 10.1-10.8 | |
-| 10.1 | Library check; C1-C6 measured | 25 min | done | (next) |
-| 10.2 | Facing: real (pose matches) and estimated with a calibrated miss table; Python + payload | 45 min | doing | |
-| 10.3 | Facing arrows and vision cones in the player | 50 min | todo | |
+| 10.1 | Library check; C1-C6 measured | 25 min | done | 2608fb8 |
+| 10.2 | Facing: real (pose matches) and estimated with a calibrated miss table; Python + payload | 45 min | done | (next) |
+| 10.3 | Facing arrows and vision cones in the player | 50 min | doing | |
 | 10.4 | Skeleton panel for a clicked player (pose matches) | 35 min | todo | |
 | 10.5 | Browser look, suite, commit (CC1: Ben tries facing, cones, skeleton) | 25 min | todo | |
 | 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | todo | |
@@ -364,6 +364,10 @@ commit.
 
 ## Decision log
 
+- 2026-11-18 · real facing in the chunks · two base-64 characters per player-frame (4095 steps: 0.09°, "__"
+  unknown), not JSON numbers, not every other frame · the cap was set before measuring; this halves facing's size
+  with no interpolation and no visible loss · reverse: JSON numbers (and raise the cap with Ben).
+
 - 2026-11-18 · cones · Wide Open Gazes' field of view (BSD-3, credited, reimplemented in Python and JS) with the
   facing uncertainty added to its angular spread (Gaussians: variances add), not a hand-made "narrower with speed" ·
   a published, citable model of exactly this; PitchAura is GPL and closed · reverse: a plain ±60° wedge.
@@ -529,8 +533,16 @@ commit.
 - 2026-11-18 10:57 · #9.9 resumed — Ben: defaults set; "it runs a bit laggy as well. improve efficiency"
 - 2026-11-18 11:07 · #9.9 finished — defaults (k 2) 70b5583; speed: cache per data frame + multiply powers, ~3x less drawing at 1x; rerun crash fixed + guard; suite 202 passed; 9ba479f
 - 2026-11-18 11:11 · #10.1 started — round C starts (Ben, 18 Nov)
+- 2026-11-18 11:14 · #10.1 finished — C1 96-98% facing; C2 rule 21.8° median, 80% arcs cover 81.2/78.7% cross-match; C4 0.2 s; C5 phases table steady; C6 3-5 m odd/even; FOV from Wide Open Gazes (BSD-3)
+- 2026-11-18 11:14 · #10.2 started
 
 ## Findings
+
+- 18 Nov, 10.2, C3 false: real facing as JSON numbers pushed every pose-match half over the 600 KB cap (largest
+  three-chunk windows 611, 605, 604, 601 KB; without facing the largest anywhere is 524 KB). In the worst window
+  facing took 87.7 KB (6,904 unknown, 12,896 known values); as 0-359 it would take 84.7 KB, as two base-64 characters
+  per player-frame 42.3 KB. Encoded that way, every pose half is under the cap (`test_the_largest_payload_with_
+  facing_stays_under_its_cap` checks every half).
 
 - 18 Nov, 10.1 library check: **PitchAura** 0.1.0 (rondo-labs) lists vision cones and blind spots, but it's GPL-3.0,
   Python only and its repo isn't public (GitHub 404): not usable in the browser player or worth its licence here.

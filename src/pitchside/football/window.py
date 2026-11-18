@@ -23,6 +23,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from . import facing as FA
 from . import frames as FR
 from . import report as R
 
@@ -254,11 +255,19 @@ def chunk_json(db, mid: int, period: int, k: int) -> str:
     cam = (_grid(pd.Series(fr[cam_cols].to_numpy(float).ravel()), np.repeat(np.arange(n), 8),
                  np.tile(np.arange(8), n), n, 8, 1))
     cam = [None if all(v is None for v in row) else row for row in cam]
-    return json.dumps({
+    out = {
         "k": int(k), "f0": int(f0), "n": int(n), "p": present,
         "x": _grid(pos.x, fi, pj, n, p, 2, empty), "y": _grid(pos.y, fi, pj, n, p, 2, empty), "seen": seen,
         "unseen": unseen, "speed": _grid(pos.speed, fi, pj, n, p, 1, empty), "ball": ball, "cam": cam,
-    }, separators=(",", ":"))
+    }
+    if int(mid) in FA.facing_matches(db):        # real facing (body pose), whole degrees, where the source has it
+        fc = db.df(f"""SELECT frame, player_id, facing_deg FROM facing
+                       WHERE match_id = {int(mid)} AND frame BETWEEN {f0} AND {f1}""")
+        fc = fc.merge(pos[["frame", "player_id"]], on=["frame", "player_id"])    # only where he's drawn
+        g = np.full((n, p), np.nan)
+        g[(fc.frame.to_numpy() - f0).astype(int), [col[index[int(q)]] for q in fc.player_id]] = fc.facing_deg
+        out["face"] = [None if e else FA.encode_row(r) for r, e in zip(g, empty)]
+    return json.dumps(out, separators=(",", ":"))
 
 
 def chunks_around(h: Half, frame: int) -> list[int]:
@@ -398,6 +407,7 @@ def payload(db, mid: int, period: int, around: int, *, version: str, seek: dict 
         "spells": spells(db, mid),
         "chunks": [{"k": k, "data": chunk_json(db, mid, period, k)} for k in chunks_around(h, around)],
         "strip": strip, "seek": seek, "opts": opts, "style": style,
+        "facing": FA.table_payload(FA.miss_table(db)) if FA.has_facing(db) else None,
     }
 
 

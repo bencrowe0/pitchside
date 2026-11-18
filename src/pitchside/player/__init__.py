@@ -48,6 +48,9 @@ MAX_LINES = 5                             # lines in a team's shape (formation_d
 LAYERS = ("trails", "velocity", "hull", "lines", "backline", "ghost", "halo", "space", "score", "camera")
 TRAILS, GHOSTS, BACK_LINES = (2, 3, 5), (1, 2, 3), ("deepest", "roles")
 SPACE_MODES = ("smooth", "influence", "voronoi")
+# Facing (round C; football/facing.py, which the tests check these against): estimated as the run above FACING_FAST
+# m/s, else the ball; its miss table is by speed band (FACING_BANDS edges) x ball behind (over FACING_BEHIND degrees).
+FACING_FAST, FACING_BANDS, FACING_BEHIND = 2.0, (1.0, 2.0, 4.0), 120.0
 SMOOTH_POWERS, EVENS, BANDS = (2, 3, 4, 6, 8), ("white", "black"), (0, 0.05, 0.1, 0.15, 0.2)
 CHOICES = (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES), ("space", SPACE_MODES), ("soft", SMOOTH_POWERS),
            ("even", EVENS), ("band", BANDS))
@@ -84,6 +87,9 @@ PAYLOAD_KEYS = {
             "arrow for an event from a chart: {s (start: the lead-in counts from it), f (solid from), f1 (drawn "
             "until), a (x0, y0, x1, y1 or null), c (a carry leg before it, same shape, or null), team, label? (the "
             "scoreboard layer shows it)}",
+    "facing": "the estimated facing's miss on body pose data: [[p80, sigma]] in degrees for buckets 0-7 (speed band "
+              "by FACING_BANDS x 2, + 1 when the ball is behind the run), or null when the source has no facing to "
+              "measure it against",
     "opts": "the viewer's options: see DEFAULT_OPTS",
     "style": "colours and font: see STYLE_KEYS",
 }
@@ -94,6 +100,9 @@ CHUNK_ROWS = {"x": "metres", "y": "metres",
               # broadcast cut, so `unseen_s` is NULL), and reading that NULL as "seen" drew estimated players as seen.
               "seen": "1 seen, 0 estimated", "unseen": "seconds since last seen (0 when seen; null when not known)",
               "speed": "m/s"}
+# optional per chunk, same shape (null rows where the frame has no positions): only where the source has them
+OPTIONAL_CHUNK_ROWS = {"face": "real facing (body pose), degrees anticlockwise from +x, as a string of two base-64 "
+                               "characters per player (football/facing.py encode_row; '__' unknown)"}
 STYLE_KEYS = ["bg", "grass", "line", "text", "muted", "panel", "border", "accent", "font", "teams", "neutral"]
 
 
@@ -120,7 +129,12 @@ def check_chunk(c: dict, p: dict) -> None:
         bad = next((i for i, row in enumerate(c[key]) if row is not None and len(row) != len(cols)), None)
         if bad is not None:
             _fail(f"chunk {k} '{key}' row {bad} has {len(c[key][bad])} values for {len(cols)} players")
-    if len({tuple(i for i, row in enumerate(c[key]) if row is None) for key in CHUNK_ROWS}) != 1:
+    rows = [key for key in (*CHUNK_ROWS, *OPTIONAL_CHUNK_ROWS) if key in c]
+    for key in OPTIONAL_CHUNK_ROWS:
+        if key in c and (len(c[key]) != n or any(r is not None and (not isinstance(r, str) or len(r) != 2 * len(cols))
+                                                 for r in c[key])):
+            _fail(f"chunk {k} '{key}' must have {n} rows of {2 * len(cols)} characters (or null)")
+    if len({tuple(i for i, row in enumerate(c[key]) if row is None) for key in rows}) != 1:
         _fail(f"chunk {k}: frames with no positions must be null in every row array")
     if any(b is not None and (len(b) != 4 or b[3] not in (0, 1, None)) for b in c["ball"]) \
             or any(cm is not None and len(cm) != 8 for cm in c["cam"]):
