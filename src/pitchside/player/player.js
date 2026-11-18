@@ -24,12 +24,15 @@ const HALF_GAP = 8;               // px between the halves on the match strip
 const HOVER_ID = 'ps-player-hover';
 const TYPES = { goal: 'Goals', shot: 'Shots', line_break: 'Line-breaking passes', run_behind: 'Runs in behind',
   regain: 'Regains', finder: 'Finder list' };
-// layers drawn on the pitch (PLAN.md phase 3), in __init__.py's LAYERS order (a test checks the two agree)
-const LAYERS = { trails: 'Trails', velocity: 'Velocity', facing: 'Facing', vision: 'Vision', hull: 'Block outline',
-  lines: 'Formation lines',
-  backline: 'Back line', ghost: 'Earlier', usual: 'Usual shape', halo: 'Uncertainty', space: 'Space control',
-  score: 'Scoreboard', camera: 'Camera view' };
+// layers drawn on the pitch (PLAN.md phase 3), in __init__.py's LAYERS order (a test checks the two agree), offered in
+// groups (Ben, 18 Nov: "sort the layers in a more intuitive order"): the match, team shape and space, movement, where
+// players look, and estimates
+const LAYERS = { score: 'Scoreboard', camera: 'Camera view', lines: 'Formation lines', backline: 'Back line',
+  hull: 'Block outline', space: 'Space control', trails: 'Trails', ghost: 'Earlier', velocity: 'Velocity',
+  facing: 'Facing', vision: 'Vision', halo: 'Uncertainty' };
 export const LAYER_KEYS = Object.keys(LAYERS);
+export const LAYER_GROUPS = [['Match', ['score', 'camera']], ['Shape and space', ['lines', 'backline', 'hull', 'space']],
+  ['Movement', ['trails', 'ghost', 'velocity']], ['Looking', ['facing', 'vision']], ['Estimates', ['halo']]];
 
 // -- rules (exported for the tests) -----------------------------------------------------------------------------------
 
@@ -593,12 +596,6 @@ export const LAYER_NOTES = {
   backline: (o) => (o.bl === 'deepest' ? 'Back line: the four deepest outfield players'
     : 'Back line: the players in the back line of the team\'s shape') + ', height in metres from halfway.',
   ghost: (o) => `Earlier: faint discs where the players were ${o.ghost} s ago.`,
-  usual: () => 'Usual shape: diamonds where each role usually stands in the team\'s current phase of play (else ' +
-    'with the ball in that third, with or without the ball), averaged over the team\'s matches, with a dashed line ' +
-    'from each player to his role\'s spot. A team\'s own spots are shown only where its odd and even matches agree ' +
-    'more closely than it differs from the league; otherwise (and for a team with one match) the league\'s spots for ' +
-    'its roles, captioned "league\'s". Hover a player for his distance (data-driven ghosting after Le et al. 2017; ' +
-    'no model of where he should be).',
   halo: () => `Uncertainty (an assumption): a ring around an estimated player growing 1 m per second unseen, up to ` +
     `${HALO_MAX} m; dashed when the time unseen is unknown. SkillCorner publishes no error figure; one published ` +
     'method stays under 10 m on average with up to 10 s to the nearest sighting (Penn, Donnelly & Bhatt 2025).',
@@ -626,8 +623,7 @@ export const LAYER_NOTES = {
   camera: () => 'Camera view: the part of the pitch the broadcast shows; players outside it are estimated.',
 };
 
-// -- phase of play and the typical-shape ghost (round C2; football/window.py phase_at, geometry.py ghost_key and
-// departures: the tests compare them on real frames). Each chunk lists the SkillCorner phase instances overlapping it
+// -- phase of play (round C2), for the scoreboard. Each chunk lists the SkillCorner phase instances overlapping it
 // (`ph`: [first, last, team in possession, its phase, the other team's]); neighbours share their boundary frame and a
 // frame takes the latest instance starting at or before it, as the adapter's join does.
 export function phaseAt(store, d, f, team) {
@@ -636,56 +632,6 @@ export function phaseAt(store, d, f, team) {
   let at = null;
   for (const r of c.ph) if (r[0] <= f && f <= r[1]) at = r;
   return at === null ? null : at[2] === team ? at[3] : at[4];
-}
-export const GHOST_PHASES = { build_up: 'Build-up', create: 'Create', finish: 'Finish', high_block: 'High block',
-  medium_block: 'Medium block', low_block: 'Low block' };
-const GHOST_THIRDS = ['own third', 'own third', 'middle third', 'middle third', 'final third', 'final third'];
-// The context key of a team's usual shape at one frame: its own main phase, else the ball's third (ballX in its
-// attacking frame) with or without the ball, else in or out of possession; null when nobody has the ball.
-export function ghostKey(phase, inPoss, ballX, length) {
-  if (phase in GHOST_PHASES) return GHOST_PHASES[phase];
-  if (inPoss === null || inPoss === undefined) return null;
-  if (ballX !== null && ballX !== undefined) {
-    const z = Math.min(GHOST_THIRDS.length - 1, Math.max(0, Math.floor((ballX / length + 0.5) * GHOST_THIRDS.length)));
-    return (inPoss ? 'In: ball in ' : 'Out: ball in ') + GHOST_THIRDS[z];
-  }
-  return inPoss ? 'In possession' : 'Out of possession';
-}
-// A team's usual spots in one key from the payload's `usual` entry: { own, spots: Map role -> [x, y] (attacking
-// frame) }, or null when the key has none.
-export function usualSpots(u, key) {
-  const v = u && key ? u.keys[key] : null;
-  if (!v) return null;
-  const spots = new Map();
-  u.roles.forEach((r, i) => { if (v[1 + 2 * i] !== null && v[2 + 2 * i] !== null) spots.set(r, [v[1 + 2 * i], v[2 + 2 * i]]); });
-  return { own: v[0] === 1, spots };
-}
-// Each player's distance (m) from his role's usual spot, or null (no spot for his role); positions in the tracking
-// frame, d the team's attacking direction.
-export function departures(xs, ys, roles, spots, d) {
-  return xs.map((x, i) => {
-    const s = spots.get(roles[i]);
-    return s ? Math.hypot(x - s[0] * d, ys[i] - s[1] * d) : null;
-  });
-}
-// The ghost for team `team` at data frame f: { key, dir, own, spots (Map role -> [x, y], attacking frame) }; spots
-// null when there's no usual shape to show (nobody on the ball, or the key has none). Possession comes from the
-// strip's runs (the frames' possession, as the shapes were filed), the ball from the frame.
-export function ghostAt(store, d, f, team) {
-  const A = rowAt(store, f, d.first, d.chunk_len), ball = A ? A.c.ball[A.i] : null;
-  const kind = d.strip.runs[runAt(d.strip.runs, f)]?.[2];
-  const dir = team === 0 ? d.home_dir : -d.home_dir;
-  const inPoss = kind === 0 || kind === 1 ? kind === team : null;
-  const key = ghostKey(phaseAt(store, d, f, team), inPoss, ball ? ball[0] * dir : null, d.length);
-  const u = d.usual ? usualSpots(d.usual[team], key) : null;
-  return { key, dir, own: u ? u.own : null, spots: u ? u.spots : null };
-}
-// A context key in words: "build-up", "with the ball in their own third", "out of possession".
-export function keyWords(key) {
-  if (!key) return '';
-  const m = /^(In|Out): ball in (.*)$/.exec(key);
-  if (m) return `${m[1] === 'In' ? 'with' : 'without'} the ball, ball in their ${m[2]}`;
-  return key.toLowerCase();
 }
 const PHASE_WORDS = (p) => (p ? p.replace(/_/g, ' ') : null);
 
@@ -870,9 +816,12 @@ function build(host, cur) {
   // layers (PLAN.md phase 3): a chip each; a layer's setting shows beside the chips while the layer is on
   const layersRow = mk('div', 'ps-opts');
   const lchips = mk('span', 'ps-chips');
-  for (const t of LAYER_KEYS) {
-    const b = btn(LAYERS[t], `Draw ${LAYERS[t].toLowerCase()} on the pitch`); b.dataset.t = t; b.className = 'ps-chip';
-    lchips.append(b);
+  for (const [group, keys] of LAYER_GROUPS) {
+    lchips.append(mk('span', 'ps-group', group));
+    for (const t of keys) {
+      const b = btn(LAYERS[t], `Draw ${LAYERS[t].toLowerCase()} on the pitch`); b.dataset.t = t; b.className = 'ps-chip';
+      lchips.append(b);
+    }
   }
   const select = (title, values, label) => {
     const e = mk('select'); e.title = title;
@@ -895,7 +844,9 @@ function build(host, cur) {
   const [projectL, project] = check('0.5 s ahead', 'Space from where the players will be in 0.5 s at their current ' +
     'velocity (the influence model already looks 0.5 s ahead)');
   const [seenL, seen] = check('Seen only', 'Hide players out of the camera\'s view (estimated positions)');
-  layersRow.append(mk('span', 'ps-label', 'Layers'), lchips, trail, ghost, bl, space, soft, even, band, projectL, fov, seenL);
+  // each layer's settings, in the chips' order (shown while it's on)
+  layersRow.append(mk('span', 'ps-label', 'Layers'), lchips, bl, space, soft, even, band, projectL, trail, ghost, fov,
+    seenL);
 
   const legend = mk('div', 'ps-legend');
   const dot = (cls, fill) => `<svg width="12" height="12" viewBox="0 0 12 12"><circle class="${cls}" cx="6" cy="6" ` +
@@ -1042,7 +993,9 @@ function styleControls(s, el) {
     if (b.dataset.t === 'finder') b.style.display = s.finderN ? '' : 'none';    // only when the finder has a list
     chip(b, s.opts.types.includes(b.dataset.t));
   }
-  for (const b of el.lchips.children) chip(b, has(b.dataset.t));
+  for (const b of el.lchips.children) {
+    if (b.dataset.t) chip(b, has(b.dataset.t)); else b.style.color = st.muted;     // a group's name
+  }
   const lines = LAYER_KEYS.filter(has).map((t) => LAYER_NOTES[t](s.opts));
   if (s.opts.seen_only) lines.push('Seen only: players out of the camera\'s view are hidden; team layers wait for ' +
     'the whole team to be seen.');
@@ -1295,11 +1248,11 @@ function drawLayers(s, ctx, st, L, fd, fr) {
   const dirOf = (team) => (team === 0 ? d.home_dir : -d.home_dir);
   const shown = (pl) => !s.opts.seen_only || pl.seen;
   ctx.save();
-  const incomplete = [], captions = [];
+  const incomplete = [];
   for (const team of [0, 1]) {
     const colour = st.teams[team], dir = dirOf(team);
     const { out, hidden } = teamOutfield(fd.players, P, team, s.opts.seen_only);
-    if (!out.length || !(on('hull') || on('lines') || on('backline') || on('usual'))) continue;
+    if (!out.length || !(on('hull') || on('lines') || on('backline'))) continue;
     if (hidden) { incomplete.push([team, hidden]); continue; }
     if (on('hull')) {
       const h = hull(out.map((p) => p.x), out.map((p) => p.y));
@@ -1335,7 +1288,6 @@ function drawLayers(s, ctx, st, L, fd, fr) {
         ctx.fillText(text, right ? ex + L.r + 4 : ex - L.r - 4, Math.max(14, L.py(end.x, end.y) - L.r));
       }
     }
-    if (on('usual')) drawUsual(s, ctx, st, L, fr, team, out, captions);
   }
   const players = fd.players.filter(shown);
   if (on('trails')) {
@@ -1398,47 +1350,7 @@ function drawLayers(s, ctx, st, L, fd, fr) {
     ctx.textBaseline = 'top'; ctx.font = `600 12px "${st.font}", "Arial Narrow", sans-serif`;
     ctx.fillText(`${d.teams[team]}: team layers incomplete, ${n} not seen`, team === 0 ? 8 : L.w - 8, L.h - 20);
   }
-  captions.forEach(([team, text], i) => {      // what the usual shape shows, one line a team, above those labels
-    ctx.fillStyle = st.teams[team]; ctx.globalAlpha = 0.9; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    ctx.font = `600 12px "${st.font}", "Arial Narrow", sans-serif`;
-    ctx.fillText(text, 8, L.h - 36 - 15 * (captions.length - 1 - i));
-  });
   ctx.restore();
-}
-
-// The typical-shape ghost of one team (round C2): a faint diamond at each role's usual spot for the team's phase (its
-// own spots where they repeat between its matches, else the league's for its roles), the role's name under it, and a
-// thin dashed line from each player to his role's spot; a caption says which shape it is. Under the dots.
-function drawUsual(s, ctx, st, L, fr, team, out, captions) {
-  const d = s.data, colour = st.teams[team];
-  if (!d.usual) { captions.push([team, `${d.teams[team]}: no usual shape (the source has no roles)`]); return; }
-  const g = ghostAt(s.store, d, fr, team);
-  if (!g.spots) {
-    captions.push([team, `${d.teams[team]}: no usual shape here` + (g.key ? ` (none for ${keyWords(g.key)})`
-      : ' (nobody on the ball)')]);
-    return;
-  }
-  ctx.save();
-  ctx.strokeStyle = colour; ctx.lineWidth = 1; ctx.globalAlpha = 0.4; ctx.setLineDash([3, 3]);
-  for (const pl of out) {
-    const sp = g.spots.get(d.players[pl.j].match_role);
-    if (!sp) continue;
-    ctx.beginPath(); ctx.moveTo(L.px(pl.x, pl.y), L.py(pl.x, pl.y));
-    ctx.lineTo(L.px(sp[0] * g.dir, sp[1] * g.dir), L.py(sp[0] * g.dir, sp[1] * g.dir)); ctx.stroke();
-  }
-  ctx.setLineDash([]);
-  const q = L.r * 0.75;
-  ctx.font = `600 10px "${st.font}", "Arial Narrow", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  for (const [role, sp] of g.spots) {
-    const X = L.px(sp[0] * g.dir, sp[1] * g.dir), Y = L.py(sp[0] * g.dir, sp[1] * g.dir);
-    ctx.beginPath(); ctx.moveTo(X, Y - q); ctx.lineTo(X + q, Y); ctx.lineTo(X, Y + q); ctx.lineTo(X - q, Y); ctx.closePath();
-    ctx.globalAlpha = 0.18; ctx.fillStyle = colour; ctx.fill();
-    ctx.globalAlpha = 0.65; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.globalAlpha = 0.75; ctx.fillText(role, X, Y + q + 2);
-  }
-  ctx.restore();
-  // short, so it fits a narrow pitch; the legend line says what "league's" means
-  captions.push([team, `${d.teams[team]}: usual spots, ${keyWords(g.key)} (${g.own ? 'their own' : 'league\'s'})`]);
 }
 
 // Space control (round B), under the camera patch and every other layer. Voronoi: each player's cell in his colour
@@ -1852,13 +1764,6 @@ function hover(s, el) {
     if (p.role) lines.push(esc(`SkillCorner: ${p.role}`));
   } else if (p.match_role && p.role) lines.push(esc(`${p.match_role} in this match (SkillCorner: ${p.role})`));
   else if (p.match_role || p.role) lines.push(esc(p.match_role || p.role));
-  if (s.opts.layers.includes('usual') && s.data.usual && !p.gk) {     // how far he is from his usual spot
-    const g = ghostAt(s.store, s.data, frameAt(s.pos), p.team), sp = g.spots && g.spots.get(p.match_role);
-    if (sp) {
-      const dd = departures([pl.x], [pl.y], [p.match_role], g.spots, g.dir)[0];
-      lines.push(esc(`${dd.toFixed(1)} m from his usual ${p.match_role} spot (${keyWords(g.key)})`));
-    } else if (g.spots) lines.push(esc(`no usual spot for his role${p.match_role ? ` (${p.match_role})` : ''}`));
-  }
   if (pl.speed !== null) lines.push(`${(pl.speed * 3.6).toFixed(1)} km/h`);
   lines.push(pl.seen ? 'seen' : pl.unseen === null ? 'estimated, time unseen not known'
     : `estimated, unseen for ${pl.unseen.toFixed(1)} s`);

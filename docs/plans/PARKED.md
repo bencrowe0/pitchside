@@ -30,3 +30,21 @@ is picked up or resolved, its **Status** line changes and says where it went.
 - **Tried:** nothing.
 - **Would unblock:** stack the labels (one line per team) or shorten them when they'd overlap (`ctx.measureText`).
 - **Went to:** nowhere yet.
+
+## P-phase-3-overlays-2 · Typical-shape ghost ("Usual shape" layer)
+
+- **From:** `docs/plans/2026-11-17-phase-3-overlays.md`, task 10.6 · 2026-11-18
+- **Status:** parked (Ben, 18 Nov: "remove the usual shape layer for now", after asking what it was for)
+- **Known:** built and removed the same day; the whole build is commit `2c499b6` (Python `formation_detect.usual_spots`
+  and `league_spots`, `geometry.ghost_key` and `departures`, `window.ghost_facts`, the takeaway; the player's
+  `ghostKey`, `ghostAt`, `drawUsual`; tests that compared Python and JS on 50 frames). It drew each role's usual spot
+  for the team's phase with a dashed line from each player to his spot. Its weakness: a team's own spots repeated
+  between its odd and even matches in only 21 of 168 team-keys, so most frames showed the league's spots for the
+  team's roles, and those sit only 2.4 m (median) from the team's own, because roles are assigned from position
+  templates. So it showed a generic "where an RB usually is".
+- **Tried:** the repeat rule (own spots when odd vs even < team vs league); an equal-sample check (a team's halves
+  closer to each other than to other teams') passed 94 of 126 but by small margins.
+- **Would unblock:** a ghost that says something the formation lines and back line don't: the team's own spots
+  always, with their odd/even gap shown; or per-instance shapes once they're steadier; or a model-based ghost
+  ("where he should be", an idea in PLAN.md).
+- **Went to:** nowhere yet; the phase instances it needed stay in the chunks for the scoreboard.

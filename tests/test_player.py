@@ -37,8 +37,6 @@ def _payload(players=2):
                                "p": 2}]},
         "seek": {"frame": 102, "token": 1}, "opts": dict(P.DEFAULT_OPTS), "facing": None, "pose": None,
         "selected": None,
-        "usual": [{"roles": ["RB", "CF"], "keys": {"Build-up": [1, -30.0, -25.0, 20.0, None]}},
-                  {"roles": ["LB"], "keys": {"High block": [0, -20.0, 25.0]}}],
         "style": {k: "#000" for k in P.STYLE_KEYS} | {"teams": ["#33BBEE", "#EE7733"],
                                                        "neutral": ["#C8D0DC", "#000000"]},
     }
@@ -101,9 +99,6 @@ def test_a_good_payload_passes():
     (lambda p: _edit_chunk(p, 0, ph=[[90, 99, 0, "create", "medium_block"]]), "'ph' must list"),
     (lambda p: _edit_chunk(p, 0, ph=[[100, 102, 2, "create", "medium_block"]]), "'ph' must list"),
     (lambda p: _edit_chunk(p, 0, ph=[[101, 102, 0, "a", "b"], [100, 101, 1, "c", "d"]]), "'ph' must list"),
-    (lambda p: p["usual"][0]["keys"].update({"Create": [1, 0.0]}), "usual must be"),
-    (lambda p: p["usual"][1]["keys"].update({"Create": [3, 0.0, 0.0]}), "usual must be"),
-    (lambda p: p.update(usual=[p["usual"][0]]), "usual must be"),
     (lambda p: p["opts"].update(vertical="yes"), "vertical"),
     (lambda p: p["opts"].update(follow="striker"), "follow in"),
     (lambda p: p["opts"].update(zoom=50), "zoom in"),
@@ -121,8 +116,8 @@ def test_clean_opts_keeps_good_values_and_defaults_the_rest():
     o = P.clean_opts({"lead": 10, "stop": False, "skip": "yes", "types": ["regain", "corner", "goal"]})
     assert o == {**P.DEFAULT_OPTS, "lead": 10, "stop": False, "types": ["goal", "regain"]}
     # phase 3 layers: known ones kept in the player's order, settings only from their allowed values
-    o = P.clean_opts({"layers": ["hull", "fog", "trails"], "trail": 5, "ghost": 7, "bl": "roles", "seen_only": True})
-    assert o == {**P.DEFAULT_OPTS, "layers": ["trails", "hull"], "trail": 5, "bl": "roles", "seen_only": True}
+    o = P.clean_opts({"layers": ["trails", "fog", "hull"], "trail": 5, "ghost": 7, "bl": "roles", "seen_only": True})
+    assert o == {**P.DEFAULT_OPTS, "layers": ["hull", "trails"], "trail": 5, "bl": "roles", "seen_only": True}
     assert P.DEFAULT_OPTS["layers"] == ["score", "camera"]   # the camera patch (phase 2) and the scoreboard (18 Nov)
     assert set(P.DEFAULT_OPTS["layers"]) <= set(P.LAYERS)
     # round B: space control and its settings
@@ -140,8 +135,7 @@ def test_clean_opts_keeps_good_values_and_defaults_the_rest():
     assert (o["soft"], o["even"], o["band"]) == (2, "white", 0)      # Ben's defaults: most smoothing, white, 50% only
     from pitchside.football import geometry as G
     assert P.SMOOTH_POWERS == G.SMOOTH_POWERS and G.SMOOTH_POWER == P.DEFAULT_OPTS["soft"]
-    # round C2: the usual shape is a layer; the vertical pitch and camera follow are display options, off at first
-    assert "usual" in P.LAYERS and P.LAYERS.index("usual") == P.LAYERS.index("ghost") + 1
+    # round C2: the vertical pitch and camera follow are display options, off at first
     assert (P.DEFAULT_OPTS["vertical"], P.DEFAULT_OPTS["follow"], P.DEFAULT_OPTS["zoom"]) == (False, "off", 60)
     o = P.clean_opts({"vertical": True, "follow": "player", "zoom": 30})
     assert (o["vertical"], o["follow"], o["zoom"]) == (True, "player", 30)
@@ -531,30 +525,28 @@ def test_playback_opens_with_goals_and_the_camera_view():
 
 
 # -- round C2 ----------------------------------------------------------------------------------------------------------
-def test_javascript_phase_of_play_and_the_usual_shape():
+def test_javascript_phase_of_play():
     """A frame takes the latest phase instance starting at or before it (neighbours share their boundary frame), each
-    team its own side of it; the ghost keys on that phase and reads the payload's usual spots."""
+    team its own side of it (the scoreboard shows both)."""
     p = _payload()
     _edit_chunk(p, 0, ph=[[95, 101, 0, "build_up", "high_block"], [101, 140, 1, "create", "medium_block"]])
     _edit_chunk(p, 1, ph=[[101, 140, 1, "create", "medium_block"]])
-    p["usual"][1]["keys"]["Medium block"] = [1, -10.0, 20.0]
     r = _node("""
 const d = %s, store = m.mergeChunks(new Map(), d.chunks);
 const at = (f, t) => m.phaseAt(store, d, f, t);
 console.log(JSON.stringify({ ph: [at(100, 0), at(100, 1), at(101, 0), at(101, 1), at(104, 1)],
-  none: m.phaseAt(new Map(), d, 100, 0),
-  g: [m.ghostAt(store, d, 100, 0), m.ghostAt(store, d, 101, 0), m.ghostAt(store, d, 101, 1)]
-     .map((g) => ({ key: g.key, own: g.own, dir: g.dir, spots: g.spots && [...g.spots] })),
-  words: ['Build-up', 'In: ball in own third', 'Out: ball in final third'].map(m.keyWords) }));
+  none: m.phaseAt(new Map(), d, 100, 0) }));
 """ % json.dumps(p))
     assert r["ph"] == ["build_up", "high_block", "medium_block", "create", "create"]
     assert r["none"] is None
-    # frame 100: home builds up (its own spots, the CF has none); 101: home's medium block has no spots in the
-    # payload; away (attacking -x) creates... from its usual table only "High block" and "Medium block" exist
-    assert r["g"][0] == {"key": "Build-up", "own": True, "dir": 1, "spots": [["RB", [-30.0, -25.0]]]}
-    assert r["g"][1] == {"key": "Medium block", "own": None, "dir": 1, "spots": None}
-    assert r["g"][2] == {"key": "Create", "own": None, "dir": -1, "spots": None}
-    assert r["words"] == ["build-up", "with the ball, ball in their own third", "without the ball, ball in their final third"]
+
+
+def test_layer_groups_offer_every_layer_once_in_order():
+    """Ben, 18 Nov: "sort the layers in a more intuitive order": the chips come in groups, which hold every layer
+    once, in the LAYERS order."""
+    r = _node("console.log(JSON.stringify(m.LAYER_GROUPS));")
+    assert [t for _, keys in r for t in keys] == list(P.LAYERS)
+    assert [g for g, _ in r] == ["Match", "Shape and space", "Movement", "Looking", "Estimates"]
 
 
 def test_javascript_click_selects_and_a_second_click_deselects():

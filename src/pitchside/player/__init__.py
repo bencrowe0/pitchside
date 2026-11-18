@@ -47,10 +47,10 @@ MAX_LINES = 5                             # lines in a team's shape (formation_d
 # ("option to switch between white and black and adjust smoothing and how much is considered neutral"): `even`, the
 # colour the team colours blend through at 50/50; `soft`, the smooth mode's power k (geometry.SMOOTH_POWERS: 2 softest,
 # 8 sharpest); `band`, how far either side of 50% a share is drawn fully even (0.1: 40-60%).
-# Round C2: "usual", the typical-shape ghost (each role's usual spot for the team's phase, its own where it repeats,
-# else the league's: formation_detect.usual_spots); the scoreboard gains the phase of play.
-LAYERS = ("trails", "velocity", "facing", "vision", "hull", "lines", "backline", "ghost", "usual", "halo", "space",
-          "score", "camera")
+# Round C2: the scoreboard gains the phase of play. Ben, 18 Nov: "sort the layers in a more intuitive order": the match
+# (scoreboard, camera view), team shape and space, movement, where players look, estimates (the player shows the groups).
+LAYERS = ("score", "camera", "lines", "backline", "hull", "space", "trails", "ghost", "velocity", "facing", "vision",
+          "halo")
 TRAILS, GHOSTS, BACK_LINES = (2, 3, 5), (1, 2, 3), ("deepest", "roles")
 SPACE_MODES = ("smooth", "influence", "voronoi")
 # Facing (round C; football/facing.py, which the tests check these against): estimated as the run above FACING_FAST
@@ -110,9 +110,6 @@ PAYLOAD_KEYS = {
             "chunks [{k, data}]}, "
             "data a JSON string {f0, n, rows}: a row per frame, null or a string of two base-64 characters per "
             "coordinate (29 joints: x, y relative to his hips, z; centimetres + 2048; '__' unknown)",
-    "usual": "the typical-shape ghost, or null where the source has no roles: [home, away], each {roles: [role "
-             "names], keys: {context key: [own (1 the team's own spots, 0 the league's), x1, y1, ... per role]}} in "
-             "the team's attacking frame (null where there's no spot for a role)",
     "selected": "the clicked player's id (the page remembers him across halves and reruns), or null",
     "opts": "the viewer's options: see DEFAULT_OPTS",
     "style": "colours and font: see STYLE_KEYS",
@@ -256,12 +253,6 @@ def check_payload(p: dict[str, Any]) -> None:
             _fail(f"opts {b} must be true/false, got {o.get(b)!r}")
     if p["selected"] is not None and p["selected"] not in {pl["id"] for pl in p["players"]}:
         _fail(f"selected {p['selected']!r} must be one of the players' ids or null")
-    u = p["usual"]
-    if u is not None and not (isinstance(u, list) and len(u) == 2 and all(
-            isinstance(t, dict) and isinstance(t.get("roles"), list) and isinstance(t.get("keys"), dict)
-            and all(isinstance(v, list) and len(v) == 1 + 2 * len(t["roles"]) and v[0] in (0, 1)
-                    for v in t["keys"].values()) for t in u)):
-        _fail("usual must be null or [home, away] of {roles, keys: {key: [own 0/1, x, y per role]}}")
     ps = p["pose"]
     if ps is not None and (not isinstance(ps, dict) or ps.get("player") not in {pl["id"] for pl in p["players"]} | {None}
                            or not isinstance(ps.get("chunks"), list)

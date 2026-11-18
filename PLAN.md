@@ -585,15 +585,13 @@ first and the player supports its EDA. Ben decides.
   right of the pitch draws it, turned by dragging (Ben's first look, 18 Nov); payloads carrying it may weigh 650 KB
   (Ben's call). Playback opens with goals and the camera view only, every session. Departure from below: cones for one player (clicked, else
   nearest the ball), not all 22 (unreadable at once).
-- **Status (18 Nov): round C, second part (C2) built, Ben to try (all of phase 3).** A "Usual shape" layer chip:
-  diamonds at each role's usual spot for the team's phase at that frame (SkillCorner's six main phases, else the
-  ball's third, else in/out of possession: the keys the Formations shapes were filed under), the team's own where its
-  odd and even matches agree more than it differs from the league, else the league's spots for its roles (21 of 168
-  team-keys repeat: the league fills in most), a dashed line from each player to his role's spot, the distance on
-  hover and each team's furthest player in the takeaways; "seen only" makes it incomplete. The scoreboard gives each
-  team's phase. Display options: a vertical pitch and a camera that zooms in (30/45/60 m across) and follows the ball
-  or the clicked player, centred on its mean over a second either side. Departures from below: the ghost's "falls
-  back to the league or isn't drawn" is the league's spots, captioned; no ghost when nobody has the ball.
+- **Status (18 Nov): round C, second part (C2) built; Ben's look done.** Each team's phase of play on the
+  scoreboard (SkillCorner's phase instances, in the chunks); display options: a vertical pitch and a camera that
+  zooms in (30/45/60 m across, default 60, dots to scale) and follows the ball or the clicked player, centred on its
+  mean over a second either side. After Ben's look: Overview first, the scoreboard on by default, a final-score
+  heading, a clicked player pinned until clicked again, layer chips in groups. The **typical-shape ghost** below was
+  built and removed (Ben: "remove the usual shape layer for now"): a team's own spots repeated in only 21 of 168
+  team-keys, so it mostly showed the league's spots for the team's roles (parked: P-phase-3-overlays-2).
 - **Library check first:**
   - PitchAura (vision cones, Voronoi, pitch control; one release, closed source);
   - `ssac26_visual_exploratory_behavior` (vision maps from pose, fits the two pose matches);

@@ -14,7 +14,9 @@
 }
 .ps-bar button { text-transform: uppercase; letter-spacing: 0.04em; }
 .ps-chip { min-width: 0; padding: 1px 8px; font-size: 12px; }
-.ps-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ps-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ps-group { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; margin-left: 8px; }
+.ps-group:first-child { margin-left: 0; }
 .ps-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .ps-gap { flex: 1; }
 .ps-player input[type=range], .ps-player input[type=checkbox] { accent-color: var(--ps-accent); }

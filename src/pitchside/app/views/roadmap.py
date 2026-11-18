@@ -128,17 +128,15 @@ PHASES = [
         "wider where his facing is a guess; ±60° or ±90°), and, when you click a player on the 2 pose matches, his "
         "body pose in a panel right of the pitch that moves with playback; drag it to turn it. After your first "
         "look: vision drawn exactly, Playback opens with goals and the camera view only.",
-        "Built 18 Nov, to try (round C, second part): 'Usual shape' (diamonds where each role usually stands in the "
-        "team's current phase of play, a dashed line from each player to his spot, his distance on hover and each "
-        "team's furthest player in the takeaways; the team's own spots only where its matches agree with each other "
-        "more than it differs from the league, else the league's spots, captioned so), each team's phase of play on "
-        "the scoreboard, a vertical pitch, and a camera that zooms in and follows the ball or the clicked player.",
+        "Built 18 Nov (round C, second part): each team's phase of play on the scoreboard, a vertical pitch, and a "
+        "camera that zooms in and follows the ball or the clicked player. After your look: Overview first, the "
+        "scoreboard on, a clicked player keeps his box until you click him again, layers in groups. The typical-shape "
+        "ghost was built and taken out for now (it mostly showed the league's spots, not the team's).",
         "Tick any of: trails, formation lines (the same lines as the Formations pitches), back line (two "
         "definitions), block outline, velocity arrows, facing, vision cones, camera footprint, Voronoi or smooth "
         "space control, scoreboard; camera follow; vertical pitch. Skeleton panel for the 2 body pose matches.",
-        "Ghosts: the same players 1-3 s earlier, and the team's typical shape for that phase of play (or the "
-        "league's), with how far each player is from his usual spot. Only where the shape repeats from match to "
-        "match.",
+        "Ghosts: the same players 1-3 s earlier. The team's typical shape for each phase was built and parked "
+        "(18 Nov): it rarely repeated from match to match, so it mostly showed the league's.",
     ]),
     ("Phase 4: match timeline, team page gaps, saved moments", "Planned", [
         "Match report Timeline section: each team's line height and block width through the match, goals and "

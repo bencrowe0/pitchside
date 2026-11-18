@@ -73,7 +73,8 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | done | 2c499b6 |
 | 10.7 | Camera follow and vertical pitch | 45 min | done | 2c499b6 |
 | 10.8 | Browser look, docs, suite, commit (CC2/C3: Ben tries the rest) | 30 min | done | 2c499b6 |
-| 10.8.1 | CC2 feedback: Overview first, scoreboard on, final-score heading, pinned box and deselect, dots to scale when following (60 m), skeleton fits a vertical pitch's panel | 45 min | done | (this commit) |
+| 10.8.1 | CC2 feedback: Overview first, scoreboard on, final-score heading, pinned box and deselect, dots to scale when following (60 m), skeleton fits a vertical pitch's panel | 45 min | done | 736e509 |
+| 10.8.2 | Ben: usual-shape layer removed (parked P-phase-3-overlays-2); layer chips in groups | 25 min | done | (this commit) |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
 - **Timebox:** my own working time.
@@ -365,6 +366,16 @@ commit.
   done too". Built as task 8.1.
 
 ## Decision log
+
+- 2026-11-18 · usual-shape ghost removed (Ben, after "what is it for?" and the answer that it mostly showed the
+  league's spots: "remove the usual shape layer for now") · all its code and tests out (Python and JS); the phase
+  instances in the chunks stay (the scoreboard uses them); parked as P-phase-3-overlays-2 · reverse: `git revert` this
+  commit's removal, or take 2c499b6's files.
+- 2026-11-18 · layer order (Ben: "sort the layers in a more intuitive order") · chips in five named groups: Match
+  (scoreboard, camera view), Shape and space (formation lines, back line, block outline, space control), Movement
+  (trails, earlier, velocity), Looking (facing, vision), Estimates (uncertainty); `LAYERS` (Python) and `LAYER_KEYS`
+  (JS) in that order, settings beside the chips in the same order · grouped by what a viewer asks (the match, the
+  team's shape, how players move, what they see, how sure the positions are) · reverse: the old order in 736e509.
 
 - 2026-11-18 · CC2 feedback (Ben: "match report should open to overview by default"; "have scoreboard on by default
   too. make the big heading card above the pitch just show the final score and date"; "when you click a player, can

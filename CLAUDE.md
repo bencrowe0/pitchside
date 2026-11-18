@@ -554,12 +554,9 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
     draws in 1.1 ms reused, 2.8 ms when a new data frame rebuilds them;
   - estimated facing is drawn faint and solid: dashes on so small a ring looked like gear teeth (browser).
 - 2026-11-18, **phase 3 round C, second part built** (Ben: "do round c part 2 /airtight"; plan tasks 10.6-10.8):
-  - **usual shape** (`usual` layer): `formation_detect.usual_spots` per team (ten kept roles, a spot per context
-    key), its own spots where odd vs even matches differ less than it differs from `league_spots`, else the league's
-    (21 of 168 team-keys own: for Ben); `geometry.ghost_key` picks the key per frame exactly as `_keyed` filed the
-    shapes, `geometry.departures` the distances; the player mirrors both (`ghostKey`, `departures`, `ghostAt`) and
-    `test_geometry` compares them on 50 frames. Per player by his `match_role`; no line or spot for a role outside
-    the ten. Takeaway: each team's furthest player (`window.ghost_facts`, `TK.moment(usual=)`);
+  - **usual shape** (a typical-shape ghost): built, then removed the same day (Ben: "remove the usual shape layer
+    for now"); a team's own role spots repeated in only 21 of 168 team-keys. Parked: `docs/plans/PARKED.md`
+    P-phase-3-overlays-2; the build is commit 2c499b6;
   - **phase of play**: each chunk carries the phase instances overlapping it (`ph`), a frame taking the latest one
     starting at or before it (`window.phase_rows`/`phase_at`, player `phaseAt`); the scoreboard shows both teams';
   - **view**: every drawn point goes through one affine map (`viewMatrix`; `L.px(x, y)`, `L.py(x, y)`, `L.ang`).
@@ -571,7 +568,9 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   saved); Playback opens with the scoreboard and camera view; the heading above the pitch is the final score and
   date; a clicked player keeps a ring and his hover box until he's clicked again, which deselects him everywhere
   (`clicked` = `player.DESELECTED`; payload `selected`); following zooms dots to scale, 60 m across by default; the
-  skeleton's scale is capped by its panel's width (a vertical pitch makes the panel tall).
+  skeleton's scale is capped by its panel's width (a vertical pitch makes the panel tall). Then: the usual-shape
+  layer removed, and the layer chips grouped (`LAYER_GROUPS`: match, shape and space, movement, looking, estimates;
+  `LAYERS` in that order).
 - Gotcha (18 Nov): two bugs today showed only in the browser (the space cache stored over the `el.space` control;
   `has` used before its declaration in `styleControls`). `test_the_component_mounts_reruns_and_draws_every_layer`
   runs the component itself under node with a fake DOM (a Proxy where everything exists): mount with every layer,

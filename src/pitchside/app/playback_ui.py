@@ -443,8 +443,7 @@ def render(name: str, db, src, mid: int) -> None:
                      if {"backline", "hull"} & set(o_["layers"]) else None)
             space = (W.space_facts(db, mid, frame, o_["space"], o_["project"], o_["seen_only"], power=o_["soft"])
                      if "space" in o_["layers"] else None)
-            usual = W.ghost_facts(db, mid, frame, o_["seen_only"]) if "usual" in o_["layers"] else None
-            UI.bullets(TK.moment(f, drawn, o_["layers"], o_["bl"], space=space, usual=usual))
+            UI.bullets(TK.moment(f, drawn, o_["layers"], o_["bl"], space=space))
             st.caption("Positions are SkillCorner's broadcast tracking, smoothed. Hollow dots are players out of the "
                        "camera's view, placed by SkillCorner's estimate; a hollow ball is one the camera didn't see. "
                        "The strip under the pitch is the whole match (the other half dimmed: click it to go there): "

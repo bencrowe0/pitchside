@@ -326,38 +326,19 @@ def focus_shots(s: pd.DataFrame, pid: int) -> list[str]:
 
 
 def moment(f: dict, drawn: list[dict] | None = None, layers=(), bl: str = "deepest",
-           space: dict | None = None, usual: list[dict] | None = None) -> list[str]:
+           space: dict | None = None) -> list[str]:
     """Takeaways under the match report's Playback pitch for one frame, from `window.moment`: who has the ball and for how long, the
     defending team's back line against its usual height in this phase, and how many defenders are goal-side.
 
     With layers on the pitch (PLAN.md phase 3), the takeaways give what is drawn (`window.layer_facts`, measured as
     the player measures it): with the back line on, the back line line gives both teams' drawn back lines instead of
     the frame's deepest line; with the block outline on, a line gives each block's length and width; with space
-    control on (`window.space_facts`), each team's share of the pitch and of the half it attacks; with the usual
-    shape on (`window.ghost_facts`), each team's biggest departure from its usual spots."""
+    control on (`window.space_facts`), each team's share of the pitch and of the half it attacks."""
     out = moment_base(f)
     out = _with_layers(out, drawn, layers, bl) if drawn else out
     if "space" in layers and space is not None:
         out = _with_space(out, space)
-    if "usual" in layers and usual:
-        out = out[:1] + [_usual_line(usual)] + out[1:]
     return out[:MAX]
-
-
-def _usual_line(usual: list[dict]) -> str:
-    """The usual shape's takeaway: per team, the biggest departure from its usual spots, with which shape it is."""
-    def one(t):
-        if t["hidden"]:
-            return f"{t['name']} not drawn ({t['hidden']} of {t['outfield']} not seen)"
-        if t["key"] is None or t["own"] is None:
-            return f"{t['name']} none here"
-        src = "their own" if t["own"] else "league’s"
-        if t["worst"] is None:
-            return f"{t['name']} ({t['key'].lower()}, {src}): no player with a usual spot"
-        w = t["worst"]
-        return (f"{t['name']} ({t['key'].lower()}, {src}): {w['label']} {w['metres']:.1f} m from his usual "
-                f"{w['role']} spot")
-    return "Furthest from the usual shape: " + "; ".join(one(t) for t in usual)
 
 
 def _with_space(out: list[str], sp: dict) -> list[str]:
