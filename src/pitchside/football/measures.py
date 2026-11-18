@@ -109,6 +109,19 @@ def x_offsets(halves: dict) -> dict[int, float]:
     return out
 
 
+DEFENDING = ("high_block", "medium_block", "low_block", "defending_direct", "defending_quick_break",
+             "defending_transition", "defending_set_play")
+
+
+def sample(t: pd.DataFrame, with_ball: bool = False) -> pd.DataFrame:
+    """The samples the Timeline, its takeaways and its league use. Without the ball: the other team has it
+    (`in_poss` false) *and* SkillCorner's phase says this team is defending (a block or defending a transition, a
+    direct ball, a quick break or a set play). 18 Nov: by `in_poss` alone, 9% of a team's samples sat in its own
+    in-possession phases (its corners while the ball was dead: back lines 25-31 m into the opponents' half) and 9% in
+    "chaotic" play, which drew bins at +34 m. With the ball: every sample."""
+    return t if with_ball else t[~t.in_poss & t.phase.isin(DEFENDING)]
+
+
 def bins(t: pd.DataFrame, measure: str, halves: dict, bin_s: int = 60, with_ball: bool = False) -> pd.DataFrame:
     """The Timeline's points from `team_measures` rows: per team, period and bin of `bin_s` seconds of match clock,
     the mean of `measure` over the team's samples there (without the ball only, unless `with_ball`), how many
@@ -116,7 +129,7 @@ def bins(t: pd.DataFrame, measure: str, halves: dict, bin_s: int = 60, with_ball
     shared axis, the bin's middle). `drawn` is False under MIN_BIN_SAMPLES readable samples: the chart leaves a gap
     there, never a line across it; `hollow` when the bin is mostly estimated positions."""
     cols = ["team_id", "period", "bin", "x", "value", "samples", "seen", "frame", "drawn", "hollow"]
-    d = t if with_ball else t[~t.in_poss]
+    d = sample(t, with_ball)
     d = d[d[measure].notna()]
     if d.empty:
         return pd.DataFrame(columns=cols)
@@ -204,12 +217,17 @@ def means(s: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     return out.reset_index()
 
 
+@R._memo
 def league_matches(db, with_ball: bool = False) -> pd.DataFrame:
-    """Every team-match's mean of each measure, without the ball (the "Out of possession" samples) or over all play
-    (with and without): the league the Timeline's takeaways compare with (match_id, team_id, measures...)."""
-    s = summary(db)
-    keys = ["In possession", "Out of possession"] if with_ball else ["Out of possession"]
-    return means(s[s.key.isin(keys)], ["match_id", "team_id"])
+    """Every team-match's mean of each measure over the Timeline's samples (`sample`): the league its takeaways
+    compare with (match_id, team_id, measures..., samples)."""
+    out = []
+    for mid in sorted(int(m) for m in db.source.match_ids()):
+        d = sample(team_measures(db, mid), with_ball)
+        g = d.groupby("team_id")
+        out.append(g[list(MEASURES)].mean().assign(samples=g.size(), match_id=mid).reset_index())
+    cols = ["match_id", "team_id", *MEASURES, "samples"]
+    return pd.concat(out, ignore_index=True)[cols] if out else pd.DataFrame(columns=cols)
 
 
 def team_lines(db, team_id: int, mids) -> pd.DataFrame:

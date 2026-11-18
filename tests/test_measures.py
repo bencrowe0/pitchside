@@ -194,7 +194,14 @@ def test_the_timeline_chart_breaks_at_gaps_and_points_play_from_their_frame(cup)
         cds = [c for c in tr.customdata if c is not None]
         assert len(cds) == len(drawn) and {tuple(c[:4]) for c in cds} == {("none", 0, "from", MID)}
         assert sorted(c[4] for c in cds) == sorted(drawn.frame.astype(int))
-        assert sum(x is None for x in tr.x) >= 1                  # half-time at least breaks the line
+        # every stretch of the line joins consecutive drawn bins of one half, and nothing else (18 Nov: an undrawn bin
+        # between two drawn ones was joined over)
+        key = {int(r.frame): (int(r.period), int(r.bin)) for r in drawn.itertuples()}
+        seq = [None if c is None else key[int(c[4])] for c in tr.customdata]
+        for a, b in zip(seq, seq[1:]):
+            if a is not None and b is not None:
+                assert b == (a[0], a[1] + 1), (a, b)
+        assert sum(x is None for x in tr.x) >= 1
     assert sum(tr.text == ("⚽",) for tr in fig.data) == goals.x.notna().sum()
 
 
@@ -211,10 +218,22 @@ def test_timeline_takeaways_give_the_drawn_means_and_the_league(cup):
     for measure in ("back_roles", "back_deepest", "width"):
         out = TK.timeline(t, measure, teams, lg, MID)
         assert 2 <= len(out) <= TK.MAX and all(any(ch.isdigit() for ch in s) for s in out)
-        d = t[~t.in_poss]
+        d = M.sample(t)
         for tid, nm in teams.items():
             assert f"{abs(d[d.team_id == tid][measure].mean()):.1f} m" in out[0] and nm in out[0]
         assert out[-1].startswith("Vs league median") and f"/{len(lg.dropna(subset=[measure]))}," in out[-1]
         mine = lg[(lg.match_id == MID) & (lg.team_id == m.home_id)][measure].iloc[0]
         assert mine == pytest.approx(d[d.team_id == m.home_id][measure].mean(), abs=1e-9)
     assert TK.timeline(t.iloc[:0], "width", teams, lg, MID) == []
+
+
+def test_without_the_ball_means_defending(cup):
+    """The Timeline's "without the ball": the other team has it and SkillCorner's phase says this team is defending.
+    18 Nov: by possession alone a team's own dead-ball corners counted, and bins reached +34 m."""
+    _, db = cup
+    t = M.team_measures(db, MID)
+    s = M.sample(t)
+    assert (~s.in_poss).all() and s.phase.isin(M.DEFENDING).all()
+    assert len(s) < (~t.in_poss).sum() and M.sample(t, True) is t
+    b = M.bins(t, "back_roles", W.halves(db, MID), 60)
+    assert b[b.drawn].value.max() < 15            # a defending back line a minute long doesn't sit 15 m upfield

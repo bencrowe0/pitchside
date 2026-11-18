@@ -658,8 +658,7 @@ def timeline(pts: pd.DataFrame, goals: pd.DataFrame, changes: pd.DataFrame, axis
         xs, ys, cd, hv, hollow = [], [], [], [], []
         prev = None
         for r in d.itertuples():
-            if not r.drawn:
-                prev = None
+            if not r.drawn:          # the break comes from the bin numbers below: never join across this one
                 continue
             if prev is not None and (r.period != prev.period or r.bin != prev.bin + 1):
                 xs.append(None); ys.append(None); cd.append(None); hv.append(""); hollow.append(False)  # noqa: E702

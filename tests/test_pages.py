@@ -213,3 +213,25 @@ def test_his_moments_open_playback_on_his_playlist(cup, monkeypatch, tmp_path):
     assert at.query_params["event"] == first.event_id
     assert at.session_state["nav__pb_seekmark_cup"] == first.f
     assert any(f"**{len(mo):,}** of" in c.value and "playlist on the strip" in c.value for c in at.caption)
+
+
+@pytest.mark.slow
+def test_the_timeline_is_quick_and_light(cup, monkeypatch, tmp_path):
+    """R7 (phase 4, bars set 18 Nov): the Timeline section's warm rerun takes at most 0.2 s and each chart sends at
+    most 0.2 MB, at the default bins and at the finest (30 s)."""
+    at = _app(monkeypatch, tmp_path)
+    at.session_state["rp_view_cup"] = "Timeline"
+    for b in (60, 30):
+        at.session_state["rp_tl_bin_cup"] = b
+        at.run()
+        assert not at.exception, [e.value for e in at.exception]
+        took = []
+        for _ in range(3):
+            t0 = time.perf_counter()
+            at.run()
+            took.append(time.perf_counter() - t0)
+        charts = at.get("plotly_chart")
+        assert len(charts) == 2
+        sizes = [len(c.proto.spec) for c in charts]
+        print(f"bins {b}: warm rerun {min(took):.3f} s, chart bytes {sizes}")
+        assert min(took) <= 0.2 and max(sizes) <= 200_000, (min(took), sizes)

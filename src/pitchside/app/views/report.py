@@ -152,8 +152,9 @@ elif sec == "Timeline":
     ball_opts = ["without", "all"]
     ball = c3.segmented_control("Samples", ball_opts, format_func={"without": "Without the ball",
                                 "all": "All play"}.get, key=init(f"rp_tl_ball_{name}", "without", ball_opts),
-                                help="Without the ball: each team only while the other has it (how it defends). All "
-                                     "play: with the ball too.") or "without"
+                                help="Without the ball: each team while the other has it and SkillCorner's phase says "
+                                     "it is defending (a block, or defending a transition, direct ball, quick break or "
+                                     "set play). All play: every in-play moment.") or "without"
     with_ball = ball == "all"
     t = M.team_measures(db, mid)
     goals = FR.goals(db, mid).copy()
@@ -166,7 +167,7 @@ elif sec == "Timeline":
              "back-line roles' mean depth" if bl == "roles" else "four deepest outfielders' mean depth"),
             ("width", "Block width", "metres", "widest to widest outfield player")):
         pts = FR.timeline(db, mid, measure, int(bin_s), with_ball)
-        d = t if with_ball else t[~t.in_poss]
+        d = M.sample(t, with_ball)
         means = {tid: float(d[d.team_id == tid][measure].mean()) for tid in (m.home_id, m.away_id)}
         sub = (f"{what}, {sample}, mean per {bin_names[int(bin_s)]} | dashed: each team's match mean | shading: who "
                f"had the ball | ▼ substitutions | gaps: under {M.MIN_BIN_SAMPLES // M.PER_SECOND} s of play in the "

@@ -429,7 +429,8 @@ def timeline(t: pd.DataFrame, measure: str, teams: dict, league: pd.DataFrame, m
     match mean, the biggest change between the halves, and each team against the league's team-matches (`league`:
     one row per match x team with `measure`; rank 1 = the highest value). `teams`: team id -> name, home first."""
     word, up, down = TIMELINE_WORDS[measure]
-    d = t if with_ball else t[~t.in_poss]
+    from . import measures as M
+    d = M.sample(t, with_ball)
     d = d[d[measure].notna()]
     if d.empty:
         return []
@@ -439,7 +440,8 @@ def timeline(t: pd.DataFrame, measure: str, teams: dict, league: pd.DataFrame, m
     out = [f"Mean {word} {sample}: " + "; ".join(f"{teams[tid]} {_where(mean[tid], measure)}" for tid in ids)]
     if len(ids) == 2:
         gap = mean[ids[0]] - mean[ids[1]]
-        out[0] += f" ({teams[ids[0]] if gap > 0 else teams[ids[1]]} {abs(gap):.1f} m {up})"
+        out[0] += (" (level)" if abs(gap) < 0.05 else
+                   f" ({teams[ids[0]] if gap > 0 else teams[ids[1]]} {abs(gap):.1f} m {up})")
     halves = d.groupby(["team_id", "period"])[measure].mean().unstack()
     if {1, 2} <= set(halves.columns):
         ch = (halves[2] - halves[1]).dropna()
