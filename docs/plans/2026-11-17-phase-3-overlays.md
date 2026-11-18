@@ -63,7 +63,15 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | done | e1c7301 |
 | 9.8 | CB feedback: smooth rebuilt (dA^4 / (dH^4 + dA^4), 0.5 m) as default; influence and Voronoi as modes; team colours | 60 min | done | 31c83f8 |
 | 9.9 | Ben: space settings: even colour white/black, smoothing (smooth power), even band; defaults; speed | 40 min | done | 9ba479f |
-| 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
+| 10 | Round C: facing, cones, typical-shape ghost (split into 10.1-10.8 when it started, 18 Nov) | 180 min | split — detailed into 10.1-10.8 | |
+| 10.1 | Library check; C1-C6 measured | 25 min | done | (next) |
+| 10.2 | Facing: real (pose matches) and estimated with a calibrated miss table; Python + payload | 45 min | doing | |
+| 10.3 | Facing arrows and vision cones in the player | 50 min | todo | |
+| 10.4 | Skeleton panel for a clicked player (pose matches) | 35 min | todo | |
+| 10.5 | Browser look, suite, commit (CC1: Ben tries facing, cones, skeleton) | 25 min | todo | |
+| 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | todo | |
+| 10.7 | Camera follow and vertical pitch | 45 min | todo | |
+| 10.8 | Browser look, docs, suite, commit (CC2/C3: Ben tries the rest) | 30 min | todo | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
 - **Timebox:** my own working time.
@@ -291,9 +299,52 @@ honesty rules, legend note; node tests (cover-once, bisector, incomplete) pass. 
 **Timebox:** 30 min. **Done when:** screenshot of both modes on a real moment (8602); PLAN.md, CLAUDE.md, README
 (status, credits, tools), toolkit, Roadmap updated; full suite green; committed; CB asked. **Serves:** R7, R8.
 
-## Section C: round C (detailed when it starts)
-Facing (real on the 2 pose matches, estimated elsewhere with a calibrated error table), vision cones, skeleton panel,
-typical-shape ghost with the odd/even repeat check, camera follow, vertical pitch.
+## Section C: round C (detailed 18 Nov)
+
+Ben, 18 Nov: "keep shares as is, push both, start round c /airtight". Scope is PLAN.md phase 3's remaining list:
+facing arrows, vision cones, skeleton panel, typical-shape ghost (with the odd/even repeat check and league fallback),
+phase of play on the scoreboard (moved here from round A, A4), camera follow, vertical pitch. Two sub-rounds, each
+ending with Ben's try (he has reworked every round so far): **C1** facing, cones, skeleton; **C2** ghost, phase,
+camera follow, vertical pitch.
+
+- **Facing (PLAN.md):** real where the source has it (`facing` view: the 2 pose matches, shoulder facing at 10 fps
+  for seen players); elsewhere the rule "movement above 2 m/s, else face the ball" (Cup idea L: median miss 22°, 76%
+  within 45°), drawn lighter and labelled estimated, with its uncertainty from the miss distribution on the pose
+  matches by speed band and whether the ball is behind, calibrated once and cached. F1's model would replace the
+  table through the same interface (not built here).
+- **Vision cones:** ±60° default (±90° option), 30 m, narrower with speed, widened by the facing uncertainty.
+- **Skeleton panel:** the clicked player's joints at the nearest pose frame, pose matches only.
+- **Ghost:** the team's usual role spots for the frame's phase (absolute, attacking frame: `role_shapes` x, y over the
+  team's matches), faded with role names; hover says how far each player is from his usual spot; falls back to the
+  league or isn't drawn where the team's shape for that phase didn't repeat (odd vs even matches); takeaway gives the
+  biggest departure.
+- **Honesty (R4 carries):** estimated facing and cones drawn lighter; "seen only" makes the ghost incomplete like the
+  other team layers.
+
+Assumptions (checked by 10.1):
+- **C1** The `facing` view has facing for most seen player-frames on the two pose matches (Cup: 96-98%) and joins the
+  positions on (match, frame, player).
+- **C2** The rule's miss on the pose matches, by speed band (0-1, 1-2, 2-4, 4+ m/s) x ball behind (> 120° from
+  movement) or not, reproduces idea L's figures (median 22°), so a calibrated table is honest.
+- **C3** Facing adds little to the payload: one small integer per player-frame on 2 matches only, inside the 600 KB cap.
+- **C4** Pose joints for one player at one frame read fast from the parquet (predicate pushdown), under 0.5 s.
+- **C5** Phase per frame: how often it's null or flips within a second (A4: 45.5% null, flicker), and whether the
+  phases table's instances give steadier runs to show and to key the ghost by.
+- **C6** The ghost's repeat check: per team and phase, odd vs even matches give spots within some distance; how many
+  team-phases pass.
+
+Bars (set 18 Nov, before results): estimated-facing 80% arcs hold 75-85% of pose facings on the pose matches; draw
+median ≤ 8 ms with every layer on (visible pane), cones included; payload under the 600 KB cap on every half;
+Python and JS agree on estimated facing to 1e-9° on 50 real frames.
+
+### Task 10.1: Library check; C1-C6
+**Timebox:** 25 min. **Done when:** each of C1-C6 measured in Findings; PitchAura, `ssac26_visual_exploratory_behavior`
+and mplsoccer's animate layer set checked and logged. **Serves:** all.
+
+### Tasks 10.2-10.8
+Detailed in their rows above; each starts with failing tests (Python and node), ends with the targeted tests, and
+the sub-round ends with the full suite, a browser look on 8602 (Ben's saved choices backed up and restored) and a
+commit.
 
 ---
 
@@ -312,6 +363,24 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
   done too". Built as task 8.1.
 
 ## Decision log
+
+- 2026-11-18 · cones · Wide Open Gazes' field of view (BSD-3, credited, reimplemented in Python and JS) with the
+  facing uncertainty added to its angular spread (Gaussians: variances add), not a hand-made "narrower with speed" ·
+  a published, citable model of exactly this; PitchAura is GPL and closed · reverse: a plain ±60° wedge.
+- 2026-11-18 · estimated facing uncertainty · a table by speed band (0-1, 1-2, 2-4, 4+ m/s) x ball behind, built
+  from both pose matches (both matches' misses: the cross-match check passed), cached; its 80% half-width drawn as an
+  arc and its spread added to the cone · C2 · reverse: one global spread.
+- 2026-11-18 · real (pose) facing uncertainty · none added: no label-noise figure exists; the legend says so ·
+  reverse: a fixed spread.
+- 2026-11-18 · ghost repeat rule · a team's own usual spots when its odd vs even matches differ less than it differs
+  from the league's shape in that key; else the league's, labelled; one-match teams get the league's · a threshold
+  in metres would be a guess; this compares the team with its own noise (C6) · reverse: a fixed 6 m threshold.
+- 2026-11-18 · phase source for the scoreboard and ghost · SkillCorner's phases table instances, not the per-frame
+  columns · C5: whole instances, no gaps between them · reverse: per-frame columns.
+
+- 2026-11-18 · round C split · 10.1-10.8 in two sub-rounds with a try each (C1 facing/cones/skeleton; C2 ghost,
+  phase, camera follow, vertical pitch), not one try at the end · Ben reworked every round so far after seeing it;
+  catching that per sub-round costs less · reverse: one confer at the end (C3).
 
 - 2026-11-18 · CB closed (Ben: "keep shares as is, push both, start round c") · takeaway shares stay the mean share
   (empty pitch counts half each); round B pushed with football-analytics' toolkit commits · reverse: n/a.
@@ -459,8 +528,33 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 10:50 · #9.9 finished — even white/black, smoothing k, even band; suite 201 passed; browser checked; 91a2123
 - 2026-11-18 10:57 · #9.9 resumed — Ben: defaults set; "it runs a bit laggy as well. improve efficiency"
 - 2026-11-18 11:07 · #9.9 finished — defaults (k 2) 70b5583; speed: cache per data frame + multiply powers, ~3x less drawing at 1x; rerun crash fixed + guard; suite 202 passed; 9ba479f
+- 2026-11-18 11:11 · #10.1 started — round C starts (Ben, 18 Nov)
 
 ## Findings
+
+- 18 Nov, 10.1 library check: **PitchAura** 0.1.0 (rondo-labs) lists vision cones and blind spots, but it's GPL-3.0,
+  Python only and its repo isn't public (GitHub 404): not usable in the browser player or worth its licence here.
+  **Wide Open Gazes** (Bekkers, SSAC 2026; `USSoccerFederation/ssac26_visual_exploratory_behavior`, BSD-3,
+  © UnravelSports): a field-of-view model from facing and speed inside a 120° wedge (±60°, PLAN.md's default too):
+  exp(-c_r (d / 75 m)²) · exp(-c_a (θ / 0.4 rad)²), c_r = min(0.25 v + 0.1, 2.6), c_a = min(0.03 v + 0.2, 0.5), so
+  speed shortens and narrows the view; its occlusion map isn't needed. **mplsoccer animate**: camera follow is a
+  window around a target per frame (round C2).
+- 18 Nov, C1: facing for 96.1% / 97.5% of seen player-frames on 1925299 / 1996435 (1.2-2.3% of estimated ones);
+  1,218,360 rows, joining positions on (match, frame, player).
+- 18 Nov, C2: `facing_deg` is degrees anticlockwise from +x in the tracking frame (median 14.1° from the movement
+  direction above 4 m/s; negated 61.8°, 90 - f 91.4°). The rule (movement above 2 m/s, else face the ball) misses by a
+  median 21.8°, 76.5% within 45° (22.3° / 21.2° per match: idea L reproduced). By speed band x ball behind (> 120° from
+  the movement), median / 80th percentile of the miss: 0-1 m/s 23.9 / 48.9 (ahead), 25.4 / 60.4 (behind); 1-2 30.4 /
+  56.7, 45.1 / 125.0; 2-4 16.0 / 33.0, 85.2 / 149.6; 4+ 13.2 / 25.1, 40.9 / 69.3. Cross-match: 80% arcs from one
+  match cover 81.2% and 78.7% on the other (bar 75-85%: met). With the ball behind a jogging player the rule is
+  nearly blind (median 85°): the cone must widen there, not pretend.
+- 18 Nov, C4: one player's joints at one pose frame read in 0.03-0.19 s straight from the parquet. Pose frames are
+  25 fps: pose frame = 25 + 2.5 (tracking frame - 10) (`pose_frames.tracking_frame`).
+- 18 Nov, C5 (A4 revisited): per frame the phase is null in 27-29% of tracked frames with ~500 runs a match (A4's
+  45.5% and 12,360 runs counted rows, not frames). The phases table: 423-449 instances a match, median 4.7-5.2 s,
+  covering 71-73% of tracked frames, median gap 0 s between instances. Usable for the scoreboard and the ghost's key.
+- 18 Nov, C6: odd vs even matches, the mean distance between a role's usual spots per team and key: medians 3.3-4.7 m
+  across the 14 keys, 75th percentile 3.7-5.6 m, max 8.4 m (12 teams with 2+ matches; 1 team has one).
 
 - 18 Nov, 9.9 speed (Ben: "it runs a bit laggy as well"): the space surface was rebuilt on every animation frame.
   Now cached per data frame and setting, and the smoothing powers are multiplies (grid 1.7 → 0.9 ms in node). Hidden
