@@ -586,7 +586,7 @@ first and the player supports its EDA. Ben decides.
 - **Estimated positions, shown honestly** (always on, adjustable):
   - estimated players are hollow, fading as `unseen_s` grows; hover says "estimated, unseen for N s";
   - an optional "uncertainty halo" widens with time unseen, labelled as an assumption (nearest published figure: Penn,
-    Donnelly & Bhatt 2023, arXiv 2311.14642, a different method; no SkillCorner figure exists);
+    Donnelly & Bhatt 2025, R Soc Open Sci 12(10):251175 (arXiv 2311.14642), a different method; no SkillCorner figure exists);
   - a "seen only" switch hides estimated players, and team overlays (back line, hull, Voronoi, ghost) then say
     "incomplete" rather than drawing from a partial team;
   - the 522 flagged one-frame jumps are drawn interpolated and marked (display only; the data isn't changed).

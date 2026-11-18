@@ -441,7 +441,8 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   - **honest estimated positions**: "seen only" hides them and a team with anyone hidden draws no team layer ("team
     layers incomplete, N not seen"); outlines and lines through an estimated player are dashed; the halo is 1 m per
     second unseen, capped 20 m, dashed when unknown, an assumption whose nearest published figure is Penn, Donnelly &
-    Bhatt 2023 (arXiv 2311.14642; the Cup's QC docs cite it as "Penn et al. 2025": date not confirmed). Earlier
+    Bhatt 2025 (R Soc Open Sci 12(10):251175; arXiv 2311.14642 is its 2023 preprint; the Cup's "Penn et al. 2025" is right: 18 Nov,
+    `football-analytics/reference/data-quality/2026-11-12 broadcast tracking evidence review.md` row 6). Earlier
     positions are faint discs (rings looked like estimated players). Flagged `qc_speed_jump` rows aren't marked: the
     smoothed path shows no step there (1.29 m vs 1.26 m either side);
   - takeaways: with the back line or block on, `window.layer_facts` measures what's drawn and `TK.moment` gives it (the

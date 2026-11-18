@@ -20,7 +20,7 @@ Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only
 | MR5 | Reports round 5: figure and frame caching, reliability-weighted role scores with ties marked, networks on one scale, coloured comparisons, player focus takeaways, side-by-side pizza comparison | built (16 Nov 2026), Ben to try |
 | POS | Positions and formations from tracking: player position maps (whole match, in/out of possession, per phase) with the nearest SkillCorner role, an option to group players by it, and the team's formations per phase of play and per ball third (how the shape changes with height) | built (16 Nov 2026), Ben to try |
 | 2 | Playback component and pitch view | built (17 Nov 2026) as the match report's Playback section, after Ben's first look: any half of any match plays in the browser at 0.1x-10x from 30 s chunks (never the whole match), with a strip of the whole match (possession, broadcast cuts, key events; click the other half to switch), dots gliding between frames, an estimated ball drawn hollow, jumps to a lead-in before any event, skips, keys, go to a time, hover with roles and speed, click a player for his report, URL bookmarks, and takeaways at the paused frame. "Play this moment" from the reports (17 Nov) and an event finder under the pitch whose filtered list is a playlist on the strip (17 Nov) and "His moments in this match" in player focus, whose list opens as his playlist (17 Nov) are built; Ben to try, then a feedback round |
-| 3 | Overlays | round A built (17 Nov 2026), Ben to try: layer chips in the player (trails, velocity, block outline, formation lines, back line, earlier positions, uncertainty halo, scoreboard, camera view), "seen only", takeaways for the drawn back line and block; rounds B (space control) and C (facing, cones, typical-shape ghost) next |
+| 3 | Overlays | round A built (17 Nov 2026), Ben to try: layer chips in the player (trails, velocity, block outline, formation lines, back line, earlier positions, uncertainty halo, scoreboard, camera view), "seen only", takeaways for the drawn back line and block; after Ben's first look (18 Nov) shapes, lines and roles are re-read after substitutions; rounds B (space control) and C (facing, cones, typical-shape ghost) next |
 | 4 | Team page, match timeline, saved moments, typical-shape ghost | |
 | 4b | Clip export (MP4/GIF) | |
 | 5 | Docs and portfolio | |
@@ -133,8 +133,8 @@ Everything pitchside draws on, directly or indirectly. Anything shown publicly f
 - **Convex hull** (Playback's block outline): Andrew's monotone chain (Andrew 1979), in `football/geometry.py` and
   the player.
 - **Uncertainty halo around estimated players** (an assumption, 1 m per second unseen): the nearest published figure
-  is Penn, Donnelly & Bhatt 2023, "Continuous football player tracking from discrete broadcast data"
-  (arXiv 2311.14642, CC BY 4.0): their method's mean error stays under 10 m with up to 10 s to the nearest sighting.
+  is Penn, Donnelly & Bhatt 2025, "Continuous football player tracking from discrete broadcast data"
+  (R Soc Open Sci 12(10):251175; preprint arXiv 2311.14642, 2023, CC BY 4.0): their method's mean error stays under 10 m with up to 10 s to the nearest sighting.
   It's a different method from SkillCorner's, which publishes no error figure.
 
 **Design references**

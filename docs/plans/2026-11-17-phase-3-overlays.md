@@ -304,6 +304,11 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 
 ## Findings
 
+- 18 Nov, checkpoint: correction to the 17 Nov halo-source finding below. The 2025 journal version exists and was
+  already recorded: R Soc Open Sci 12(10):251175, row 6 of `football-analytics/reference/data-quality/2026-11-12 broadcast tracking evidence
+  review.md` (read in Chrome; PMC blocks fetchers). So the Cup's "Penn et al. 2025" is right; pitchside now cites it.
+  Miss: the repo's own evidence review wasn't searched (find.py) before calling the date unconfirmed.
+
 - 18 Nov, task 8.1: spells without any in-play frames exist (6 team-matches): at half-time a leaver's last frame and
   his replacement's first are 10 frames apart. Who's on per spell comes from the lineups, and leavers wait in a pool
   for their replacement; the tests caught the first version handing those newcomers no line.

@@ -316,7 +316,7 @@ export function teamOutfield(players, dPlayers, team, seenOnly) {
 
 // The uncertainty halo's radius in metres for a player unseen `unseen` seconds: an assumption, 1 m per second, capped
 // at HALO_MAX; `dashed` when the time unseen isn't known (unseen since a broadcast cut). The nearest published figure:
-// Penn, Donnelly & Bhatt (2023, arXiv 2311.14642), whose own method's mean error stays under 10 m with up to 10 s to
+// Penn, Donnelly & Bhatt (2025, R Soc Open Sci 12(10):251175; arXiv 2311.14642), whose own method's mean error stays under 10 m with up to 10 s to
 // the nearest sighting (before or after). No figure exists for SkillCorner's estimates.
 export const HALO_MAX = 20;
 export function haloRadius(unseen) {
@@ -338,7 +338,7 @@ export const LAYER_NOTES = {
   ghost: (o) => `Earlier: faint discs where the players were ${o.ghost} s ago.`,
   halo: () => `Uncertainty (an assumption): a ring around an estimated player growing 1 m per second unseen, up to ` +
     `${HALO_MAX} m; dashed when the time unseen is unknown. SkillCorner publishes no error figure; one published ` +
-    'method stays under 10 m on average with up to 10 s to the nearest sighting (Penn, Donnelly & Bhatt 2023).',
+    'method stays under 10 m on average with up to 10 s to the nearest sighting (Penn, Donnelly & Bhatt 2025).',
   score: () => 'Scoreboard: score, clock and the moment being played.',
   camera: () => 'Camera view: the part of the pitch the broadcast shows; players outside it are estimated.',
 };

@@ -410,7 +410,7 @@ console.log(JSON.stringify({
     assert r["halo"] == [{"r": 0, "dashed": False}, {"r": 3.5, "dashed": False}, {"r": 10, "dashed": False},
                          {"r": r["max"], "dashed": False}, {"r": r["max"], "dashed": True}]
     assert all(isinstance(t, str) and len(t) > 20 for t in r["notes"].values()), r["notes"]
-    assert "Penn, Donnelly & Bhatt 2023" in r["notes"]["halo"] and "assumption" in r["notes"]["halo"]
+    assert "Penn, Donnelly & Bhatt 2025" in r["notes"]["halo"] and "assumption" in r["notes"]["halo"]
     assert "3 s" in r["notes"]["trails"] and "back line of the team's shape" in r["notes"]["backline"]
 
 
