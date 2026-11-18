@@ -553,6 +553,20 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   - facing and vision are cached per data frame like space (`el.faceCache`, `el.visCache`); every layer on, a frame
     draws in 1.1 ms reused, 2.8 ms when a new data frame rebuilds them;
   - estimated facing is drawn faint and solid: dashes on so small a ring looked like gear teeth (browser).
+- 2026-11-18, **phase 3 round C, second part built** (Ben: "do round c part 2 /airtight"; plan tasks 10.6-10.8):
+  - **usual shape** (`usual` layer): `formation_detect.usual_spots` per team (ten kept roles, a spot per context
+    key), its own spots where odd vs even matches differ less than it differs from `league_spots`, else the league's
+    (21 of 168 team-keys own: for Ben); `geometry.ghost_key` picks the key per frame exactly as `_keyed` filed the
+    shapes, `geometry.departures` the distances; the player mirrors both (`ghostKey`, `departures`, `ghostAt`) and
+    `test_geometry` compares them on 50 frames. Per player by his `match_role`; no line or spot for a role outside
+    the ten. Takeaway: each team's furthest player (`window.ghost_facts`, `TK.moment(usual=)`);
+  - **phase of play**: each chunk carries the phase instances overlapping it (`ph`), a frame taking the latest one
+    starting at or before it (`window.phase_rows`/`phase_at`, player `phaseAt`); the scoreboard shows both teams';
+  - **view**: every drawn point goes through one affine map (`viewMatrix`; `L.px(x, y)`, `L.py(x, y)`, `L.ang`).
+    `vertical` turns the pitch a quarter (home attacks up with the same direction on); `follow` ball/player zooms
+    to `zoom` m across on the target's mean over ±1 s (`followCentre`), held so the pitch fills the view. Space is
+    drawn through the canvas transform; the vision field's cache is keyed by the map (rebuilt every draw while
+    following: 4.7 ms median with every layer, hidden pane).
 - Gotcha (18 Nov): two bugs today showed only in the browser (the space cache stored over the `el.space` control;
   `has` used before its declaration in `styleControls`). `test_the_component_mounts_reruns_and_draws_every_layer`
   runs the component itself under node with a fake DOM (a Proxy where everything exists): mount with every layer,

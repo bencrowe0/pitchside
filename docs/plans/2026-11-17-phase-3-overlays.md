@@ -30,12 +30,13 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** 10.5.1 done (vision exact, animated skeleton panel, opening setup); waiting on Ben
-- **Last done:** 10.2-10.5: facing (real + calibrated estimate), vision, skeleton; suite 220 passed; browser checked
-- **Next:** Ben's feedback on C1 (fixes first), then 10.6 (ghost + phase), 10.7 (camera follow, vertical pitch), 10.8
-- **Uncommitted:** none
-- **Running / locks:** Ben's pitchside server on 8601, restarted on 10.5.1; 8602 stopped
-- **Waiting on:** Ben (CC1)
+- **Now:** 10.8: round C second part built and checked in the browser; Ben tries it (CC2 = C3, all of phase 3)
+- **Last done:** 10.6 usual-shape ghost and phase on the scoreboard; 10.7 vertical pitch and camera follow
+- **Next:** Ben's try (CC2/C3), fixes first; push on his yes. Open for Ben: the ghost's repeat rule shows a team's
+  own spots in only 21 of 168 team-keys (Findings, 10.6)
+- **Uncommitted:** none after the 10.8 commit
+- **Running / locks:** Ben's pitchside server on 8601 runs the old player code until restarted; 8602 stopped
+- **Waiting on:** Ben (CC2)
 
 ---
 
@@ -69,9 +70,9 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 10.4 | Skeleton panel for a clicked player (pose matches) | 35 min | done | d7a551b |
 | 10.5 | Browser look, suite, commit (CC1: Ben tries facing, cones, skeleton) | 25 min | done | d7a551b |
 | 10.5.1 | CC1 feedback: vision drawn exactly; skeleton animated in the player, right of the pitch, view kept; opening setup | 60 min | done | 38523ee |
-| 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | todo | |
-| 10.7 | Camera follow and vertical pitch | 45 min | todo | |
-| 10.8 | Browser look, docs, suite, commit (CC2/C3: Ben tries the rest) | 30 min | todo | |
+| 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | done | (10.8) |
+| 10.7 | Camera follow and vertical pitch | 45 min | done | (10.8) |
+| 10.8 | Browser look, docs, suite, commit (CC2/C3: Ben tries the rest) | 30 min | done | (this commit) |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
 - **Timebox:** my own working time.
@@ -364,6 +365,35 @@ commit.
 
 ## Decision log
 
+- 2026-11-18 · ghost repeat rule kept as decided (own spots when odd vs even < team vs league) after measuring it: 21
+  of 168 team-keys show their own (Findings) · the rule is conservative (own spots shown only when the team departs
+  from the league by about twice its own noise), and its reason holds; the gaps are small anyway (2.4 m median) because
+  roles are assigned from position templates · reverse: own when vs_league > odd_even / 2 (one noise width) in
+  `formation_detect.usual_spots`, or always the team's own with its odd/even gap in the caption. For Ben at CC2.
+- 2026-11-18 · ghost key per frame · the team's own SkillCorner phase where it's one of the six main ones, else the
+  ball's third with or without the ball, else in/out of possession, else none (nobody's ball): exactly how
+  `formation_detect._keyed` filed the shapes, so every key a frame asks for exists · reverse: in/out of possession only
+  outside the six phases.
+- 2026-11-18 · ghost per player · his match role (`match_roles`, the payload's `match_role`), the same function the
+  role shapes use, so his role's spot is the one he was averaged into; a player whose role isn't among the ten kept
+  gets no line and his hover says so (3 of Brisbane's 10 at 71:00 in 1874553, all substitutes) · reverse: nearest kept
+  role, as `player_lines` does.
+- 2026-11-18 · league spots · the frame-weighted mean of every team's `role_shapes` per key and role, the team itself
+  included (13 teams: leaving it out moves a spot by about a 13th of its gap) · reverse: exclude the team.
+- 2026-11-18 · phase data · the phase instances overlapping each chunk ride in the chunk (`ph`, 1-5 rows a chunk),
+  not a per-half list in the payload · keeps the pose payloads under their 650 KB cap (the cap test sums chunks) and
+  needs nothing new from Python when the playhead moves · reverse: a half's runs in the payload.
+- 2026-11-18 · one view for every drawing · `L.px(x, y)`/`L.py(x, y)` through one affine map (`viewMatrix`), with
+  space drawn through the canvas transform and the vision field's cache keyed by the map · vertical and follow both
+  need x and y mixed; two separate ways to place a point would drift · reverse: `px(x)`, `py(y)` as at 0ed926e.
+- 2026-11-18 · vertical size · as tall as the landscape pitch or the window minus 180 px, whichever is taller, the
+  strip keeping the full width · a vertical pitch as tall as the landscape one is 44% as wide (364 px at 818) · reverse:
+  fixed height.
+- 2026-11-18 · follow · the target's mean over the data frames within 1 s either side (`followCentre`), the view's
+  longer side `zoom` m (30/45/60, default 45), held so the pitch and run-off fill the canvas; "the clicked player" falls
+  back to the ball until a click · deterministic (a paused frame always shows the same view; no smoothing state) and
+  without lag · reverse: an exponentially smoothed centre kept in the player's state.
+
 - 2026-11-18 · payload cap with pose (Ben: "Raise cap to 650 KB", asked: the clicked player's pose at 5 fps over the
   three chunks took the worst pose-match payload from 566 to 639 KB) · 650 KB for a payload carrying a pose stream,
   600 KB otherwise, both tested over every window of every pose half with the heaviest player · reverse: pose for one
@@ -561,8 +591,36 @@ commit.
 - 2026-11-18 11:44 · #10.5 finished — browser look on 1996435; has-TDZ bug fixed + fake-DOM smoke test; 1.1/2.8 ms; suite 220 passed; CC1 to Ben
 - 2026-11-18 12:43 · #10.5.1 started — logged late: worked from 11:44 (CC1 feedback) to now
 - 2026-11-18 12:43 · #10.5.1 finished — vision exact (slices); pose stream + panel right of pitch, animated, drag kept; 650 KB cap (Ben); opening setup; suite 223 passed
+- 2026-11-18 13:26 · #10.6 started — logged late: 10.6-10.8 worked together this session (Ben: "do round c part 2 /airtight")
+- 2026-11-18 13:26 · #10.6 finished — usual_spots + ghost_key/departures + phases in chunks + ghost_facts/takeaway; JS = Python on 50 frames (key, own, worst to 1 cm); 21 of 168 team-keys own
+- 2026-11-18 13:26 · #10.7 started — logged late (with 10.6)
+- 2026-11-18 13:26 · #10.7 finished — one view matrix for every drawing (vertical turn, follow zoom/pan held on the pitch); node tests; browser: vertical, follow ball/player, all layers aligned; follow median 4.7 ms hidden pane
+- 2026-11-18 13:26 · #10.8 started — browser look done on 8602; docs, full suite, commit
 
 ## Findings
+
+- 18 Nov, 10.6 (ghost repeat rule, measured before building): odd vs even matches put a role's usual spot a median
+  4.0 m apart (3.3-4.7 by key); a team's spots sit a median 2.4 m from the league's (1.9-3.1). So the decided rule
+  shows a team's own spots in 21 of 168 team-keys of the 12 teams with 2+ matches (build-up 2, create 3, finish 2,
+  high block 0, medium block 0, low block 1 of 12); one team has a single match. A check at equal sample sizes (a
+  team's odd half closer to its own even half than to other teams' even halves) passes 94 of 126, but by small margins
+  (other teams further in a median 31-73% of cases by key): teams' role spots are only weakly their own, because roles
+  are assigned from position templates. Kept the rule (Decision log); for Ben.
+- 18 Nov, 10.6: SkillCorner's phase instances touch (6,767 of 8,834 end on the frame the next starts) and never
+  overlap; a frame takes the latest instance starting at or before it, as the adapter's ASOF join does. 1-5 instances
+  a chunk. `usual` is 4.3 KB a payload; building it the first time in a process takes 2.8 s (every team's role shapes
+  and halves), then it's memoised. The pose payload caps still hold with `ph` in the chunks (test_pose, test_facing).
+- 18 Nov, 10.6: Python (`ghost_facts`) and player.js agree on 50 frames from 5 matches: the key per team, own or
+  league, and the furthest player and his distance to 1 cm (78 of 100 team-frames had a shape; the rest nobody had the
+  ball). At 71:00 of 1874553: "Brisbane FC (high block, league's): #7 Rafael Struick 16.8 m from his usual RCF spot;
+  Adelaide United (build-up, league's): #12 J. Yull 31.8 m from his usual RW spot"; the hover on #7 says the same.
+- 18 Nov, 10.7/10.8 browser (8602, 1874553 at 71:00, 1400 px viewport, pane hidden): usual shape, scoreboard phase
+  ("Brisbane FC: high block · Adelaide United: build up"), vertical (480 x 720 px, Brisbane attack ↑, camera patch
+  turned, strip 818 px), follow the ball (45 m across, every layer aligned with the dots, space and vision included),
+  follow the clicked player (#7 drawn at 410, 277 of 818 x 545). Every layer on: median 4.7 ms a draw following (p90
+  7.0), 2.0 ms whole pitch (p90 7.2), stepping 0.37 frames a draw (heavier than 1x); the pane was hidden, so these
+  are upper bounds (bar 8 ms met). Long ghost captions ran off the pitch: shortened, the legend explains "league's".
+  Saved choices backed up and restored byte for byte.
 
 - 18 Nov, after 10.5.1 (Ben: "i've open sydney vs adeliade and no body pose visible", then "oh it does work"): the
   panel needed a click, and paused at kick-off (frame 10) it showed "no pose" because his first pose was 2 frames on

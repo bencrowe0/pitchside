@@ -128,7 +128,11 @@ PHASES = [
         "wider where his facing is a guess; ±60° or ±90°), and, when you click a player on the 2 pose matches, his "
         "body pose in a panel right of the pitch that moves with playback; drag it to turn it. After your first "
         "look: vision drawn exactly, Playback opens with goals and the camera view only.",
-        "Next: the typical-shape ghost, the phase of play on the scoreboard, camera follow, vertical pitch.",
+        "Built 18 Nov, to try (round C, second part): 'Usual shape' (diamonds where each role usually stands in the "
+        "team's current phase of play, a dashed line from each player to his spot, his distance on hover and each "
+        "team's furthest player in the takeaways; the team's own spots only where its matches agree with each other "
+        "more than it differs from the league, else the league's spots, captioned so), each team's phase of play on "
+        "the scoreboard, a vertical pitch, and a camera that zooms in and follows the ball or the clicked player.",
         "Tick any of: trails, formation lines (the same lines as the Formations pitches), back line (two "
         "definitions), block outline, velocity arrows, facing, vision cones, camera footprint, Voronoi or smooth "
         "space control, scoreboard; camera follow; vertical pitch. Skeleton panel for the 2 body pose matches.",

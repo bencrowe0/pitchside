@@ -687,6 +687,78 @@ def league_role_lines(db) -> pd.DataFrame:
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame()
 
 
+# -- the typical-shape ghost (PLAN.md phase 3, round C): each role's usual spot per context key ----------------------
+# A team's usual spots in a key are shown only where they repeat: its odd and even matches' spots (mean distance over
+# the roles both keep, at least GHOST_MIN_ROLES) must sit closer together than the team's spots sit from the league's.
+# Otherwise, and for a team with one match, the league's spot for each of the team's roles is shown, labelled so. A
+# threshold in metres would be a guess; this compares the team with its own noise (plan decision log, 18 Nov). Measured
+# 18 Nov on the Cup: odd vs even a median 4.0 m apart, team vs league 2.4 m, so 21 of 168 team-keys show their own.
+GHOST_MIN_ROLES = 6
+
+
+def _spot_gap(a: pd.DataFrame, b: pd.DataFrame) -> tuple[float, int]:
+    """Mean distance between two role -> (x, y) tables over the roles both have, and how many that is."""
+    common = a.index.intersection(b.index)
+    if not len(common):
+        return float("nan"), 0
+    return float(np.hypot(a.loc[common].x - b.loc[common].x, a.loc[common].y - b.loc[common].y).mean()), len(common)
+
+
+@R._memo
+def league_spots(db) -> pd.DataFrame:
+    """Every role's usual spot per context key over all teams (each team's `role_shapes` over all its matches,
+    weighted by frames): key, role, x, y (attacking frame, metres from the centre spot), n."""
+    out = []
+    for tid in db.df("SELECT DISTINCT team_id FROM lineups").team_id:
+        mids = tuple(int(m) for m in db.df(f"SELECT DISTINCT match_id FROM lineups WHERE team_id = {int(tid)}")
+                     .match_id.sort_values())
+        sh = role_shapes(db, int(tid), mids)[0]
+        if len(sh):
+            out.append(sh[["key", "role", "x", "y", "n"]])
+    if not out:
+        return pd.DataFrame(columns=["key", "role", "x", "y", "n"])
+    a = pd.concat(out, ignore_index=True)
+    a["wx"], a["wy"] = a.x * a.n, a.y * a.n
+    g = a.groupby(["key", "role"])[["wx", "wy", "n"]].sum().reset_index()
+    return pd.DataFrame({"key": g.key, "role": g.role, "x": g.wx / g.n, "y": g.wy / g.n, "n": g.n})
+
+
+@R._memo
+def usual_spots(db, team_id: int) -> dict:
+    """The typical-shape ghost for one team: {"roles": its ten kept roles (`role_shapes` over all its matches),
+    "keys": {key: {"own": True when its own spots repeat (above), "x", "y": per role (None where the source has no
+    spot), "odd_even", "vs_league": the two gaps in metres (None when not measured)}}}, attacking frame."""
+    mids = tuple(int(m) for m in db.df(f"SELECT DISTINCT match_id FROM lineups WHERE team_id = {int(team_id)}")
+                 .match_id.sort_values())
+    full, _, keep = role_shapes(db, int(team_id), mids)
+    lg = league_spots(db).set_index(["key", "role"])
+    halves = None
+    if len(mids) >= 2:
+        halves = [role_shapes(db, int(team_id), mids[i::2])[0].set_index(["key", "role"]) for i in (0, 1)]
+    full = full.set_index(["key", "role"]) if len(full) else full
+    out = {"roles": list(keep), "keys": {}}
+    for key in KEY_ORDER:
+        mine = full.loc[key] if len(full) and key in full.index.get_level_values(0) else None
+        league = lg.loc[key] if key in lg.index.get_level_values(0) else None
+        if mine is None and league is None:
+            continue
+        oe = vl = None
+        own = False
+        if halves is not None and mine is not None and league is not None \
+                and all(key in h.index.get_level_values(0) for h in halves):
+            d_oe, n_oe = _spot_gap(halves[0].loc[key], halves[1].loc[key])
+            d_lg, n_lg = _spot_gap(mine, league)
+            if n_oe >= GHOST_MIN_ROLES and n_lg >= GHOST_MIN_ROLES:
+                oe, vl, own = d_oe, d_lg, d_oe < d_lg
+        src = mine if own else league
+        if src is None:
+            continue
+        xy = [(float(src.at[r, "x"]), float(src.at[r, "y"])) if r in src.index else (None, None) for r in keep]
+        out["keys"][key] = {"own": bool(own), "x": [p[0] for p in xy], "y": [p[1] for p in xy],
+                            "odd_even": oe, "vs_league": vl}
+    return out
+
+
 # -- shapes per match and phase: the unit for "most common shape" and progressions -----------------------------------
 # Why per match (16 Nov 2026, Ben: "is it really that uncertain?"): a shape read from one phase instance (median 6 s)
 # matched the next instance of the same phase in the same possession only 21-39% of the time (chance ~10%), and 56%

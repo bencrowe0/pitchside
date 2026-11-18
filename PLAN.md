@@ -584,8 +584,16 @@ first and the player supports its EDA. Ben decides.
   added up: no grid). The clicked player's body pose streams with the chunks (5 a second, interpolated) and a panel
   right of the pitch draws it, turned by dragging (Ben's first look, 18 Nov); payloads carrying it may weigh 650 KB
   (Ben's call). Playback opens with goals and the camera view only, every session. Departure from below: cones for one player (clicked, else
-  nearest the ball), not all 22 (unreadable at once). Next: Ben's try (CC1), then the ghost, phase, camera follow,
-  vertical pitch (C2).
+  nearest the ball), not all 22 (unreadable at once).
+- **Status (18 Nov): round C, second part (C2) built, Ben to try (all of phase 3).** A "Usual shape" layer chip:
+  diamonds at each role's usual spot for the team's phase at that frame (SkillCorner's six main phases, else the
+  ball's third, else in/out of possession: the keys the Formations shapes were filed under), the team's own where its
+  odd and even matches agree more than it differs from the league, else the league's spots for its roles (21 of 168
+  team-keys repeat: the league fills in most), a dashed line from each player to his role's spot, the distance on
+  hover and each team's furthest player in the takeaways; "seen only" makes it incomplete. The scoreboard gives each
+  team's phase. Display options: a vertical pitch and a camera that zooms in (30/45/60 m across) and follows the ball
+  or the clicked player, centred on its mean over a second either side. Departures from below: the ghost's "falls
+  back to the league or isn't drawn" is the league's spots, captioned; no ghost when nobody has the ball.
 - **Library check first:**
   - PitchAura (vision cones, Voronoi, pitch control; one release, closed source);
   - `ssac26_visual_exploratory_behavior` (vision maps from pose, fits the two pose matches);

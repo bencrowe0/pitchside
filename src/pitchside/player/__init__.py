@@ -45,8 +45,10 @@ MAX_LINES = 5                             # lines in a team's shape (formation_d
 # ("option to switch between white and black and adjust smoothing and how much is considered neutral"): `even`, the
 # colour the team colours blend through at 50/50; `soft`, the smooth mode's power k (geometry.SMOOTH_POWERS: 2 softest,
 # 8 sharpest); `band`, how far either side of 50% a share is drawn fully even (0.1: 40-60%).
-LAYERS = ("trails", "velocity", "facing", "vision", "hull", "lines", "backline", "ghost", "halo", "space", "score",
-          "camera")
+# Round C2: "usual", the typical-shape ghost (each role's usual spot for the team's phase, its own where it repeats,
+# else the league's: formation_detect.usual_spots); the scoreboard gains the phase of play.
+LAYERS = ("trails", "velocity", "facing", "vision", "hull", "lines", "backline", "ghost", "usual", "halo", "space",
+          "score", "camera")
 TRAILS, GHOSTS, BACK_LINES = (2, 3, 5), (1, 2, 3), ("deepest", "roles")
 SPACE_MODES = ("smooth", "influence", "voronoi")
 # Facing (round C; football/facing.py, which the tests check these against): estimated as the run above FACING_FAST
@@ -54,12 +56,18 @@ SPACE_MODES = ("smooth", "influence", "voronoi")
 FACING_FAST, FACING_BANDS, FACING_BEHIND = 2.0, (1.0, 2.0, 4.0), 120.0
 FOV_HALVES = (60, 90)       # the vision cone either side of the facing (facing.FOV_HALVES)
 SMOOTH_POWERS, EVENS, BANDS = (2, 3, 4, 6, 8), ("white", "black"), (0, 0.05, 0.1, 0.15, 0.2)
+# Display options (round C2; PLAN.md phase 3: not layers): `vertical` stands the pitch on end (the home team attacking
+# up when "same attacking direction" is on); `follow` zooms in on the ball or the clicked player, the view `zoom`
+# metres across, panning with a centred one-second average so it doesn't shake.
+FOLLOWS, ZOOMS = ("off", "ball", "player"), (30, 45, 60)
 CHOICES = (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES), ("space", SPACE_MODES), ("soft", SMOOTH_POWERS),
-           ("even", EVENS), ("band", BANDS), ("fov", FOV_HALVES))
+           ("even", EVENS), ("band", BANDS), ("fov", FOV_HALVES), ("follow", FOLLOWS), ("zoom", ZOOMS))
+BOOLS = ("seen_only", "project", "vertical")
 # Opening setup (Ben, 18 Nov: "default to this setup on open"): goals only on the strip, the camera view only.
 DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": ["goal"],
                 "layers": ["camera"], "trail": 3, "ghost": 2, "bl": "deepest", "seen_only": False,
-                "space": "smooth", "project": False, "soft": 2, "even": "white", "band": 0, "fov": 60}
+                "space": "smooth", "project": False, "soft": 2, "even": "white", "band": 0, "fov": 60,
+                "vertical": False, "follow": "off", "zoom": 45}
 
 # payload keys -> what they hold (p = players)
 PAYLOAD_KEYS = {
@@ -80,7 +88,9 @@ PAYLOAD_KEYS = {
     "spells": "[home, away]: the frames where each team's eleven changed; a frame's spell is how many come at or "
               "before it",
     "chunks": "[{k, data}] in order of k; data is the chunk as a JSON string: {k, f0, n, p, x, y, seen, unseen, "
-              "speed, ball, cam}; ball rows are [x, y, z, seen] or null",
+              "speed, ball, cam, ph}; ball rows are [x, y, z, seen] or null; ph the phase instances overlapping the "
+              "chunk, [first frame, last frame, team in possession 0/1, its phase, the other team's phase] in order "
+              "(a frame takes the latest one starting at or before it)",
     "strip": "the whole match: {halves: [{period, first, last, clock0}], runs: [[f0, f1, kind]] covering each half, "
              "markers: [{f, t, team, label, a, f1, p, s?, e?, c?}]} in frame order (`c`: a carry leg drawn solid before "
              "the arrow `a`); a jump to a marker leads in from `s` "
@@ -97,6 +107,9 @@ PAYLOAD_KEYS = {
             "chunks [{k, data}]}, "
             "data a JSON string {f0, n, rows}: a row per frame, null or a string of two base-64 characters per "
             "coordinate (29 joints: x, y relative to his hips, z; centimetres + 2048; '__' unknown)",
+    "usual": "the typical-shape ghost, or null where the source has no roles: [home, away], each {roles: [role "
+             "names], keys: {context key: [own (1 the team's own spots, 0 the league's), x1, y1, ... per role]}} in "
+             "the team's attacking frame (null where there's no spot for a role)",
     "opts": "the viewer's options: see DEFAULT_OPTS",
     "style": "colours and font: see STYLE_KEYS",
 }
@@ -143,6 +156,11 @@ def check_chunk(c: dict, p: dict) -> None:
             _fail(f"chunk {k} '{key}' must have {n} rows of {2 * len(cols)} characters (or null)")
     if len({tuple(i for i, row in enumerate(c[key]) if row is None) for key in rows}) != 1:
         _fail(f"chunk {k}: frames with no positions must be null in every row array")
+    ph = c.get("ph", [])
+    if not isinstance(ph, list) or any(not (isinstance(r, list) and len(r) == 5 and r[0] <= r[1] and r[2] in (0, 1)
+                                            and r[0] <= c["f0"] + n - 1 and r[1] >= c["f0"]) for r in ph) \
+            or [r[0] for r in ph] != sorted(r[0] for r in ph):
+        _fail(f"chunk {k} 'ph' must list [f0, f1, team 0/1, phase, phase] overlapping the chunk, in order")
     if any(b is not None and (len(b) != 4 or b[3] not in (0, 1, None)) for b in c["ball"]) \
             or any(cm is not None and len(cm) != 8 for cm in c["cam"]):
         _fail(f"chunk {k}: ball rows need [x, y, z, seen 0/1/null] or null, and camera rows 8 corners or null")
@@ -229,9 +247,15 @@ def check_payload(p: dict[str, Any]) -> None:
     for k, allowed in CHOICES:
         if o.get(k) not in allowed or isinstance(o.get(k), bool):
             _fail(f"opts {k} in {allowed}, got {o.get(k)!r}")
-    for b in ("seen_only", "project"):
+    for b in BOOLS:
         if not isinstance(o.get(b), bool):
             _fail(f"opts {b} must be true/false, got {o.get(b)!r}")
+    u = p["usual"]
+    if u is not None and not (isinstance(u, list) and len(u) == 2 and all(
+            isinstance(t, dict) and isinstance(t.get("roles"), list) and isinstance(t.get("keys"), dict)
+            and all(isinstance(v, list) and len(v) == 1 + 2 * len(t["roles"]) and v[0] in (0, 1)
+                    for v in t["keys"].values()) for t in u)):
+        _fail("usual must be null or [home, away] of {roles, keys: {key: [own 0/1, x, y per role]}}")
     ps = p["pose"]
     if ps is not None and (not isinstance(ps, dict) or ps.get("player") not in {pl["id"] for pl in p["players"]} | {None}
                            or not isinstance(ps.get("chunks"), list)
@@ -258,7 +282,7 @@ def clean_opts(o: Any) -> dict:
     for k, allowed in CHOICES:
         if o.get(k) in allowed and not isinstance(o.get(k), bool):    # True == 1: not a scale
             out[k] = o[k]
-    for b in ("seen_only", "project"):
+    for b in BOOLS:
         if isinstance(o.get(b), bool):
             out[b] = o[b]
     return out

@@ -269,3 +269,39 @@ def space_shares(x, y, home, length: float, width: float, home_dir: int, mode: s
     wh, wa = frac(home_dir), frac(-home_dir)
     return {"pitch": [float(g.mean()), float(1 - g.mean())],
             "attack_half": [float((g * wh).sum() / (ny * wh.sum())), float(((1 - g) * wa).sum() / (ny * wa.sum()))]}
+
+
+# -- typical-shape ghost (round C): which usual shape a frame shows, and how far each player is from his usual spot.
+# The player's `ghostKey` and `departures` are the same rules (tests/test_geometry.py runs both on real frames).
+GHOST_ZONES = 6                                    # positions.N_ZONES: the ball's sixths, read as thirds (ZONE3)
+GHOST_THIRDS = ("own third", "own third", "middle third", "middle third", "final third", "final third")
+GHOST_PHASES = {"build_up": "Build-up", "create": "Create", "finish": "Finish", "high_block": "High block",
+                "medium_block": "Medium block", "low_block": "Low block"}     # formation_detect.PHASE_KEY
+
+
+def ghost_key(phase, in_poss, ball_x, length: float) -> str | None:
+    """The context key of a team's usual shape at one frame, as `formation_detect._keyed` files its frames: the
+    team's own SkillCorner phase where it's one of the six main ones; else, with possession known, the ball's third
+    in the team's attacking frame (`ball_x` already multiplied by its direction; None when unknown), or in/out of
+    possession alone; None when nobody has the ball (nothing to key it by)."""
+    if phase in GHOST_PHASES:
+        return GHOST_PHASES[phase]
+    if in_poss is None:
+        return None
+    if ball_x is not None:
+        z = min(GHOST_ZONES - 1, max(0, int(np.floor((ball_x / length + 0.5) * GHOST_ZONES))))
+        return ("In: ball in " if in_poss else "Out: ball in ") + GHOST_THIRDS[z]
+    return "In possession" if in_poss else "Out of possession"
+
+
+def departures(x, y, roles, spots: dict, d: int) -> list[float | None]:
+    """Each player's distance (m) from his role's usual spot: `spots` role -> (x, y) in the attacking frame (None
+    coordinates or a missing role: None); positions in the tracking frame, `d` the team's attacking direction."""
+    out = []
+    for px, py, r in zip(x, y, roles):
+        s = spots.get(r)
+        if s is None or s[0] is None or s[1] is None:
+            out.append(None)
+            continue
+        out.append(float(np.hypot(px - s[0] * d, py - s[1] * d)))
+    return out

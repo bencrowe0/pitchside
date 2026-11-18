@@ -16,7 +16,8 @@ def _chunk(k, f0, n, players=2):
         "k": k, "f0": f0, "n": n, "p": list(range(players)), "x": [[0.0] * players] * n, "y": [[0.0] * players] * n,
         "seen": [[1, 0][:players] + [1] * max(0, players - 2)] * n,
         "unseen": [[0.0, None][:players] + [0.0] * max(0, players - 2)] * n,
-        "speed": [[1.0] * players] * n, "ball": [[0.0, 0.0, 0.0, 1]] * n, "cam": [None] * n})}
+        "speed": [[1.0] * players] * n, "ball": [[0.0, 0.0, 0.0, 1]] * n, "cam": [None] * n,
+        "ph": [[f0, f0 + n - 1, 0, "build_up", "high_block"]]})}
 
 
 def _payload(players=2):
@@ -35,6 +36,8 @@ def _payload(players=2):
                               {"f": 201, "t": "goal", "team": 1, "label": "#2 P1, goal, 45:00", "a": None, "f1": 221,
                                "p": 2}]},
         "seek": {"frame": 102, "token": 1}, "opts": dict(P.DEFAULT_OPTS), "facing": None, "pose": None,
+        "usual": [{"roles": ["RB", "CF"], "keys": {"Build-up": [1, -30.0, -25.0, 20.0, None]}},
+                  {"roles": ["LB"], "keys": {"High block": [0, -20.0, 25.0]}}],
         "style": {k: "#000" for k in P.STYLE_KEYS} | {"teams": ["#33BBEE", "#EE7733"],
                                                        "neutral": ["#C8D0DC", "#000000"]},
     }
@@ -93,6 +96,16 @@ def test_a_good_payload_passes():
     (lambda p: p["opts"].update(even="grey"), "even in"),
     (lambda p: p["opts"].update(band=0.5), "band in"),
     (lambda p: p["opts"].update(project=1), "project"),
+    # round C2: phase instances in the chunks, the usual shape, the display options
+    (lambda p: _edit_chunk(p, 0, ph=[[90, 99, 0, "create", "medium_block"]]), "'ph' must list"),
+    (lambda p: _edit_chunk(p, 0, ph=[[100, 102, 2, "create", "medium_block"]]), "'ph' must list"),
+    (lambda p: _edit_chunk(p, 0, ph=[[101, 102, 0, "a", "b"], [100, 101, 1, "c", "d"]]), "'ph' must list"),
+    (lambda p: p["usual"][0]["keys"].update({"Create": [1, 0.0]}), "usual must be"),
+    (lambda p: p["usual"][1]["keys"].update({"Create": [3, 0.0, 0.0]}), "usual must be"),
+    (lambda p: p.update(usual=[p["usual"][0]]), "usual must be"),
+    (lambda p: p["opts"].update(vertical="yes"), "vertical"),
+    (lambda p: p["opts"].update(follow="striker"), "follow in"),
+    (lambda p: p["opts"].update(zoom=50), "zoom in"),
 ])
 def test_a_bad_payload_says_what_is_wrong(change, message):
     p = copy.deepcopy(_payload())
@@ -125,6 +138,13 @@ def test_clean_opts_keeps_good_values_and_defaults_the_rest():
     assert (o["soft"], o["even"], o["band"]) == (2, "white", 0)      # Ben's defaults: most smoothing, white, 50% only
     from pitchside.football import geometry as G
     assert P.SMOOTH_POWERS == G.SMOOTH_POWERS and G.SMOOTH_POWER == P.DEFAULT_OPTS["soft"]
+    # round C2: the usual shape is a layer; the vertical pitch and camera follow are display options, off at first
+    assert "usual" in P.LAYERS and P.LAYERS.index("usual") == P.LAYERS.index("ghost") + 1
+    assert (P.DEFAULT_OPTS["vertical"], P.DEFAULT_OPTS["follow"], P.DEFAULT_OPTS["zoom"]) == (False, "off", 45)
+    o = P.clean_opts({"vertical": True, "follow": "player", "zoom": 30})
+    assert (o["vertical"], o["follow"], o["zoom"]) == (True, "player", 30)
+    o = P.clean_opts({"vertical": 1, "follow": "keeper", "zoom": True})
+    assert (o["vertical"], o["follow"], o["zoom"]) == (False, "off", 45)
 
 
 def test_timing_rule_matches_the_plan():
@@ -477,11 +497,24 @@ for (const space of ['smooth', 'influence', 'voronoi']) {
 }
 s.selected = 3; s.pos += 7; s.skelYaw = 1.2;
 m.default(comp(p));
+const els = host.__els, sizes = [[els.canvas.width, els.canvas.height, els.strip.width]];   // with the pose panel
+// round C2: the pitch on end, then a camera following the ball and the clicked player
+for (const [vertical, follow] of [[true, 'off'], [true, 'ball'], [false, 'player'], [false, 'ball']]) {
+  s.opts = { ...s.opts, vertical, follow, zoom: 30 };
+  m.default(comp(p));
+  sizes.push([els.canvas.width, els.canvas.height, els.strip.width]);
+}
 m.default(comp({ ...p, pose: { player: null, chunks: [] } }));   // a pose match before a click: the hint
 m.default(comp({ ...p, pose: null }));               // no pose: no panel
-console.log(JSON.stringify({ draws: s.drawMs.length, id: s.id }));
+console.log(JSON.stringify({ draws: s.drawMs.length, id: s.id, sizes }));
 """ % _json.dumps(p))
-    assert r["draws"] >= 7 and r["id"] == p["id"]
+    assert r["draws"] >= 11 and r["id"] == p["id"]
+    # the strip spans the whole player (818 px in the fake) beside the pose panel and under a vertical pitch; the
+    # vertical pitch is taller than wide, the landscape one wider than tall
+    (pw, ph, sw), *rest = r["sizes"]
+    assert sw == 818 and pw < 818 and pw > ph
+    assert all(s_ == 818 for _, _, s_ in rest)
+    assert rest[0][0] < rest[0][1] and rest[2][0] > rest[2][1]
 
 
 def test_playback_opens_with_goals_and_the_camera_view():
@@ -490,3 +523,75 @@ def test_playback_opens_with_goals_and_the_camera_view():
     assert P.DEFAULT_OPTS["types"] == ["goal"] and P.DEFAULT_OPTS["layers"] == ["camera"]
     assert not prefs.wanted("rp_pb_types_cup") and not prefs.wanted("rp_pb_layers_cup")
     assert prefs.wanted("rp_pb_space_cup") and prefs.wanted("rp_pb_lead_cup")      # other choices still kept
+
+
+# -- round C2 ----------------------------------------------------------------------------------------------------------
+def test_javascript_phase_of_play_and_the_usual_shape():
+    """A frame takes the latest phase instance starting at or before it (neighbours share their boundary frame), each
+    team its own side of it; the ghost keys on that phase and reads the payload's usual spots."""
+    p = _payload()
+    _edit_chunk(p, 0, ph=[[95, 101, 0, "build_up", "high_block"], [101, 140, 1, "create", "medium_block"]])
+    _edit_chunk(p, 1, ph=[[101, 140, 1, "create", "medium_block"]])
+    p["usual"][1]["keys"]["Medium block"] = [1, -10.0, 20.0]
+    r = _node("""
+const d = %s, store = m.mergeChunks(new Map(), d.chunks);
+const at = (f, t) => m.phaseAt(store, d, f, t);
+console.log(JSON.stringify({ ph: [at(100, 0), at(100, 1), at(101, 0), at(101, 1), at(104, 1)],
+  none: m.phaseAt(new Map(), d, 100, 0),
+  g: [m.ghostAt(store, d, 100, 0), m.ghostAt(store, d, 101, 0), m.ghostAt(store, d, 101, 1)]
+     .map((g) => ({ key: g.key, own: g.own, dir: g.dir, spots: g.spots && [...g.spots] })),
+  words: ['Build-up', 'In: ball in own third', 'Out: ball in final third'].map(m.keyWords) }));
+""" % json.dumps(p))
+    assert r["ph"] == ["build_up", "high_block", "medium_block", "create", "create"]
+    assert r["none"] is None
+    # frame 100: home builds up (its own spots, the CF has none); 101: home's medium block has no spots in the
+    # payload; away (attacking -x) creates... from its usual table only "High block" and "Medium block" exist
+    assert r["g"][0] == {"key": "Build-up", "own": True, "dir": 1, "spots": [["RB", [-30.0, -25.0]]]}
+    assert r["g"][1] == {"key": "Medium block", "own": None, "dir": 1, "spots": None}
+    assert r["g"][2] == {"key": "Create", "own": None, "dir": -1, "spots": None}
+    assert r["words"] == ["build-up", "with the ball, ball in their own third", "without the ball, ball in their final third"]
+
+
+def test_javascript_camera_follow_pans_smoothly_and_stays_on_the_pitch():
+    """The following camera centres on the target's mean over the data frames within FOLLOW_S either side (those
+    loaded and with him in), glides between data frames, and gives up (null) when nothing is found."""
+    p = _payload()
+    _edit_chunk(p, 0, x=[[0.0, 1.0], [2.0, 1.0], [4.0, None]], y=[[0.0, 0.0], [0.0, 0.0], [6.0, None]],
+                ball=[[10.0, 0.0, 0.0, 1], None, [20.0, 3.0, 0.0, 0]])
+    r = _node("""
+const d = %s, store = m.mergeChunks(new Map(), d.chunks);
+console.log(JSON.stringify({ ball: m.followCentre(store, d, 100, 'ball'), p0: m.followCentre(store, d, 100.5, 0),
+  p1: m.followCentre(store, d, 100, 1), none: m.followCentre(new Map(), d, 100, 'ball'), s: m.FOLLOW_S }));
+""" % json.dumps(p))
+    # chunk 1 (103-104) has the ball at the centre spot; chunk 0's ball: 10, missing, 20 (and y 0, -, 3)
+    assert r["s"] == 1
+    assert r["ball"] == pytest.approx([(10 + 20 + 0 + 0) / 4, (0 + 3) / 4])
+    assert r["p0"] == pytest.approx([(0 + 2 + 4 + 0 + 0) / 5, 6 / 5])          # 100 and 101 average to the same
+    assert r["p1"] == pytest.approx([(1 + 1 + 0 + 0) / 4, 0])                    # a frame without him is skipped
+    assert r["none"] is None
+
+
+def test_javascript_view_turns_and_zooms_the_pitch():
+    """Landscape and unzoomed, the view is the old drawing exactly; vertical stands it on end with the home goal at the
+    bottom when home attacks +x and the same direction is kept (no mirror image); zoomed, the pitch and its run-off
+    always fill the canvas, the target centred where that allows."""
+    r = _node("""
+const d = { length: 105, width: 68 }, k = 10, P = (M, x, y) => [M[0] * x + M[2] * y + M[4], M[1] * x + M[3] * y + M[5]];
+const land = [1, -1].map((f) => m.viewMatrix(d, false, f, k, 1110, 740, null));
+const vert = m.viewMatrix(d, true, 1, k, 740, 1110, null);
+const zoom = m.viewMatrix(d, false, 1, 30, 1110, 740, [50, 30]), mid = m.viewMatrix(d, false, 1, 30, 1110, 740, [0, 0]);
+console.log(JSON.stringify({
+  land: land.map((M) => [[-52.5, 34], [10, -20]].map(([x, y]) => P(M, x, y))),
+  vert: [[52.5, 0], [-52.5, 0], [0, 34]].map(([x, y]) => P(vert, x, y)),
+  zoom: [P(zoom, 55.5, 37), P(zoom, 50, 30)], mid: P(mid, 0, 0),
+  det: [land[0], vert].map((M) => M[0] * M[3] - M[1] * M[2]) }));
+""")
+    M_ = 3
+    old = lambda f, x, y: [(f * x + 52.5 + M_) * 10, (34 - f * y + M_) * 10]     # noqa: E731  the old px, py
+    for f, pts in zip((1, -1), r["land"]):
+        assert pts == [pytest.approx(old(f, -52.5, 34)), pytest.approx(old(f, 10, -20))]
+    up, down, left = r["vert"]
+    assert up == pytest.approx([370, 30]) and down == pytest.approx([370, 1080]) and left == pytest.approx([30, 555])
+    assert r["det"][0] < 0 and r["det"][1] < 0                # a turn, not a mirror: the same handedness as landscape
+    assert r["zoom"][0] == pytest.approx([1110, 0])          # held at the run-off's corner, not past it
+    assert r["mid"] == pytest.approx([555, 370])             # room all round: the target in the middle

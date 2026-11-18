@@ -261,6 +261,7 @@ def chunk_json(db, mid: int, period: int, k: int) -> str:
         "x": _grid(pos.x, fi, pj, n, p, 2, empty), "y": _grid(pos.y, fi, pj, n, p, 2, empty), "seen": seen,
         "unseen": unseen, "speed": _grid(pos.speed, fi, pj, n, p, 1, empty), "ball": ball, "cam": cam,
     }
+    out["ph"] = phase_rows(db, mid, f0, f1)
     if int(mid) in FA.facing_matches(db):        # real facing (body pose), whole degrees, where the source has it
         fc = db.df(f"""SELECT frame, player_id, facing_deg FROM facing
                        WHERE match_id = {int(mid)} AND frame BETWEEN {f0} AND {f1}""")
@@ -269,6 +270,32 @@ def chunk_json(db, mid: int, period: int, k: int) -> str:
         g[(fc.frame.to_numpy() - f0).astype(int), [col[index[int(q)]] for q in fc.player_id]] = fc.facing_deg
         out["face"] = [None if e else FA.encode_row(r) for r, e in zip(g, empty)]
     return json.dumps(out, separators=(",", ":"))
+
+
+def phase_rows(db, mid: int, f0: int, f1: int) -> list:
+    """SkillCorner's phase instances overlapping frames f0..f1, in order: [first frame, last frame, team in possession
+    (0 home, 1 away), its phase, the other team's phase]. Neighbouring instances share their boundary frame; a frame
+    takes the latest instance starting at or before it, as the adapter's ASOF join does. Empty where the source has no
+    phases."""
+    if not db.has_view("phases"):
+        return []
+    m = R.info(db, mid)
+    ph = db.df(f"""SELECT frame_start, frame_end, team_in_possession_id, in_possession_phase, out_of_possession_phase
+                   FROM phases WHERE match_id = {int(mid)} AND frame_start <= {int(f1)} AND frame_end >= {int(f0)}
+                   ORDER BY frame_start""")
+    return [[int(r.frame_start), int(r.frame_end), 0 if int(r.team_in_possession_id) == m.home_id else 1,
+             str(r.in_possession_phase), str(r.out_of_possession_phase)] for r in ph.itertuples()]
+
+
+def phase_at(rows: list, frame: int, team: int) -> str | None:
+    """Team `team`'s phase at `frame` from `phase_rows` (the player's `phaseAt`), or None outside every instance."""
+    at = None
+    for r in rows:
+        if r[0] <= frame <= r[1]:
+            at = r
+    if at is None:
+        return None
+    return at[3] if at[2] == team else at[4]
 
 
 def chunks_around(h: Half, frame: int) -> list[int]:
@@ -417,7 +444,26 @@ def payload(db, mid: int, period: int, around: int, *, version: str, seek: dict 
                           pose_auto),
         "strip": strip, "seek": seek, "opts": opts, "style": style,
         "facing": FA.table_payload(FA.miss_table(db)) if FA.has_facing(db) else None,
+        "usual": usual(db, mid),
     }
+
+
+def usual(db, mid: int) -> list | None:
+    """The typical-shape ghost's spots for both teams (`formation_detect.usual_spots`), compacted for the payload:
+    [home, away], each {roles: [ten role names], keys: {key: [own (1/0), x1, y1, ... x10, y10]}} in the attacking
+    frame to 0.1 m (None where the source has no spot for a role). None when the source has no events (no roles)."""
+    from . import formation_detect as FD
+    if not R.supported(db):
+        return None
+    m = R.info(db, mid)
+    out = []
+    for tid in (m.home_id, m.away_id):
+        u = FD.usual_spots(db, int(tid))
+        rnd = lambda v: None if v is None else round(v, 1)   # noqa: E731
+        out.append({"roles": u["roles"],
+                    "keys": {k: [int(v["own"])] + [rnd(c) for xy in zip(v["x"], v["y"]) for c in xy]
+                             for k, v in u["keys"].items()}})
+    return out
 
 
 def half_of(db, mid: int, frame: int) -> Half | None:
@@ -571,6 +617,55 @@ def space_facts(db, mid: int, frame: int, mode: str, project: bool, seen_only: b
     home = (pos.team_id == m.home_id).to_numpy()
     out["shares"] = G.space_shares(x, y, home, m.length, m.width, h.team_dir(0), mode, vx=vx, vy=vy, ball=ball,
                                    power=power)
+    return out
+
+
+@R._memo
+def ghost_facts(db, mid: int, frame: int, seen_only: bool) -> list[dict]:
+    """What the typical-shape ghost draws at one frame, per team (0 home, 1 away), measured with `geometry.py` as the
+    player measures it (tests/test_geometry.py checks the two agree): {name, key (the usual shape shown, or None),
+    own (the team's own spots, else the league's), hidden (outfielders "seen only" hides: then nothing is measured),
+    outfield, measured (players with a usual spot), worst ({label, role, metres}: the biggest departure, or None)}.
+    Empty when the frame has no tracking, isn't inside a half or the source has no roles."""
+    from . import geometry as G
+    h = half_of(db, mid, frame)
+    if h is None or not R.supported(db):
+        return []
+    pos, fr = FR.window(db, mid, frame, frame)
+    if not len(pos):
+        return []
+    m = R.info(db, mid)
+    b = fr.iloc[0]
+    poss = b.get("possession_team_id")
+    poss = None if poss is None or pd.isna(poss) else int(poss)
+    rows = phase_rows(db, mid, frame, frame)
+    pl = players(db, mid, h.period).set_index("player_id")
+    pos = pos[pos.player_id.isin(pl.index)].sort_values("player_id")
+    lu = FR.lineup(db, mid)
+    names = dict(zip(lu.player_id, lu.label))
+    table = usual(db, mid)
+    out = []
+    for team, tid in ((0, m.home_id), (1, m.away_id)):
+        d = h.team_dir(team)
+        bx = None if pd.isna(b.get("ball_x")) else float(b.ball_x) * d
+        key = G.ghost_key(phase_at(rows, int(frame), team), None if poss is None else poss == tid, bx, m.length)
+        o = pos[(pos.team_id == tid) & ~pos.player_id.map(pl.gk).astype(bool)]
+        u = table[team]
+        row = {"name": m.home if team == 0 else m.away, "key": key, "own": None, "outfield": len(o),
+               "hidden": int((o.seen == 0).sum()) if seen_only else 0, "measured": 0, "worst": None}
+        if key in u["keys"]:
+            v = u["keys"][key]
+            row["own"] = bool(v[0])
+            spots = {r: (v[1 + 2 * i], v[2 + 2 * i]) for i, r in enumerate(u["roles"])}
+            if len(o) and not row["hidden"]:
+                roles = [_plain(r) for r in o.player_id.map(pl.match_role)]
+                dist = G.departures(o.x.to_numpy(float), o.y.to_numpy(float), roles, spots, d)
+                got = [(dd, p, r) for dd, p, r in zip(dist, o.player_id, roles) if dd is not None]
+                row["measured"] = len(got)
+                if got:
+                    dd, p, r = max(got, key=lambda z: z[0])
+                    row["worst"] = {"label": names.get(int(p), str(p)), "role": r, "metres": dd}
+        out.append(row)
     return out
 
 

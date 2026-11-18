@@ -27,8 +27,8 @@ const TYPES = { goal: 'Goals', shot: 'Shots', line_break: 'Line-breaking passes'
 // layers drawn on the pitch (PLAN.md phase 3), in __init__.py's LAYERS order (a test checks the two agree)
 const LAYERS = { trails: 'Trails', velocity: 'Velocity', facing: 'Facing', vision: 'Vision', hull: 'Block outline',
   lines: 'Formation lines',
-  backline: 'Back line', ghost: 'Earlier', halo: 'Uncertainty', space: 'Space control', score: 'Scoreboard',
-  camera: 'Camera view' };
+  backline: 'Back line', ghost: 'Earlier', usual: 'Usual shape', halo: 'Uncertainty', space: 'Space control',
+  score: 'Scoreboard', camera: 'Camera view' };
 export const LAYER_KEYS = Object.keys(LAYERS);
 
 // -- rules (exported for the tests) -----------------------------------------------------------------------------------
@@ -593,6 +593,12 @@ export const LAYER_NOTES = {
   backline: (o) => (o.bl === 'deepest' ? 'Back line: the four deepest outfield players'
     : 'Back line: the players in the back line of the team\'s shape') + ', height in metres from halfway.',
   ghost: (o) => `Earlier: faint discs where the players were ${o.ghost} s ago.`,
+  usual: () => 'Usual shape: diamonds where each role usually stands in the team\'s current phase of play (else ' +
+    'with the ball in that third, with or without the ball), averaged over the team\'s matches, with a dashed line ' +
+    'from each player to his role\'s spot. A team\'s own spots are shown only where its odd and even matches agree ' +
+    'more closely than it differs from the league; otherwise (and for a team with one match) the league\'s spots for ' +
+    'its roles, captioned "league\'s". Hover a player for his distance (data-driven ghosting after Le et al. 2017; ' +
+    'no model of where he should be).',
   halo: () => `Uncertainty (an assumption): a ring around an estimated player growing 1 m per second unseen, up to ` +
     `${HALO_MAX} m; dashed when the time unseen is unknown. SkillCorner publishes no error figure; one published ` +
     'method stays under 10 m on average with up to 10 s to the nearest sighting (Penn, Donnelly & Bhatt 2025).',
@@ -615,9 +621,118 @@ export const LAYER_NOTES = {
       'his run the faster he goes and wider the further he is from the ball (4-10 m); the colour shows which team\'s ' +
       `zones outweigh the other's; ${evenNote(o)}. Fernández & Bornn 2018's model with databallpy's ` +
       'published parameters, not fitted to this data.'),
-  score: () => 'Scoreboard: score, clock and the moment being played.',
+  score: () => 'Scoreboard: score, clock, each team\'s phase of play (SkillCorner\'s phases) and the moment being ' +
+    'played.',
   camera: () => 'Camera view: the part of the pitch the broadcast shows; players outside it are estimated.',
 };
+
+// -- phase of play and the typical-shape ghost (round C2; football/window.py phase_at, geometry.py ghost_key and
+// departures: the tests compare them on real frames). Each chunk lists the SkillCorner phase instances overlapping it
+// (`ph`: [first, last, team in possession, its phase, the other team's]); neighbours share their boundary frame and a
+// frame takes the latest instance starting at or before it, as the adapter's join does.
+export function phaseAt(store, d, f, team) {
+  const c = store.get(chunkOf(f, d.first, d.chunk_len));
+  if (!c || !c.ph) return null;
+  let at = null;
+  for (const r of c.ph) if (r[0] <= f && f <= r[1]) at = r;
+  return at === null ? null : at[2] === team ? at[3] : at[4];
+}
+export const GHOST_PHASES = { build_up: 'Build-up', create: 'Create', finish: 'Finish', high_block: 'High block',
+  medium_block: 'Medium block', low_block: 'Low block' };
+const GHOST_THIRDS = ['own third', 'own third', 'middle third', 'middle third', 'final third', 'final third'];
+// The context key of a team's usual shape at one frame: its own main phase, else the ball's third (ballX in its
+// attacking frame) with or without the ball, else in or out of possession; null when nobody has the ball.
+export function ghostKey(phase, inPoss, ballX, length) {
+  if (phase in GHOST_PHASES) return GHOST_PHASES[phase];
+  if (inPoss === null || inPoss === undefined) return null;
+  if (ballX !== null && ballX !== undefined) {
+    const z = Math.min(GHOST_THIRDS.length - 1, Math.max(0, Math.floor((ballX / length + 0.5) * GHOST_THIRDS.length)));
+    return (inPoss ? 'In: ball in ' : 'Out: ball in ') + GHOST_THIRDS[z];
+  }
+  return inPoss ? 'In possession' : 'Out of possession';
+}
+// A team's usual spots in one key from the payload's `usual` entry: { own, spots: Map role -> [x, y] (attacking
+// frame) }, or null when the key has none.
+export function usualSpots(u, key) {
+  const v = u && key ? u.keys[key] : null;
+  if (!v) return null;
+  const spots = new Map();
+  u.roles.forEach((r, i) => { if (v[1 + 2 * i] !== null && v[2 + 2 * i] !== null) spots.set(r, [v[1 + 2 * i], v[2 + 2 * i]]); });
+  return { own: v[0] === 1, spots };
+}
+// Each player's distance (m) from his role's usual spot, or null (no spot for his role); positions in the tracking
+// frame, d the team's attacking direction.
+export function departures(xs, ys, roles, spots, d) {
+  return xs.map((x, i) => {
+    const s = spots.get(roles[i]);
+    return s ? Math.hypot(x - s[0] * d, ys[i] - s[1] * d) : null;
+  });
+}
+// The ghost for team `team` at data frame f: { key, dir, own, spots (Map role -> [x, y], attacking frame) }; spots
+// null when there's no usual shape to show (nobody on the ball, or the key has none). Possession comes from the
+// strip's runs (the frames' possession, as the shapes were filed), the ball from the frame.
+export function ghostAt(store, d, f, team) {
+  const A = rowAt(store, f, d.first, d.chunk_len), ball = A ? A.c.ball[A.i] : null;
+  const kind = d.strip.runs[runAt(d.strip.runs, f)]?.[2];
+  const dir = team === 0 ? d.home_dir : -d.home_dir;
+  const inPoss = kind === 0 || kind === 1 ? kind === team : null;
+  const key = ghostKey(phaseAt(store, d, f, team), inPoss, ball ? ball[0] * dir : null, d.length);
+  const u = d.usual ? usualSpots(d.usual[team], key) : null;
+  return { key, dir, own: u ? u.own : null, spots: u ? u.spots : null };
+}
+// A context key in words: "build-up", "with the ball in their own third", "out of possession".
+export function keyWords(key) {
+  if (!key) return '';
+  const m = /^(In|Out): ball in (.*)$/.exec(key);
+  if (m) return `${m[1] === 'In' ? 'with' : 'without'} the ball, ball in their ${m[2]}`;
+  return key.toLowerCase();
+}
+const PHASE_WORDS = (p) => (p ? p.replace(/_/g, ' ') : null);
+
+// -- camera follow and the vertical pitch (round C2; display options, not layers) ------------------------------------
+// Where the view centres when following: the target's mean position over the data frames within FOLLOW_S either side
+// (those loaded and with him in), so the view pans without shaking; between data frames it moves part of the way to
+// the next frame's centre, as the dots do. target: 'ball' or a player index. Null when nothing is found.
+export const FOLLOW_S = 1;
+export function followCentre(store, d, pos, target) {
+  const at = (f) => {
+    const half = Math.round(FOLLOW_S * d.fps);
+    let sx = 0, sy = 0, n = 0;
+    for (let g = Math.max(d.first, f - half); g <= Math.min(d.last, f + half); g++) {
+      const A = rowAt(store, g, d.first, d.chunk_len);
+      if (!A) continue;
+      let p = null;
+      if (target === 'ball') { const b = A.c.ball[A.i]; if (b) p = b; }
+      else if (A.c.x[A.i]) {
+        const q = A.c.p.indexOf(target);
+        if (q >= 0 && A.c.x[A.i][q] !== null && A.c.y[A.i][q] !== null) p = [A.c.x[A.i][q], A.c.y[A.i][q]];
+      }
+      if (p) { sx += p[0]; sy += p[1]; n += 1; }
+    }
+    return n ? [sx / n, sy / n] : null;
+  };
+  const f = frameAt(pos), a = at(f);
+  const t = pos - f, b = t > 0 && f + 1 <= d.last ? at(f + 1) : null;
+  if (!a) return b;
+  return b ? [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] : a;
+}
+
+// The view: an affine map from the tracking frame (metres) to canvas pixels, [a, b, c, d, e, f] as the canvas's
+// transform takes it (X = a x + c y + e, Y = b x + d y + f). Landscape: x to the right, y up; vertical: the pitch turned
+// a quarter anticlockwise, so x runs up and y to the left. f flips both (same attacking direction). k is pixels a metre;
+// the view centres on `centre` (the pitch centre when null) and is held so the pitch and its run-off always fill it
+// where they can.
+export function viewMatrix(dims, vertical, f, k, w, h, centre) {
+  const [a, b, c, dd] = vertical ? [0, -f * k, -f * k, 0] : [f * k, 0, 0, -f * k];
+  const cx = centre ? centre[0] : 0, cy = centre ? centre[1] : 0;
+  let e = w / 2 - (a * cx + c * cy), g = h / 2 - (b * cx + dd * cy);
+  const hl = dims.length / 2 + MARGIN, hw = dims.width / 2 + MARGIN;
+  const X = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(([x, y]) => [a * x + c * y + e, b * x + dd * y + g]);
+  const fit = (lo, hi, size) => (hi - lo <= size ? (size - lo - hi) / 2 : lo > 0 ? -lo : hi < size ? size - hi : 0);
+  e += fit(Math.min(...X.map((p) => p[0])), Math.max(...X.map((p) => p[0])), w);
+  g += fit(Math.min(...X.map((p) => p[1])), Math.max(...X.map((p) => p[1])), h);
+  return [a, b, c, dd, e, g];
+}
 
 // Goals scored by each team up to frame f (the strip's goal markers carry the scoring team).
 export function scoreAt(markers, f) {
@@ -726,7 +841,16 @@ function build(host, cur) {
     const b = btn(TYPES[t], `Show ${TYPES[t].toLowerCase()} on the strip`); b.dataset.t = t; b.className = 'ps-chip';
     chips.append(b);
   }
-  optsRow.append(mk('span', 'ps-label', 'Jump to'), lead, stopL, skipL, flipL, chips);
+  // display options (round C2): the pitch on end, and a camera that zooms in and follows
+  const [vertL, vertical] = check('Vertical pitch', 'Stand the pitch on end (home attacking up when it attacks left ' +
+    'to right)');
+  const follow = mk('select'); follow.title = 'Zoom in and follow the ball or the clicked player';
+  for (const [v, t] of [['off', 'whole pitch'], ['ball', 'follow the ball'], ['player', 'follow the clicked player']]) {
+    const o = mk('option', null, t); o.value = v; follow.append(o);
+  }
+  const zoom = mk('select'); zoom.title = 'How much of the pitch the following camera shows';
+  for (const v of [30, 45, 60]) { const o = mk('option', null, `${v} m across`); o.value = String(v); zoom.append(o); }
+  optsRow.append(mk('span', 'ps-label', 'Jump to'), lead, stopL, skipL, flipL, chips, vertL, follow, zoom);
 
   // layers (PLAN.md phase 3): a chip each; a layer's setting shows beside the chips while the layer is on
   const layersRow = mk('div', 'ps-opts');
@@ -779,8 +903,8 @@ function build(host, cur) {
   });
   skel.addEventListener('pointerup', () => { turning = null; });
   const el = { host, canvas, skel, stage, ctx: canvas.getContext('2d'), strip, sctx: strip.getContext('2d'), play, prev, next,
-    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, space, soft, even,
-    band, project, projectL, fov, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null,
+    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, vertical, follow, zoom, chips, lchips, trail, ghost,
+    bl, space, soft, even, band, project, projectL, fov, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null,
     spaceImg: null, spaceCache: null, faceCache: null, visCanvas: null, visCache: null };
 
   const act = (a) => { const s = cur(); if (s) doAction(s, el, cur, a); };
@@ -801,9 +925,11 @@ function build(host, cur) {
     s.opts.bl = bl.value; s.opts.seen_only = seen.checked; s.opts.space = space.value; s.opts.project = project.checked;
     s.opts.soft = Number(soft.value); s.opts.even = even.value; s.opts.band = Number(band.value);
     s.opts.fov = Number(fov.value);
+    s.opts.vertical = vertical.checked; s.opts.follow = follow.value; s.opts.zoom = Number(zoom.value);
     sendOpts(s); styleControls(s, el); draw(s, el);
   };
-  for (const c of [lead, stop, skip, flip, trail, ghost, bl, space, soft, even, band, project, fov, seen]) {
+  for (const c of [lead, stop, skip, flip, vertical, follow, zoom, trail, ghost, bl, space, soft, even, band, project,
+    fov, seen]) {
     c.addEventListener('change', optChanged);
   }
   chips.addEventListener('click', (e) => {
@@ -866,7 +992,7 @@ function styleControls(s, el) {
   el.host.style.fontFamily = `"${st.font}", "Arial Narrow", sans-serif`;
   el.host.style.color = st.text;
   for (const b of [el.play, el.prev, el.next, el.back, el.fwd, el.lead, el.trail, el.ghost, el.bl, el.space, el.soft,
-    el.even, el.band, el.fov]) {
+    el.even, el.band, el.fov, el.follow, el.zoom]) {
     b.style.background = st.panel; b.style.color = st.text; b.style.border = `1px solid ${st.border}`;
   }
   el.lead.value = String(s.opts.lead); el.stop.checked = s.opts.stop; el.skip.checked = s.opts.skip;
@@ -875,6 +1001,8 @@ function styleControls(s, el) {
   el.space.value = s.opts.space; el.project.checked = s.opts.project;
   el.soft.value = String(s.opts.soft); el.even.value = s.opts.even; el.band.value = String(s.opts.band);
   el.fov.value = String(s.opts.fov);
+  el.vertical.checked = s.opts.vertical; el.follow.value = s.opts.follow; el.zoom.value = String(s.opts.zoom);
+  el.zoom.style.display = s.opts.follow !== 'off' ? '' : 'none';
   const has = (t) => s.opts.layers.includes(t);
   el.fov.style.display = has('vision') ? '' : 'none';
   el.trail.style.display = has('trails') ? '' : 'none';
@@ -896,6 +1024,9 @@ function styleControls(s, el) {
   const lines = LAYER_KEYS.filter(has).map((t) => LAYER_NOTES[t](s.opts));
   if (s.opts.seen_only) lines.push('Seen only: players out of the camera\'s view are hidden; team layers wait for ' +
     'the whole team to be seen.');
+  if (s.opts.follow !== 'off') lines.push(`Following ${s.opts.follow === 'ball' ? 'the ball' : 'the clicked player ' +
+    '(the ball until you click one)'}: the view is ${s.opts.zoom} m across, centred on where it was on average over ` +
+    `the ${FOLLOW_S} s either side, so it pans without shaking.`);
   el.notes.innerHTML = lines.map((t) => `<span>${esc(t)}</span>`).join('');
   el.notes.style.color = st.muted;
   el.speed.value = String(Math.round(sliderFrom(s.speed) * 1000));
@@ -1003,22 +1134,37 @@ function layout(s, el) {
   const panel = !!s.poseStore;
   el.stage.classList.toggle('has-skel', panel);
   const hostW = el.host.clientWidth || 600, skelW = skelWidth(hostW);
-  const w = Math.max(200, hostW - (panel ? skelW + SKEL_GAP : 0));
+  const sw = Math.max(200, hostW - (panel ? skelW + SKEL_GAP : 0));     // the landscape pitch's width; the strip's
+  const PL = d.length + 2 * MARGIN, PW = d.width + 2 * MARGIN, vertical = !!s.opts.vertical;
+  // vertical: the pitch stands on end, as tall as the landscape one or most of the window, whichever is taller
+  const hLand = Math.round(sw / PL * PW);
+  const k0 = vertical ? Math.min(sw / PW, Math.max(hLand, (window.innerHeight || 800) - 180) / PL) : sw / PL;
+  const w = Math.round(vertical ? k0 * PW : sw), h = Math.round(k0 * (vertical ? PL : PW));
   el.canvas.style.width = w + 'px'; el.skel.style.width = skelW + 'px';
-  const k = w / (d.length + 2 * MARGIN);
-  const h = Math.round(k * (d.width + 2 * MARGIN));
   const dpr = window.devicePixelRatio || 1;
-  for (const [c, ch] of [[el.canvas, h], [el.strip, STRIP_H]]) {
-    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(ch * dpr)) {
-      c.width = Math.round(w * dpr); c.height = Math.round(ch * dpr); c.style.height = ch + 'px';
+  // the strip spans the whole player (its CSS width is 100%), under the pitch and any panel beside it
+  for (const [c, cw, ch] of [[el.canvas, w, h], [el.strip, hostW, STRIP_H]]) {
+    if (c.width !== Math.round(cw * dpr) || c.height !== Math.round(ch * dpr)) {
+      c.width = Math.round(cw * dpr); c.height = Math.round(ch * dpr); c.style.height = ch + 'px';
     }
   }
-  const r = Math.max(7, Math.min(12, k * 1.1));
   // same attacking direction: turn the pitch round in a half where the home team attacks towards -x
   const f = s.opts.flip && d.home_dir < 0 ? -1 : 1;
-  const L = { w, h, k, r, dpr, f, skelW,
-    px: (x) => (f * x + d.length / 2 + MARGIN) * k,
-    py: (y) => (d.width / 2 - f * y + MARGIN) * k };
+  // camera follow: zoom so the view's longer side spans `zoom` metres (never further out than the whole pitch),
+  // centred on the ball or the clicked player (else the ball), smoothed over a second either side
+  let k = k0, centre = null;
+  if (s.opts.follow !== 'off') {
+    const target = s.opts.follow === 'player' && s.selected !== null && s.selected !== undefined ? s.selected : 'ball';
+    centre = followCentre(s.store, d, s.pos, target);
+    if (centre) k = Math.max(k0, Math.max(w, h) / s.opts.zoom);
+  }
+  const M = viewMatrix(d, vertical, f, k, w, h, centre);
+  const r = Math.max(7, Math.min(12, k * 1.1));
+  const L = { w, h, k, r, dpr, f, skelW, stripW: hostW, M, vertical, following: !!centre,
+    px: (x, y) => M[0] * x + M[2] * y + M[4],
+    py: (x, y) => M[1] * x + M[3] * y + M[5],
+    // the screen angle (radians, y down) of a direction `a` (radians anticlockwise from +x on the pitch)
+    ang: (a) => Math.atan2(M[1] * Math.cos(a) + M[3] * Math.sin(a), M[0] * Math.cos(a) + M[2] * Math.sin(a)) };
   el.layout = L;
   return L;
 }
@@ -1047,7 +1193,8 @@ function drawFrame(s, el) {
     if (cam && s.opts.layers.includes('camera')) {    // the camera's view: a light patch
       ctx.beginPath();
       for (let j = 0; j < 4; j++) {
-        const X = L.px(cam[2 * j]), Y = L.py(cam[2 * j + 1]); if (j) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+        const x = cam[2 * j], y = cam[2 * j + 1], X = L.px(x, y), Y = L.py(x, y);
+        if (j) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
       }
       ctx.closePath(); ctx.fillStyle = 'rgba(255,255,255,0.045)'; ctx.fill();
     }
@@ -1060,7 +1207,7 @@ function drawFrame(s, el) {
     const any = fd.players.length > 0;
     fd.players.forEach((pl) => {
       if (s.opts.seen_only && !pl.seen) return;
-      const p = d.players[pl.j], cx = L.px(pl.x), cy = L.py(pl.y), colour = st.teams[p.team];
+      const p = d.players[pl.j], cx = L.px(pl.x, pl.y), cy = L.py(pl.x, pl.y), colour = st.teams[p.team];
       ctx.beginPath(); ctx.arc(cx, cy, L.r, 0, 2 * Math.PI);
       if (!pl.seen) {                         // estimated: hollow, fading with time unseen (faintest when unknown)
         ctx.globalAlpha = pl.unseen === null ? MIN_ALPHA : Math.max(MIN_ALPHA, 1 - pl.unseen / FADE_S);
@@ -1077,7 +1224,7 @@ function drawFrame(s, el) {
     const b = fd.ball;
     if (b) {
       const z = Math.max(0, b[2] ?? 0);
-      ctx.beginPath(); ctx.arc(L.px(b[0]), L.py(b[1]), 3.5 + Math.min(z, 6) * 0.5, 0, 2 * Math.PI);
+      ctx.beginPath(); ctx.arc(L.px(b[0], b[1]), L.py(b[0], b[1]), 3.5 + Math.min(z, 6) * 0.5, 0, 2 * Math.PI);
       if (b[3] === 0) {                       // estimated ball: hollow, like estimated players (its path is a guess)
         ctx.globalAlpha = 0.75; ctx.lineWidth = 1.8; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.globalAlpha = 1;
       } else {
@@ -1101,10 +1248,12 @@ function drawFrame(s, el) {
   const sp = s.speed;
   el.speedLabel.textContent = (sp < 1 ? sp.toFixed(2) : sp.toFixed(1)) + '×';
   el.speedLabel.style.color = st.muted;
-  const homeRight = d.home_dir * L.f > 0;
+  // which way each team attacks on screen: the home goal it attacks, through the view (vertical: up or down)
+  const ha = L.ang(d.home_dir > 0 ? 0 : Math.PI), hx = Math.cos(ha), hy = Math.sin(ha);
+  const way = (sg) => (Math.abs(hx) >= Math.abs(hy) ? (sg * hx > 0 ? '→' : '←') : (sg * hy > 0 ? '↓' : '↑'));
   el.legend.querySelector('.ps-dir').innerHTML =
-    `<b style="color:${st.teams[0]}">${esc(d.teams[0])}</b> attack ${homeRight ? '→' : '←'} · ` +
-    `<b style="color:${st.teams[1]}">${esc(d.teams[1])}</b> attack ${homeRight ? '←' : '→'}`;
+    `<b style="color:${st.teams[0]}">${esc(d.teams[0])}</b> attack ${way(1)} · ` +
+    `<b style="color:${st.teams[1]}">${esc(d.teams[1])}</b> attack ${way(-1)}`;
   hover(s, el);
 }
 
@@ -1119,17 +1268,17 @@ function drawLayers(s, ctx, st, L, fd, fr) {
   const dirOf = (team) => (team === 0 ? d.home_dir : -d.home_dir);
   const shown = (pl) => !s.opts.seen_only || pl.seen;
   ctx.save();
-  const incomplete = [];
+  const incomplete = [], captions = [];
   for (const team of [0, 1]) {
     const colour = st.teams[team], dir = dirOf(team);
     const { out, hidden } = teamOutfield(fd.players, P, team, s.opts.seen_only);
-    if (!out.length || !(on('hull') || on('lines') || on('backline'))) continue;
+    if (!out.length || !(on('hull') || on('lines') || on('backline') || on('usual'))) continue;
     if (hidden) { incomplete.push([team, hidden]); continue; }
     if (on('hull')) {
       const h = hull(out.map((p) => p.x), out.map((p) => p.y));
       if (h.length) {
         ctx.beginPath();
-        h.forEach((i, k) => (k ? ctx.lineTo(L.px(out[i].x), L.py(out[i].y)) : ctx.moveTo(L.px(out[i].x), L.py(out[i].y))));
+        h.forEach((i, k) => (k ? ctx.lineTo(L.px(out[i].x, out[i].y), L.py(out[i].x, out[i].y)) : ctx.moveTo(L.px(out[i].x, out[i].y), L.py(out[i].x, out[i].y))));
         ctx.closePath();
         ctx.globalAlpha = 0.10; ctx.fillStyle = colour; ctx.fill();
         ctx.globalAlpha = 0.55; ctx.strokeStyle = colour; ctx.lineWidth = 1.5;
@@ -1154,11 +1303,12 @@ function drawLayers(s, ctx, st, L, fd, fr) {
         ctx.font = `600 12px "${st.font}", "Arial Narrow", sans-serif`;
         const text = `back line ${Math.abs(h).toFixed(0)} m ${h <= 0 ? 'inside own half' : 'into their half'}`;
         // beside the line's last player, on whichever side keeps it on the canvas
-        const ex = L.px(end.x), right = ex + L.r + 4 + ctx.measureText(text).width <= L.w - 4;
+        const ex = L.px(end.x, end.y), right = ex + L.r + 4 + ctx.measureText(text).width <= L.w - 4;
         ctx.textAlign = right ? 'left' : 'right';
-        ctx.fillText(text, right ? ex + L.r + 4 : ex - L.r - 4, Math.max(14, L.py(end.y) - L.r));
+        ctx.fillText(text, right ? ex + L.r + 4 : ex - L.r - 4, Math.max(14, L.py(end.x, end.y) - L.r));
       }
     }
+    if (on('usual')) drawUsual(s, ctx, st, L, fr, team, out, captions);
   }
   const players = fd.players.filter(shown);
   if (on('trails')) {
@@ -1175,7 +1325,7 @@ function drawLayers(s, ctx, st, L, fd, fr) {
         for (let k = b * per; k <= Math.min(n, (b + 1) * per); k++) {
           const q = past[k] && past[k].get(pl.j);
           if (!q) { pen = false; continue; }             // a cut or a missing frame breaks the trail
-          if (pen) ctx.lineTo(L.px(q.x), L.py(q.y)); else ctx.moveTo(L.px(q.x), L.py(q.y));
+          if (pen) ctx.lineTo(L.px(q.x, q.y), L.py(q.x, q.y)); else ctx.moveTo(L.px(q.x, q.y), L.py(q.x, q.y));
           pen = true;
         }
         ctx.stroke();
@@ -1190,7 +1340,7 @@ function drawLayers(s, ctx, st, L, fd, fr) {
       for (const [j, q] of then) {
         if (s.opts.seen_only && !q.seen) continue;
         ctx.fillStyle = st.teams[P[j].team];
-        ctx.beginPath(); ctx.arc(L.px(q.x), L.py(q.y), L.r * 0.75, 0, 2 * Math.PI); ctx.fill();
+        ctx.beginPath(); ctx.arc(L.px(q.x, q.y), L.py(q.x, q.y), L.r * 0.75, 0, 2 * Math.PI); ctx.fill();
       }
     }
   }
@@ -1200,7 +1350,7 @@ function drawLayers(s, ctx, st, L, fd, fr) {
       const v = velocityAt(s.store, d, fr, pl.j);
       if (!v || Math.hypot(v[0], v[1]) < 0.5) continue;    // standing: no arrow
       ctx.strokeStyle = ctx.fillStyle = st.teams[P[pl.j].team];
-      arrow(ctx, L.px(pl.x), L.py(pl.y), L.px(pl.x + v[0]), L.py(pl.y + v[1]), 6);
+      arrow(ctx, L.px(pl.x, pl.y), L.py(pl.x, pl.y), L.px(pl.x + v[0], pl.y + v[1]), L.py(pl.x + v[0], pl.y + v[1]), 6);
     }
   }
   if (on('halo')) {
@@ -1210,7 +1360,7 @@ function drawLayers(s, ctx, st, L, fd, fr) {
       const { r, dashed } = haloRadius(pl.unseen);
       if (r * L.k <= L.r) continue;                     // inside the dot: nothing to add
       ctx.strokeStyle = st.teams[P[pl.j].team]; ctx.globalAlpha = 0.4; ctx.setLineDash(dashed ? [4, 4] : []);
-      ctx.beginPath(); ctx.arc(L.px(pl.x), L.py(pl.y), r * L.k, 0, 2 * Math.PI); ctx.stroke();
+      ctx.beginPath(); ctx.arc(L.px(pl.x, pl.y), L.py(pl.x, pl.y), r * L.k, 0, 2 * Math.PI); ctx.stroke();
     }
     ctx.setLineDash([]);
   }
@@ -1221,7 +1371,47 @@ function drawLayers(s, ctx, st, L, fd, fr) {
     ctx.textBaseline = 'top'; ctx.font = `600 12px "${st.font}", "Arial Narrow", sans-serif`;
     ctx.fillText(`${d.teams[team]}: team layers incomplete, ${n} not seen`, team === 0 ? 8 : L.w - 8, L.h - 20);
   }
+  captions.forEach(([team, text], i) => {      // what the usual shape shows, one line a team, above those labels
+    ctx.fillStyle = st.teams[team]; ctx.globalAlpha = 0.9; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.font = `600 12px "${st.font}", "Arial Narrow", sans-serif`;
+    ctx.fillText(text, 8, L.h - 36 - 15 * (captions.length - 1 - i));
+  });
   ctx.restore();
+}
+
+// The typical-shape ghost of one team (round C2): a faint diamond at each role's usual spot for the team's phase (its
+// own spots where they repeat between its matches, else the league's for its roles), the role's name under it, and a
+// thin dashed line from each player to his role's spot; a caption says which shape it is. Under the dots.
+function drawUsual(s, ctx, st, L, fr, team, out, captions) {
+  const d = s.data, colour = st.teams[team];
+  if (!d.usual) { captions.push([team, `${d.teams[team]}: no usual shape (the source has no roles)`]); return; }
+  const g = ghostAt(s.store, d, fr, team);
+  if (!g.spots) {
+    captions.push([team, `${d.teams[team]}: no usual shape here` + (g.key ? ` (none for ${keyWords(g.key)})`
+      : ' (nobody on the ball)')]);
+    return;
+  }
+  ctx.save();
+  ctx.strokeStyle = colour; ctx.lineWidth = 1; ctx.globalAlpha = 0.4; ctx.setLineDash([3, 3]);
+  for (const pl of out) {
+    const sp = g.spots.get(d.players[pl.j].match_role);
+    if (!sp) continue;
+    ctx.beginPath(); ctx.moveTo(L.px(pl.x, pl.y), L.py(pl.x, pl.y));
+    ctx.lineTo(L.px(sp[0] * g.dir, sp[1] * g.dir), L.py(sp[0] * g.dir, sp[1] * g.dir)); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  const q = L.r * 0.75;
+  ctx.font = `600 10px "${st.font}", "Arial Narrow", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (const [role, sp] of g.spots) {
+    const X = L.px(sp[0] * g.dir, sp[1] * g.dir), Y = L.py(sp[0] * g.dir, sp[1] * g.dir);
+    ctx.beginPath(); ctx.moveTo(X, Y - q); ctx.lineTo(X + q, Y); ctx.lineTo(X, Y + q); ctx.lineTo(X - q, Y); ctx.closePath();
+    ctx.globalAlpha = 0.18; ctx.fillStyle = colour; ctx.fill();
+    ctx.globalAlpha = 0.65; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.globalAlpha = 0.75; ctx.fillText(role, X, Y + q + 2);
+  }
+  ctx.restore();
+  // short, so it fits a narrow pitch; the legend line says what "league's" means
+  captions.push([team, `${d.teams[team]}: usual spots, ${keyWords(g.key)} (${g.own ? 'their own' : 'league\'s'})`]);
 }
 
 // Space control (round B), under the camera patch and every other layer. Voronoi: each player's cell in his colour
@@ -1251,16 +1441,17 @@ function drawSpace(s, el, ctx, st, L, fd, fr) {
     sp.cells.forEach((c, i) => {
       if (c.length < 3) return;
       ctx.beginPath();
-      c.forEach(([x, y], k) => (k ? ctx.lineTo(L.px(x), L.py(y)) : ctx.moveTo(L.px(x), L.py(y))));
+      c.forEach(([x, y], k) => (k ? ctx.lineTo(L.px(x, y), L.py(x, y)) : ctx.moveTo(L.px(x, y), L.py(x, y))));
       ctx.closePath();
       ctx.fillStyle = sp.fills[i]; ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke();
     });
   } else {
-    const off = sp.canvas;
-    ctx.translate(L.px(0), L.py(0)); ctx.scale(L.f, L.f);
+    // the grid's rows run from high y down, so in the image's own frame (u, v) = (x, -y): the view's map, y negated
+    const off = sp.canvas, M = L.M;
+    ctx.transform(M[0], M[1], -M[2], -M[3], M[4], M[5]);
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(off, (-d.length / 2) * L.k, (-d.width / 2) * L.k, d.length * L.k, d.width * L.k);
+    ctx.drawImage(off, -d.length / 2, -d.width / 2, d.length, d.width);
   }
   ctx.restore();
 }
@@ -1282,9 +1473,9 @@ function drawFacing(s, el, ctx, st, L, fd, fr) {
   for (const pl of fd.players) {
     const fc = faces.get(pl.j);
     if (!fc || fc.deg === null || (s.opts.seen_only && !pl.seen)) continue;
-    const a = fc.deg * RAD, sa = Math.atan2(-L.f * Math.sin(a), L.f * Math.cos(a));   // screen y points down
+    const sa = L.ang(fc.deg * RAD);                   // on screen (y down), through the view's turn and flip
     ctx.globalAlpha = fc.est ? 0.35 : 0.95;
-    ctx.beginPath(); ctx.arc(L.px(pl.x), L.py(pl.y), L.r + 3, sa - Math.PI / 2, sa + Math.PI / 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(L.px(pl.x, pl.y), L.py(pl.x, pl.y), L.r + 3, sa - Math.PI / 2, sa + Math.PI / 2); ctx.stroke();
   }
   ctx.restore();
 }
@@ -1302,21 +1493,20 @@ function drawVision(s, el, ctx, st, L, fd, fr) {
   const fc = j === null ? null : faces.get(j), shown = fd.players.find((p) => p.j === j);
   if (!fc || fc.deg === null || !shown || (s.opts.seen_only && !shown.seen)) return;
   const W_ = Math.round(L.w * L.dpr), H_ = Math.round(L.h * L.dpr);
-  const key = `${d.id}|${fr}|${j}|${s.opts.fov}|${W_}x${H_}|${L.f}`;
+  // the view (turn, flip, zoom and pan) is in the key: following, it changes with every drawn frame
+  const key = `${d.id}|${fr}|${j}|${s.opts.fov}|${W_}x${H_}|${L.M.map((v) => v.toFixed(2)).join(',')}`;
   if (!el.visCache || el.visCache.key !== key) {
     const off = el.visCanvas ??= document.createElement('canvas');
     if (off.width !== W_ || off.height !== H_) { off.width = W_; off.height = H_; }
     const o = off.getContext('2d');
     o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, W_, H_);
     o.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
-    const xs = [L.px(-d.length / 2), L.px(d.length / 2)], ys = [L.py(-d.width / 2), L.py(d.width / 2)];
-    o.save(); o.beginPath();
-    o.rect(Math.min(...xs), Math.min(...ys), Math.abs(xs[1] - xs[0]), Math.abs(ys[1] - ys[0])); o.clip();
+    o.save(); pitchPath(o, L, d.length / 2, d.width / 2); o.clip();
     o.globalCompositeOperation = 'lighter';
     const p = visionParams(fc.speed, fc.sigma ?? 0, fc.p80 ?? 0, s.opts.fov);
     const R = Math.max(...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) =>
       Math.hypot(a * d.length / 2 - fc.x, b * d.width / 2 - fc.y))) + 1;
-    const cx = L.px(fc.x), cy = L.py(fc.y), face = fc.deg * RAD, lim = Math.min(p.lim, Math.PI);
+    const cx = L.px(fc.x, fc.y), cy = L.py(fc.x, fc.y), face = fc.deg * RAD, lim = Math.min(p.lim, Math.PI);
     for (let a0 = -lim; a0 < lim; a0 += RAD) {
       const a1 = Math.min(a0 + RAD, lim), w = visionAt(0, (a0 + a1) / 2, p);
       if (w < 0.002) continue;
@@ -1326,8 +1516,8 @@ function drawVision(s, el, ctx, st, L, fd, fr) {
           `rgba(255,255,255,${(VISION_ALPHA * visionAt(R * k / VISION_STOPS, (a0 + a1) / 2, p)).toFixed(4)})`);
       }
       o.beginPath(); o.moveTo(cx, cy);
-      o.lineTo(L.px(fc.x + R * Math.cos(face + a0)), L.py(fc.y + R * Math.sin(face + a0)));
-      o.lineTo(L.px(fc.x + R * Math.cos(face + a1)), L.py(fc.y + R * Math.sin(face + a1)));
+      o.lineTo(L.px(fc.x + R * Math.cos(face + a0), fc.y + R * Math.sin(face + a0)), L.py(fc.x + R * Math.cos(face + a0), fc.y + R * Math.sin(face + a0)));
+      o.lineTo(L.px(fc.x + R * Math.cos(face + a1), fc.y + R * Math.sin(face + a1)), L.py(fc.x + R * Math.cos(face + a1), fc.y + R * Math.sin(face + a1)));
       o.closePath(); o.fillStyle = g; o.fill();
     }
     o.restore();
@@ -1450,7 +1640,7 @@ function strokeSegments(ctx, L, segs, colour, alpha, width) {
   ctx.strokeStyle = colour; ctx.globalAlpha = alpha; ctx.lineWidth = width;
   for (const [a, b] of segs) {
     ctx.setLineDash(a.seen && b.seen ? [] : [6, 4]);
-    ctx.beginPath(); ctx.moveTo(L.px(a.x), L.py(a.y)); ctx.lineTo(L.px(b.x), L.py(b.y)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(L.px(a.x, a.y), L.py(a.x, a.y)); ctx.lineTo(L.px(b.x, b.y), L.py(b.x, b.y)); ctx.stroke();
   }
   ctx.setLineDash([]);
 }
@@ -1469,6 +1659,10 @@ function drawScoreboard(s, ctx, st, L, fr) {
   const half = { 1: '1st half', 2: '2nd half' }[d.period] ?? 'extra time';
   const m = currentArrow(d.strip.markers, s.active, s.oneoff);
   const lines = [`${d.teams[0]} ${sc[0]}-${sc[1]} ${d.teams[1]}`, `${clockLabel(d.clock0, d.first, d.fps, fr)} · ${half}`];
+  // the phase of play (round C2), each team's own, from SkillCorner's phase instances
+  const ph = [0, 1].map((t) => PHASE_WORDS(phaseAt(s.store, d, fr, t)));
+  if (ph[0] || ph[1]) lines.push(`${d.teams[0]}: ${ph[0] ?? '-'} · ${d.teams[1]}: ${ph[1] ?? '-'}`);
+  else if (d.strip.runs[runAt(d.strip.runs, fr)]?.[2] !== NO_TRACKING) lines.push('Phase: none (between phases)');
   if (m && m.label && fr >= leadIn(m.s ?? m.f, s.opts.lead, d.fps, d.first) && fr <= m.f1) lines.push(m.label);
   ctx.save();
   ctx.font = `600 13px "${st.font}", "Arial Narrow", sans-serif`;
@@ -1497,7 +1691,7 @@ function drawArrow(s, ctx, st, L, fr) {
   if (!m || !(m.a || m.c) || fr < leadIn(m.s ?? m.f, s.opts.lead, d.fps, d.first) || fr > m.f1) return;
   const colour = st.teams[m.team], hd = 9;
   const leg = (v, dashed, on) => {
-    const [x0, y0, x1, y1] = [L.px(v[0]), L.py(v[1]), L.px(v[2]), L.py(v[3])], ang = Math.atan2(y1 - y0, x1 - x0);
+    const [x0, y0, x1, y1] = [L.px(v[0], v[1]), L.py(v[0], v[1]), L.px(v[2], v[3]), L.py(v[2], v[3])], ang = Math.atan2(y1 - y0, x1 - x0);
     ctx.globalAlpha = on ? 0.95 : 0.45;
     ctx.lineWidth = 2.5; ctx.setLineDash(dashed ? [7, 5] : []);
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.setLineDash([]);
@@ -1513,7 +1707,7 @@ function drawArrow(s, ctx, st, L, fr) {
 }
 
 function drawStrip(s, el) {
-  const d = s.data, st = d.style, c = el.sctx, L = el.layout, w = L.w;
+  const d = s.data, st = d.style, c = el.sctx, L = el.layout, w = L.stripW;     // the whole player's width
   c.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
   c.fillStyle = st.bg; c.fillRect(0, 0, w, STRIP_H);
   const SL = stripLayout(d.strip.halves, w, HALF_GAP), X = SL.x;
@@ -1576,26 +1770,32 @@ function stripHover(s, el) {
     r.left + SL.x(m.f), r.top, r, true);
 }
 
+// A rectangle of the pitch (tracking frame, x0..x1 by y0..y1) as a path through the view.
+function rectPath(ctx, L, x0, y0, x1, y1) {
+  ctx.beginPath();
+  [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].forEach(([x, y], i) => (i ? ctx.lineTo(L.px(x, y), L.py(x, y))
+    : ctx.moveTo(L.px(x, y), L.py(x, y))));
+  ctx.closePath();
+}
+function pitchPath(ctx, L, hl, hw) { rectPath(ctx, L, -hl, -hw, hl, hw); }
+
 function drawPitch(ctx, d, L) {
   const st = d.style, hl = d.length / 2, hw = d.width / 2;
-  const rect = (x0, y0, x1, y1) => {
-    const a = Math.min(L.px(x0), L.px(x1)), b = Math.min(L.py(y0), L.py(y1));
-    ctx.strokeRect(a, b, Math.abs(L.px(x1) - L.px(x0)), Math.abs(L.py(y0) - L.py(y1)));
-  };
-  ctx.fillStyle = st.grass;
-  ctx.fillRect(MARGIN * L.k, MARGIN * L.k, d.length * L.k, d.width * L.k);
+  const rect = (x0, y0, x1, y1) => { rectPath(ctx, L, x0, y0, x1, y1); ctx.stroke(); };
+  ctx.fillStyle = st.grass; pitchPath(ctx, L, hl, hw); ctx.fill();
   ctx.strokeStyle = st.line; ctx.lineWidth = 1.4;
   rect(-hl, -hw, hl, hw);
-  ctx.beginPath(); ctx.moveTo(L.px(0), L.py(hw)); ctx.lineTo(L.px(0), L.py(-hw)); ctx.stroke();
-  ctx.beginPath(); ctx.arc(L.px(0), L.py(0), 9.15 * L.k, 0, 2 * Math.PI); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(L.px(0, hw), L.py(0, hw)); ctx.lineTo(L.px(0, -hw), L.py(0, -hw)); ctx.stroke();
+  ctx.beginPath(); ctx.arc(L.px(0, 0), L.py(0, 0), 9.15 * L.k, 0, 2 * Math.PI); ctx.stroke();
   for (const sgn of [-1, 1]) {
     const g = sgn * hl;
     rect(g, -20.16, g - sgn * 16.5, 20.16);
     rect(g, -9.16, g - sgn * 5.5, 9.16);
     rect(g, -3.66, g + sgn * 1.5, 3.66);
-    ctx.beginPath(); ctx.arc(L.px(g - sgn * 11), L.py(0), 1.5, 0, 2 * Math.PI); ctx.fillStyle = st.line; ctx.fill();
+    ctx.beginPath(); ctx.arc(L.px(g - sgn * 11, 0), L.py(g - sgn * 11, 0), 1.5, 0, 2 * Math.PI);
+    ctx.fillStyle = st.line; ctx.fill();
   }
-  ctx.beginPath(); ctx.arc(L.px(0), L.py(0), 1.5, 0, 2 * Math.PI); ctx.fill();
+  ctx.beginPath(); ctx.arc(L.px(0, 0), L.py(0, 0), 1.5, 0, 2 * Math.PI); ctx.fill();
 }
 
 // -- hover ----------------------------------------------------------------------------------------------------------
@@ -1620,6 +1820,13 @@ function hover(s, el) {
     if (p.role) lines.push(esc(`SkillCorner: ${p.role}`));
   } else if (p.match_role && p.role) lines.push(esc(`${p.match_role} in this match (SkillCorner: ${p.role})`));
   else if (p.match_role || p.role) lines.push(esc(p.match_role || p.role));
+  if (s.opts.layers.includes('usual') && s.data.usual && !p.gk) {     // how far he is from his usual spot
+    const g = ghostAt(s.store, s.data, frameAt(s.pos), p.team), sp = g.spots && g.spots.get(p.match_role);
+    if (sp) {
+      const dd = departures([pl.x], [pl.y], [p.match_role], g.spots, g.dir)[0];
+      lines.push(esc(`${dd.toFixed(1)} m from his usual ${p.match_role} spot (${keyWords(g.key)})`));
+    } else if (g.spots) lines.push(esc(`no usual spot for his role${p.match_role ? ` (${p.match_role})` : ''}`));
+  }
   if (pl.speed !== null) lines.push(`${(pl.speed * 3.6).toFixed(1)} km/h`);
   lines.push(pl.seen ? 'seen' : pl.unseen === null ? 'estimated, time unseen not known'
     : `estimated, unseen for ${pl.unseen.toFixed(1)} s`);
@@ -1642,15 +1849,15 @@ function hitTest(s, el, e) {
   const mx = e.clientX - rect.left, my = e.clientY - rect.top;
   let best = null, bestD = (L.r + 3) ** 2;
   fd.players.forEach((pl) => {
-    const dd = (L.px(pl.x) - mx) ** 2 + (L.py(pl.y) - my) ** 2;
+    const dd = (L.px(pl.x, pl.y) - mx) ** 2 + (L.py(pl.x, pl.y) - my) ** 2;
     if (dd <= bestD) {
-      bestD = dd; best = { player: d.players[pl.j], pl, cx: rect.left + L.px(pl.x), cy: rect.top + L.py(pl.y), rect };
+      bestD = dd; best = { player: d.players[pl.j], pl, cx: rect.left + L.px(pl.x, pl.y), cy: rect.top + L.py(pl.x, pl.y), rect };
     }
   });
   const b = fd.ball;
   if (!best && b) {
-    const dd = (L.px(b[0]) - mx) ** 2 + (L.py(b[1]) - my) ** 2;
-    if (dd <= 64) best = { ball: true, z: b[2], seen: b[3], cx: rect.left + L.px(b[0]), cy: rect.top + L.py(b[1]), rect };
+    const dd = (L.px(b[0], b[1]) - mx) ** 2 + (L.py(b[0], b[1]) - my) ** 2;
+    if (dd <= 64) best = { ball: true, z: b[2], seen: b[3], cx: rect.left + L.px(b[0], b[1]), cy: rect.top + L.py(b[0], b[1]), rect };
   }
   return best;
 }
