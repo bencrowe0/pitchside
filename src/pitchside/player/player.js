@@ -367,6 +367,16 @@ export function gridCentres(length, width, step = 1) {
 // team's nearest-player distance, home share dA^4 / (dH^4 + dA^4) on a 0.5 m grid (geometry.smooth_grid): the Voronoi
 // split near the players, softer the further both are. Squared distances squared, no sqrt. pts: [{x, y, home}].
 export const SMOOTH_STEP = 0.5;
+// q^(k/2) for a squared distance q: multiplies for the offered k (twice as fast as Math.pow in node, 18 Nov); the same
+// branches in geometry.pow_half, so the two stay equal.
+export function powHalf(q, k) {
+  if (k === 2) return q;
+  if (k === 4) return q * q;
+  if (k === 6) return q * q * q;
+  if (k === 8) { const q2 = q * q; return q2 * q2; }
+  if (k === 3) return q * Math.sqrt(q);
+  return Math.pow(q, k / 2);
+}
 export function smoothGrid(pts, length, width, k = 2) {
   const { xs, ys, nx, ny } = gridCentres(length, width, SMOOTH_STEP);
   const g = new Float64Array(nx * ny);
@@ -382,7 +392,7 @@ export function smoothGrid(pts, length, width, k = 2) {
     const y = ys[r];
     for (let c = 0; c < nx; c++) {
       const x = xs[c], a = near2(hx, hy, x, y), b = near2(ax, ay, x, y);
-      const a2 = Math.pow(a, k / 2), b2 = Math.pow(b, k / 2), s = a2 + b2;   // (squared distance)^(k/2) = d^k
+      const a2 = powHalf(a, k), b2 = powHalf(b, k), s = a2 + b2;   // (squared distance)^(k/2) = d^k
       g[r * nx + c] = s > 0 ? b2 / s : 0.5;
     }
   }
@@ -631,7 +641,8 @@ function build(host, cur) {
   host.replaceChildren(canvas, strip, bar, optsRow, layersRow, legend, notes);
   const el = { host, canvas, ctx: canvas.getContext('2d'), strip, sctx: strip.getContext('2d'), play, prev, next,
     back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, space, soft, even,
-    band, project, projectL, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null };
+    band, project, projectL, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null,
+    spaceImg: null, spaceCache: null };
 
   const act = (a) => { const s = cur(); if (s) doAction(s, el, cur, a); };
   play.addEventListener('click', () => act('play'));
@@ -1067,7 +1078,7 @@ function drawLayers(s, ctx, st, L, fd, fr) {
 function drawSpace(s, el, ctx, st, L, fd, fr) {
   const d = s.data;
   if (!fd.players.length) return;
-  const { pts, hidden } = spacePlayers(fd.players, d.players, s.opts.seen_only);
+  const { hidden } = spacePlayers(fd.players, d.players, s.opts.seen_only);
   if (hidden[0] + hidden[1]) {
     ctx.save(); ctx.font = `600 12px "${st.font}", "Arial Narrow", sans-serif`; ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic'; ctx.fillStyle = st.muted;
@@ -1075,46 +1086,79 @@ function drawSpace(s, el, ctx, st, L, fd, fr) {
     ctx.restore();
     return;
   }
-  const vel = (pl) => velocityAt(s.store, d, fr, pl.j) || [0, 0];     // null at a chunk edge: treat as still
-  const team = pts.map((pl) => d.players[pl.j].team);
+  // The surface is built once per data frame and setting (spaceKey) and reused by the animation frames in between:
+  // positions change 10 times a second, the browser draws up to 60 (Ben, 18 Nov: "it runs a bit laggy").
+  const key = spaceKey(d.id, fr, s.opts);
+  // (el.space is the mode dropdown: the cache has its own name. Storing it as el.space broke the controls on the next
+  // rerun, 18 Nov, browser.)
+  if (!el.spaceCache || el.spaceCache.key !== key) el.spaceCache = buildSpace(s, el, st, fr, key);
+  const sp = el.spaceCache;
+  if (!sp) return;
   ctx.save();
+  if (sp.cells) {
+    sp.cells.forEach((c, i) => {
+      if (c.length < 3) return;
+      ctx.beginPath();
+      c.forEach(([x, y], k) => (k ? ctx.lineTo(L.px(x), L.py(y)) : ctx.moveTo(L.px(x), L.py(y))));
+      ctx.closePath();
+      ctx.fillStyle = sp.fills[i]; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+    });
+  } else {
+    const off = sp.canvas;
+    ctx.translate(L.px(0), L.py(0)); ctx.scale(L.f, L.f);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(off, (-d.length / 2) * L.k, (-d.width / 2) * L.k, d.length * L.k, d.width * L.k);
+  }
+  ctx.restore();
+}
+
+// What decides the space surface: the half, the data frame and the space settings (not the flip: drawing turns it).
+export function spaceKey(id, fr, o) {
+  return [id, fr, o.space, o.soft, o.project, o.even, o.band].join('|');
+}
+
+// Builds the space surface at data frame fr from that frame's positions: Voronoi cells and their fills, or the smooth /
+// influence grid painted on an offscreen canvas (one pixel a cell). null when the frame has no positions.
+function buildSpace(s, el, st, fr, key) {
+  const d = s.data, pos = positionsAt(s.store, d, fr);
+  if (!pos || !pos.size) return null;
+  const pts = [...pos].map(([j, q]) => ({ j, x: q.x, y: q.y, seen: q.seen, team: d.players[j].team }));
+  const vel = (pl) => velocityAt(s.store, d, fr, pl.j) || [0, 0];     // null at a chunk edge: treat as still
   const P = pts.map((pl) => {                  // smooth and Voronoi: optionally 0.5 s ahead at his current velocity
     if (!s.opts.project || s.opts.space === 'influence') return [pl.x, pl.y];
     const v = vel(pl); return [pl.x + 0.5 * v[0], pl.y + 0.5 * v[1]];
   });
   if (s.opts.space === 'voronoi') {
     const cells = voronoiCells(P.map((p) => p[0]), P.map((p) => p[1]), d.length, d.width);
-    cells.forEach((c, i) => {
-      if (c.length < 3) return;
-      ctx.beginPath();
-      c.forEach(([x, y], k) => (k ? ctx.lineTo(L.px(x), L.py(y)) : ctx.moveTo(L.px(x), L.py(y))));
-      ctx.closePath();
-      const [r, g, b] = spaceRGBA(team[i] === 0 ? 1 : 0, st.teams, st.neutral[0]);
-      ctx.fillStyle = `rgba(${r},${g},${b},${(pts[i].seen ? 0.24 : 0.12)})`; ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+    const fills = pts.map((pl) => {
+      const [r, g, b] = spaceRGBA(pl.team === 0 ? 1 : 0, st.teams, st.neutral[0]);
+      return `rgba(${r},${g},${b},${pl.seen ? 0.24 : 0.12})`;
     });
-  } else {
-    const { g, nx, ny } = s.opts.space === 'smooth'
-      ? smoothGrid(P.map((p, i) => ({ x: p[0], y: p[1], home: team[i] === 0 })), d.length, d.width, s.opts.soft)
-      : influenceGrid(pts.map((pl, i) => {
-        const v = vel(pl); return { x: pl.x, y: pl.y, vx: v[0], vy: v[1], home: team[i] === 0 };
-      }), fd.ball ? [fd.ball[0], fd.ball[1]] : null, d.length, d.width);
-    const off = el.spaceCanvas ??= document.createElement('canvas');
-    if (off.width !== nx || off.height !== ny) { off.width = nx; off.height = ny; }
-    const octx = off.getContext('2d'), img = octx.createImageData(nx, ny);
-    const H = rgbOf(st.teams[0]), A = rgbOf(st.teams[1]), N = rgbOf(st.neutral[s.opts.even === 'black' ? 1 : 0]);
-    const a = Math.round(SPACE_ALPHA * 255), bd = s.opts.band;
-    for (let i = 0; i < g.length; i++) {     // spaceRGBA inline: colours parsed once, not per cell
-      const v = g[i], t = spaceRamp(v, bd), c = v >= 0.5 ? H : A;
-      img.data[4 * i] = N[0] + (c[0] - N[0]) * t; img.data[4 * i + 1] = N[1] + (c[1] - N[1]) * t;
-      img.data[4 * i + 2] = N[2] + (c[2] - N[2]) * t; img.data[4 * i + 3] = a;
-    }
-    octx.putImageData(img, 0, 0);
-    ctx.translate(L.px(0), L.py(0)); ctx.scale(L.f, L.f);
-    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(off, (-d.length / 2) * L.k, (-d.width / 2) * L.k, d.length * L.k, d.width * L.k);
+    return { key, cells, fills };
   }
-  ctx.restore();
+  let grid;
+  if (s.opts.space === 'smooth') {
+    grid = smoothGrid(P.map((p, i) => ({ x: p[0], y: p[1], home: pts[i].team === 0 })), d.length, d.width, s.opts.soft);
+  } else {
+    const A_ = rowAt(s.store, fr, d.first, d.chunk_len), b = A_ && A_.c.ball[A_.i];
+    grid = influenceGrid(pts.map((pl) => {
+      const v = vel(pl); return { x: pl.x, y: pl.y, vx: v[0], vy: v[1], home: pl.team === 0 };
+    }), b ? [b[0], b[1]] : null, d.length, d.width);
+  }
+  const { g, nx, ny } = grid;
+  const off = el.spaceCanvas ??= document.createElement('canvas');
+  if (off.width !== nx || off.height !== ny) { off.width = nx; off.height = ny; el.spaceImg = null; }
+  const octx = off.getContext('2d'), img = el.spaceImg ??= octx.createImageData(nx, ny), px = img.data;
+  const H = rgbOf(st.teams[0]), A = rgbOf(st.teams[1]), N = rgbOf(st.neutral[s.opts.even === 'black' ? 1 : 0]);
+  const a = Math.round(SPACE_ALPHA * 255), bd = s.opts.band;
+  for (let i = 0; i < g.length; i++) {       // spaceRGBA inline: colours parsed once, not per cell
+    const v = g[i], t = spaceRamp(v, bd), c = v >= 0.5 ? H : A;
+    px[4 * i] = N[0] + (c[0] - N[0]) * t; px[4 * i + 1] = N[1] + (c[1] - N[1]) * t;
+    px[4 * i + 2] = N[2] + (c[2] - N[2]) * t; px[4 * i + 3] = a;
+  }
+  octx.putImageData(img, 0, 0);
+  return { key, canvas: off };
 }
 
 // A line through players in order, dashed where it touches an estimated one.

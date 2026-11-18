@@ -452,8 +452,16 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 10:39 · #9.8 finished — smooth back as default (ratio k=4, 0.5 m), influence + Voronoi modes; suite 198 passed; 31c83f8
 - 2026-11-18 10:43 · #9.9 started — Ben: even colour white/black, smoothing, neutral band
 - 2026-11-18 10:50 · #9.9 finished — even white/black, smoothing k, even band; suite 201 passed; browser checked; 91a2123
+- 2026-11-18 10:57 · #9.9 resumed — Ben: defaults set; "it runs a bit laggy as well. improve efficiency"
 
 ## Findings
+
+- 18 Nov, 9.9 speed (Ben: "it runs a bit laggy as well"): the space surface was rebuilt on every animation frame.
+  Now cached per data frame and setting, and the smoothing powers are multiplies (grid 1.7 → 0.9 ms in node). Hidden
+  pane, match 1874553 at 71:00: no layers 1.8 ms, smooth reused 2.2 ms, smooth rebuilt 12.2 ms; per second of 1x
+  playback (10 rebuilds, 50 reuses) about 223 ms of drawing against 708 before (influence 206 vs 606). Found on the
+  way: the first version stored the cache as `el.space`, the mode dropdown, and any rerun then crashed the player;
+  fixed (`el.spaceCache`) and guarded by a test. Suite 202 passed.
 
 - 18 Nov, 9.9: the three settings work in the browser (8602, 71:00 of 1874553): black with a 40-60% band leaves each
   team clear patches and contested or empty ground dark; white, softest (k = 2), no band is the palest. The legend

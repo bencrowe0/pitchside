@@ -508,6 +508,15 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
     attacks. Voronoi's pitch share sits near 50% in open play (each keeper holds his end). Under the influence model a
     spot nobody is near counts 0.5, so the shares lean towards 50% (46% / 40% of the attacking halves at 71:00 in
     1874553): open for Ben;
+  - **speed** (Ben: "it runs a bit laggy as well. improve efficiency"): the surface is built once per data frame and
+    setting (`spaceKey`: half id, frame, mode, soft, project, even, band; not the flip, which the drawing turns) from
+    that frame's positions (`buildSpace`, cached as `el.spaceCache`), and the animation frames in between reuse it:
+    positions change 10 times a second, the browser draws up to 60. Smoothing powers are multiplies, not Math.pow
+    (`powHalf` / `geometry.pow_half`, same branches): the grid took 1.7 ms with pow, 0.9 ms without (node). Hidden
+    pane: reusing adds 0.4 ms to a 1.8 ms frame, a rebuild 10 ms, so 1x playback does about a third of the work it did;
+  - gotcha (18 Nov): the cache was first stored as `el.space`, the mode dropdown; the next rerun crashed in
+    styleControls ("Cannot set properties of undefined (setting 'background')"). `test_player_never_overwrites_its_
+    controls` allows assignments only to `el.layout`, `mouse`, `stripMouse`, `spaceCanvas`, `spaceImg`, `spaceCache`;
   - measured: 50-frame agreement (smooth and influence grids ≤ 1e-9); draw median 3.8 ms smooth / 3.8 ms influence /
     ~1 ms Voronoi with every layer on, visible pane (bar 8 ms). With the browser pane hidden every mode ran 3-8×
     slower (Voronoi 4-8 ms): time with the pane showing.

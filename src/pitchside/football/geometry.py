@@ -190,6 +190,23 @@ def influence_grid(x, y, vx, vy, home, ball, length: float, width: float, step: 
     return 1 / (1 + np.exp(-(H - A)))
 
 
+def pow_half(q, k):
+    """q^(k/2) for squared distances q: multiplies for the offered k, as player.js's powHalf (same branches, so the two
+    stay equal)."""
+    if k == 2:
+        return q
+    if k == 4:
+        return q * q
+    if k == 6:
+        return q * q * q
+    if k == 8:
+        q2 = q * q
+        return q2 * q2
+    if k == 3:
+        return q * np.sqrt(q)
+    return np.power(q, k / 2)
+
+
 def smooth_grid(x, y, home, length: float, width: float, step: float = SMOOTH_STEP,
                 power: float = SMOOTH_POWER) -> np.ndarray:
     """The home team's share of each grid cell (rows top to bottom, as `grid_centres`): with dH, dA each team's
@@ -208,7 +225,7 @@ def smooth_grid(x, y, home, length: float, width: float, step: float = SMOOTH_ST
         return (dx * dx + dy * dy).min(axis=0)
 
     a, b = near2(x[home], y[home]), near2(x[~home], y[~home])
-    a2, b2 = np.power(a, power / 2), np.power(b, power / 2)
+    a2, b2 = pow_half(a, power), pow_half(b, power)
     s = a2 + b2
     return np.where(s > 0, b2 / np.where(s > 0, s, 1), 0.5)
 

@@ -422,12 +422,16 @@ def test_javascript_space_control_on_made_up_frames():
     r = _node("""
 const x = %s, y = %s, pts = %s;
 const P = [{team: 0}, {team: 1}, {team: 0, gk: true}];
+const o0 = { space: 'smooth', soft: 2, project: false, even: 'white', band: 0, flip: true };
 console.log(JSON.stringify({
   cells: m.voronoiCells(x, y, 105, 68),
   grid: [...m.influenceGrid(pts, [3.5, -7.25], 105, 68).g],
   smooth: [...m.smoothGrid(pts, 105, 68).g],
-  smooth2: [...m.smoothGrid(pts, 105, 68, 2).g],
-  smooth8: [...m.smoothGrid(pts, 105, 68, 8).g],
+  smoothK: Object.fromEntries([2, 3, 4, 6, 8].map((k) => [k, [...m.smoothGrid(pts, 105, 68, k).g]])),
+  keys: [m.spaceKey('a', 10, o0), m.spaceKey('a', 10, { ...o0, flip: false }), m.spaceKey('a', 11, o0),
+         m.spaceKey('b', 10, o0), m.spaceKey('a', 10, { ...o0, soft: 4 }), m.spaceKey('a', 10, { ...o0, band: 0.1 }),
+         m.spaceKey('a', 10, { ...o0, even: 'black' }), m.spaceKey('a', 10, { ...o0, space: 'voronoi' }),
+         m.spaceKey('a', 10, { ...o0, project: true })],
   ramp: [[0.5, 0.1], [0.58, 0.1], [0.6, 0.1], [0.8, 0.1], [1, 0.1], [0.25, 0], [0, 0.2]].map(([v, b]) => m.spaceRamp(v, b)),
   black: m.spaceRGBA(0.5, ['#33BBEE', '#EE7733'], '#000000'),
   banded: m.spaceRGBA(0.55, ['#33BBEE', '#EE7733'], '#C8D0DC', 0.1),
@@ -451,8 +455,12 @@ console.log(JSON.stringify({
     gs = G.smooth_grid(x, y, home, LEN, WID)
     assert gs.size == len(r["smooth"]) and np.abs(np.array(r["smooth"]) - gs.ravel()).max() < 1e-12
     assert r["smoothEdge"]                       # one team alone: all its
-    for k in (2, 8):
-        assert np.abs(np.array(r[f"smooth{k}"]) - G.smooth_grid(x, y, home, LEN, WID, power=k).ravel()).max() < 1e-12
+    for k in G.SMOOTH_POWERS:                    # every smoothing setting, each power's own branch (pow_half)
+        assert np.abs(np.array(r["smoothK"][str(k)]) - G.smooth_grid(x, y, home, LEN, WID, power=k).ravel()).max() \
+            < 1e-12, k
+    # the cached surface is rebuilt for a new frame, half or space setting, and not for the flip (drawing turns it)
+    keys = r["keys"]
+    assert keys[0] == keys[1] and len(set(keys[1:])) == len(keys) - 1
     # the even band: shares within it are fully even, the colour ramps from its edge to full at 0 / 1
     assert r["ramp"] == pytest.approx([0, 0, 0, 0.5, 1, 0.5, 1])           # 0.8 with a 0.1 band: (0.3 - 0.1) / 0.4
     assert r["black"] == [0, 0, 0, 0.5] and r["banded"] == [0xC8, 0xD0, 0xDC, 0.5]

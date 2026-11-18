@@ -407,3 +407,13 @@ def test_a_payload_without_the_layer_options_is_refused():
     del p["opts"]["layers"]
     with pytest.raises(ValueError, match="known layers"):
         P.check_payload(p)
+
+
+def test_player_never_overwrites_its_controls():
+    """18 Nov, browser: the space cache was stored as `el.space`, the space-mode dropdown, and the next rerun crashed in
+    styleControls ("Cannot set properties of undefined (setting 'background')"). Only these `el` slots may be assigned
+    after `build()`; every other key holds a control."""
+    import re
+    src = (P.HERE / "player.js").read_text(encoding="utf-8")
+    assigned = set(re.findall(r"\bel\.(\w+)\s*(?:\?\?)?=(?!=)", src))
+    assert assigned <= {"layout", "mouse", "stripMouse", "spaceCanvas", "spaceImg", "spaceCache"}, assigned
