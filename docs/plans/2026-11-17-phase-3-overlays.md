@@ -30,11 +30,11 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** CC1: Ben tries facing, vision and the skeleton (round C, first part)
+- **Now:** 10.5.1 done (vision exact, animated skeleton panel, opening setup); waiting on Ben
 - **Last done:** 10.2-10.5: facing (real + calibrated estimate), vision, skeleton; suite 220 passed; browser checked
 - **Next:** Ben's feedback on C1 (fixes first), then 10.6 (ghost + phase), 10.7 (camera follow, vertical pitch), 10.8
 - **Uncommitted:** none
-- **Running / locks:** Ben's pitchside server on 8601 (restarted on C1); 8602 stopped
+- **Running / locks:** Ben's pitchside server on 8601, restarted on 10.5.1; 8602 stopped
 - **Waiting on:** Ben (CC1)
 
 ---
@@ -68,7 +68,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 10.3 | Facing arrows and vision cones in the player | 50 min | done | 485ddf0 |
 | 10.4 | Skeleton panel for a clicked player (pose matches) | 35 min | done | d7a551b |
 | 10.5 | Browser look, suite, commit (CC1: Ben tries facing, cones, skeleton) | 25 min | done | d7a551b |
-| 10.5.1 | CC1 feedback: vision drawn exactly; skeleton animated in the player, right of the pitch, view kept; opening setup | 60 min | done | (next) |
+| 10.5.1 | CC1 feedback: vision drawn exactly; skeleton animated in the player, right of the pitch, view kept; opening setup | 60 min | done | 38523ee |
 | 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | todo | |
 | 10.7 | Camera follow and vertical pitch | 45 min | todo | |
 | 10.8 | Browser look, docs, suite, commit (CC2/C3: Ben tries the rest) | 30 min | todo | |
