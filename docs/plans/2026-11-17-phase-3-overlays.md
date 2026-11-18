@@ -28,12 +28,12 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** 9.8 second look done: smooth (dA^4 / (dH^4 + dA^4), 0.5 m) default; influence and Voronoi kept as modes
+- **Now:** 9.9 done: space settings (even colour white/black, smoothing, even band)
 - **Last done:** browser look on 8602; saved choices restored; docs updated; suite running before the commit
 - **Next:** commit, restart Ben's 8601 server; Ben tries smooth / influence / Voronoi. Open for him: the takeaway
   shares. Push on his yes (pitchside and football-analytics); then round C (task 10)
-- **Uncommitted:** none (31c83f8)
-- **Running / locks:** Ben's pitchside server on 8601, restarted on 31c83f8; 8602 stopped
+- **Uncommitted:** none
+- **Running / locks:** Ben's pitchside server on 8601, restarted on 91a2123; 8602 stopped
 - **Waiting on:** Ben (try the three modes)
 
 ---
@@ -60,7 +60,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9.6 | Takeaways follow space control | 20 min | done | f53fe4d |
 | 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | done | e1c7301 |
 | 9.8 | CB feedback: smooth rebuilt (dA^4 / (dH^4 + dA^4), 0.5 m) as default; influence and Voronoi as modes; team colours | 60 min | done | 31c83f8 |
-| 9.9 | Ben: space settings: even colour white/black, smoothing (smooth power), even band | 40 min | done | (next) |
+| 9.9 | Ben: space settings: even colour white/black, smoothing (smooth power), even band | 40 min | done | 91a2123 |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
@@ -447,6 +447,7 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 10:27 · #9.8 resumed — Ben: influence "way worse"; wants old granularity with better smoothing
 - 2026-11-18 10:39 · #9.8 finished — smooth back as default (ratio k=4, 0.5 m), influence + Voronoi modes; suite 198 passed; 31c83f8
 - 2026-11-18 10:43 · #9.9 started — Ben: even colour white/black, smoothing, neutral band
+- 2026-11-18 10:50 · #9.9 finished — even white/black, smoothing k, even band; suite 201 passed; browser checked; 91a2123
 
 ## Findings
 
