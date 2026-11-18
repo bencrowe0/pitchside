@@ -545,7 +545,7 @@ def space_facts(db, mid: int, frame: int, mode: str, project: bool, seen_only: b
     x, y = pos.x.to_numpy(float), pos.y.to_numpy(float)
     vx = pos.player_id.map(v.vx).fillna(0).to_numpy(float)
     vy = pos.player_id.map(v.vy).fillna(0).to_numpy(float)
-    if mode == "voronoi" and project:
+    if mode != "influence" and project:          # the influence model already looks 0.5 s ahead
         x, y = x + 0.5 * vx, y + 0.5 * vy
     b = fr.iloc[0]
     ball = None if pd.isna(b.get("ball_x")) or pd.isna(b.get("ball_y")) else (float(b.ball_x), float(b.ball_y))

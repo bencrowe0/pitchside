@@ -28,8 +28,13 @@ GRASS = "#18202c"
 PITCH_LINE = "rgba(150,160,180,0.55)"
 FIG_LINE = "#5a6478"
 
+# Space control's even ground: the team colours blend through this pale neutral where neither team has the space, so a
+# 50/50 line reads light on the dark pitch (fading to clear drew dark creases: Ben, 18 Nov).
+SPACE_NEUTRAL = "#C8D0DC"
+
 
 def player_style() -> dict:
     """The playback player's `style` payload (`pitchside.player.STYLE_KEYS`)."""
     return {"bg": BG, "grass": GRASS, "line": PITCH_LINE, "text": TEXT, "muted": MUTED, "panel": PANEL_2,
-            "border": BORDER, "accent": ACCENT, "font": FONT, "teams": [HOME, AWAY]}
+            "border": BORDER, "accent": ACCENT, "font": FONT, "teams": [HOME, AWAY],
+            "neutral": SPACE_NEUTRAL}

@@ -20,7 +20,7 @@ Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only
 | MR5 | Reports round 5: figure and frame caching, reliability-weighted role scores with ties marked, networks on one scale, coloured comparisons, player focus takeaways, side-by-side pizza comparison | built (16 Nov 2026), Ben to try |
 | POS | Positions and formations from tracking: player position maps (whole match, in/out of possession, per phase) with the nearest SkillCorner role, an option to group players by it, and the team's formations per phase of play and per ball third (how the shape changes with height) | built (16 Nov 2026), Ben to try |
 | 2 | Playback component and pitch view | built (17 Nov 2026) as the match report's Playback section, after Ben's first look: any half of any match plays in the browser at 0.1x-10x from 30 s chunks (never the whole match), with a strip of the whole match (possession, broadcast cuts, key events; click the other half to switch), dots gliding between frames, an estimated ball drawn hollow, jumps to a lead-in before any event, skips, keys, go to a time, hover with roles and speed, click a player for his report, URL bookmarks, and takeaways at the paused frame. "Play this moment" from the reports (17 Nov) and an event finder under the pitch whose filtered list is a playlist on the strip (17 Nov) and "His moments in this match" in player focus, whose list opens as his playlist (17 Nov) are built; Ben to try, then a feedback round |
-| 3 | Overlays | round A built (17 Nov 2026), Ben to try: layer chips in the player (trails, velocity, block outline, formation lines, back line, earlier positions, uncertainty halo, scoreboard, camera view), "seen only", takeaways for the drawn back line and block; after Ben's first look (18 Nov) shapes, lines and roles are re-read after substitutions; Ben: round A finished (18 Nov). Round B built (18 Nov), Ben to try: a "Space control" layer in team colours, either the influence model (Fernández & Bornn 2018 as databallpy implements it: rounded zones stretched along each player's run; Ben's pick after the first try, which blurred a Voronoi) or Voronoi (optionally 0.5 s ahead), with each team's share of the pitch and of the half it attacks in the takeaways. Round C (facing, cones, typical-shape ghost) next |
+| 3 | Overlays | round A built (17 Nov 2026), Ben to try: layer chips in the player (trails, velocity, block outline, formation lines, back line, earlier positions, uncertainty halo, scoreboard, camera view), "seen only", takeaways for the drawn back line and block; after Ben's first look (18 Nov) shapes, lines and roles are re-read after substitutions; Ben: round A finished (18 Nov). Round B built (18 Nov), Ben to try: a "Space control" layer in team colours blending through a pale neutral, in three modes: smooth (default: nearest-player distances, as granular as a Voronoi near the players and softer with distance, after Ben Griffis' frames), influence (Fernández & Bornn 2018 as databallpy implements it: rounded zones) and Voronoi; smooth and Voronoi optionally 0.5 s ahead. Each team's share of the pitch and of the half it attacks goes in the takeaways. Round C (facing, cones, typical-shape ghost) next |
 | 4 | Team page, match timeline, saved moments, typical-shape ghost | |
 | 4b | Clip export (MP4/GIF) | |
 | 5 | Docs and portfolio | |
@@ -139,15 +139,18 @@ Everything pitchside draws on, directly or indirectly. Anything shown publicly f
   (R Soc Open Sci 12(10):251175; preprint arXiv 2311.14642, 2023, CC BY 4.0): their method's mean error stays under 10 m with up to 10 s to the nearest sighting.
   It's a different method from SkillCorner's, which publishes no error figure.
 - **Space control** (Playback's "Space control" layer; nothing fitted on this data):
+  - **Smooth mode** (default): each team's nearest-player distance dH, dA, home share dA⁴ / (dH⁴ + dA⁴), i.e. the
+    logistic of 4 ln(dA / dH): the Voronoi split near the players, softening with distance. Its look (granular, pale
+    where contested or far from everyone) follows Ben Griffis' pitch-control frames (@BeGriffis), which Ben gave as the
+    reference; the formula is pitchside's own, picked from five variants rendered on one frame (18 Nov).
   - **Influence mode**: the player influence model of Fernández & Bornn 2018, "Wide Open Spaces: A statistical
     technique for measuring space creation in professional soccer" (MIT Sloan Sports Analytics Conference), appendix
     formulas 20-21, with the parameters and formulas of databallpy's `features/pitch_control.py` (Alexander Oonk and
     contributors, MIT licence, https://github.com/Alek050/databallpy): influence radius min(4 + d³/972, 10) m from
     the distance to the ball, speed ratio capped at 13 m/s, axes R(1 ± r) (the paper halves them; databallpy doesn't),
     each player's Gaussian scaled to peak 1, home share sigmoid(home - away). Reimplemented in
-    `football/geometry.py` and the player (no code copied); checked against a Gaussian built with scipy. Chosen by Ben
-    on 18 Nov over a nearest-distance smooth layer, after Ben Griffis' pitch-control frames (@BeGriffis) as the look
-    to aim for.
+    `football/geometry.py` and the player (no code copied); checked against a Gaussian built with scipy. Built on
+    18 Nov as the smooth layer, judged too blobby by Ben, and kept as an option.
   - **Voronoi mode**: the dominant region of each player after Taki & Hasegawa 2000, "Visualization of dominant region
     in team games and its application to teamwork analysis" (Computer Graphics International). Polygon clipping:
     Sutherland & Hodgman 1974.

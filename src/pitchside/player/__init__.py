@@ -38,16 +38,17 @@ MAX_LINES = 5                             # lines in a team's shape (formation_d
 # Layers drawn on the pitch (PLAN.md phase 3), in the order the player offers them. Off by default, except the camera's
 # view, drawn since phase 2. Their settings: trail and earlier-ghost seconds, the back line's definition ("deepest":
 # the four deepest outfielders; "roles": line 1 of the team's shape), and "seen only" (hide estimated players).
-# Space control (round B): "influence" (Fernández & Bornn's model, as databallpy) or "voronoi" (`football/geometry.py`),
-# in the team colours; `project` moves the Voronoi's players 0.5 s ahead at their velocity (the influence model already
-# looks 0.5 s ahead). Ben, 18 Nov: the influence model and team colours, after a nearest-distance smooth layer.
+# Space control (round B, `football/geometry.py`): "smooth" (nearest-player distances, softening with distance; the
+# default), "influence" (Fernández & Bornn's model, as databallpy) or "voronoi", in the team colours; `project` moves
+# the players 0.5 s ahead at their velocity for smooth and Voronoi (the influence model already looks 0.5 s ahead).
+# Ben, 18 Nov: smooth as granular as a Voronoi with better smoothing, the influence model kept as an option.
 LAYERS = ("trails", "velocity", "hull", "lines", "backline", "ghost", "halo", "space", "score", "camera")
 TRAILS, GHOSTS, BACK_LINES = (2, 3, 5), (1, 2, 3), ("deepest", "roles")
-SPACE_MODES = ("influence", "voronoi")
+SPACE_MODES = ("smooth", "influence", "voronoi")
 CHOICES = (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES), ("space", SPACE_MODES))
 DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": list(MARKER_TYPES),
                 "layers": ["camera"], "trail": 3, "ghost": 2, "bl": "deepest", "seen_only": False,
-                "space": "influence", "project": False}
+                "space": "smooth", "project": False}
 
 # payload keys -> what they hold (p = players)
 PAYLOAD_KEYS = {
@@ -88,7 +89,7 @@ CHUNK_ROWS = {"x": "metres", "y": "metres",
               # broadcast cut, so `unseen_s` is NULL), and reading that NULL as "seen" drew estimated players as seen.
               "seen": "1 seen, 0 estimated", "unseen": "seconds since last seen (0 when seen; null when not known)",
               "speed": "m/s"}
-STYLE_KEYS = ["bg", "grass", "line", "text", "muted", "panel", "border", "accent", "font", "teams"]
+STYLE_KEYS = ["bg", "grass", "line", "text", "muted", "panel", "border", "accent", "font", "teams", "neutral"]
 
 
 def _fail(msg: str) -> None:

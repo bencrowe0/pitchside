@@ -28,13 +28,13 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** 9.8 done: influence model (Fernández & Bornn, databallpy's parameters) replaces smooth; team colours only
-- **Last done:** a0fc7d7: suite 197 passed; browser look on 8602; draw median 3.6 ms; saved choices restored
-- **Next:** Ben tries the influence layer (his 8601 server restarted on the new code); open for him: shares lean to
-  50% because empty pitch counts 0.5. Push on his yes (pitchside and football-analytics); then round C (task 10)
-- **Uncommitted:** none
-- **Running / locks:** Ben's pitchside server on 8601; 8602 stopped
-- **Waiting on:** Ben (try round B again)
+- **Now:** 9.8 second look done: smooth (dA^4 / (dH^4 + dA^4), 0.5 m) default; influence and Voronoi kept as modes
+- **Last done:** browser look on 8602; saved choices restored; docs updated; suite running before the commit
+- **Next:** commit, restart Ben's 8601 server; Ben tries smooth / influence / Voronoi. Open for him: the takeaway
+  shares. Push on his yes (pitchside and football-analytics); then round C (task 10)
+- **Uncommitted:** smooth mode (code, tests, docs) until the suite passes
+- **Running / locks:** Ben's pitchside server on 8601 (runs a0fc7d7 until restarted); 8602 stopped
+- **Waiting on:** suite, then Ben
 
 ---
 
@@ -310,6 +310,15 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 
 ## Decision log
 
+- 2026-11-18 · Ben on the influence model: "way worse. it should be as granualar as it was before, just with better
+  smoothing. see begriffiths and the previous version", then "keep the blobby version as another option though" ·
+  three modes: **smooth** (default), **influence**, **voronoi**. Smooth is back to nearest-player distances, chosen
+  from five variants rendered on frame 44600 (scratchpad `variants.png`): home share = dA⁴ / (dH⁴ + dA⁴) (the
+  softness grows with distance: sharp near players, pale far from everyone, like Griffis' frames) on a 0.5 m grid,
+  coloured through a pale neutral (`style.SPACE_NEUTRAL`) at one alpha, so 50/50 lines are light, not the dark creases
+  of fade-to-clear. Node: 1.2 ms a frame at 0.5 m (0.25 m 4.4 ms). Influence keeps its model and takes the same
+  colouring · reverse: a0fc7d7 (influence default) or 40ca935 (first smooth).
+
 - 2026-11-18 · Q3 answered (Ben, CB) · "Influence model" and "Team colours": the smooth mode becomes Fernández &
   Bornn 2018's influence model with databallpy's parameters (MIT, credited): per player a Gaussian centred at
   p + 0.5 v, axes R(1 + r) and max(R(1 - r), 0.001) along and across his velocity (r = min(speed, 13)² / 13²),
@@ -427,8 +436,16 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 10:01 · #9.7 finished — suite 198 passed (201 s); docs e1c7301; toolkit 6b2c71a (football-analytics); CB asked
 - 2026-11-18 10:12 · #9.8 started — Ben's CB feedback: influence model, team colours
 - 2026-11-18 10:24 · #9.8 finished — influence model + team colours; agreement 1e-9 on 50 frames; draw median 3.6 ms; suite 197 passed; a0fc7d7
+- 2026-11-18 10:27 · #9.8 resumed — Ben: influence "way worse"; wants old granularity with better smoothing
 
 ## Findings
+
+- 18 Nov, 9.8 (second look): smooth mode rebuilt as dA⁴ / (dH⁴ + dA⁴) on 0.5 m. JS = Python to 1e-12 (made-up) and
+  1e-9 (50 real frames). In the player at 71:00 of 1874553 it matches the chosen render: each player's patch, light
+  50/50 lines, pale far from everyone. Draw medians with every layer on, visible pane: smooth 3.8 ms (4.0 with 0.5 s
+  ahead), influence 3.8, Voronoi ~1. Later runs with the pane hidden were 3-8× slower in every mode (Voronoi 4-8 ms,
+  smooth and influence 10-12): the hidden pane runs as a background page, so those numbers aren't the code's. Saved
+  choices backed up and restored (only the test's 4 keys had changed).
 
 - 18 Nov, 9.8: influence model built. Python and JS agree to 1e-12 on made-up frames (ball and no ball, a still
   player, one over 13 m/s) and to 1e-9 on the 50 real frames, using the player's own velocities and ball; per-player

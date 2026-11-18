@@ -72,12 +72,18 @@ def block(x, y, d: int) -> tuple[float | None, float | None]:
     return float(ax.max() - ax.min()), float(y.max() - y.min())
 
 
-# -- space control (PLAN.md phase 3, round B). Two modes, both with nothing fitted on this data:
-# - "voronoi": each spot to its nearest player (Taki & Hasegawa's dominant region);
+# -- space control (PLAN.md phase 3, round B). Three modes, none with anything fitted on this data:
+# - "smooth" (default): each team's nearest-player distance, home share dA^4 / (dH^4 + dA^4) on a 0.5 m grid: as
+#   granular as a Voronoi near the players, softening with distance (Ben, 18 Nov: "as granular as it was before, just
+#   with better smoothing", against Ben Griffis' frames);
 # - "influence": Fernández & Bornn 2018's ("Wide Open Spaces") player influence model, with the parameters and
-#   formulas of databallpy's `features/pitch_control.py` (MIT, Alexander Oonk et al.), chosen by Ben on 18 Nov after the
-#   nearest-distance smooth layer kept Voronoi's seams. player.js draws the same with the same arithmetic.
-SPACE_MODES = ("voronoi", "influence")
+#   formulas of databallpy's `features/pitch_control.py` (MIT, Alexander Oonk et al.): rounded zones (Ben kept it as
+#   an option);
+# - "voronoi": each spot to its nearest player (Taki & Hasegawa's dominant region).
+# player.js draws the same with the same arithmetic.
+SPACE_MODES = ("smooth", "influence", "voronoi")
+SMOOTH_POWER = 4                               # dA^k / (dH^k + dA^k): k = 4 picked from five rendered variants
+SMOOTH_STEP = 0.5                              # m: the smooth grid (1.2 ms a frame in node; 0.25 m took 4.4 ms)
 INFLUENCE_MIN_R, INFLUENCE_MAX_R = 4.0, 10.0   # a player's influence radius, m (databallpy)
 INFLUENCE_BALL_CUBE = 972.0                    # R = min(4 + d^3 / 972, 10), d = distance to the ball
 INFLUENCE_MAX_SPEED = 13.0                     # m/s: the speed ratio's cap
@@ -183,7 +189,28 @@ def influence_grid(x, y, vx, vy, home, ball, length: float, width: float, step: 
     return 1 / (1 + np.exp(-(H - A)))
 
 
-def space_shares(x, y, home, length: float, width: float, home_dir: int, mode: str = "voronoi", vx=None, vy=None,
+def smooth_grid(x, y, home, length: float, width: float, step: float = SMOOTH_STEP) -> np.ndarray:
+    """The home team's share of each grid cell (rows top to bottom, as `grid_centres`): with dH, dA each team's
+    nearest-player distance, dA^4 / (dH^4 + dA^4), i.e. the logistic of 4 ln(dA / dH): 0.5 on the bisector, sharp near
+    the players and softer the further both are. Squared distances squared (no sqrt), as player.js. A team with no one
+    present controls nothing; a cell on top of both nearest players is even."""
+    xs, ys, nx, ny = grid_centres(length, width, step)
+    x, y, home = np.asarray(x, float), np.asarray(y, float), np.asarray(home, bool)
+    if not home.any() or home.all():
+        return np.full((ny, nx), 1.0 if home.any() else 0.0)
+    X, Y = xs[None, None, :], ys[None, :, None]
+
+    def near2(px, py):
+        dx, dy = px[:, None, None] - X, py[:, None, None] - Y
+        return (dx * dx + dy * dy).min(axis=0)
+
+    a, b = near2(x[home], y[home]), near2(x[~home], y[~home])
+    a2, b2 = a * a, b * b
+    s = a2 + b2
+    return np.where(s > 0, b2 / np.where(s > 0, s, 1), 0.5)
+
+
+def space_shares(x, y, home, length: float, width: float, home_dir: int, mode: str = "smooth", vx=None, vy=None,
                  ball=None) -> dict:
     """Each team's share of the pitch and of the half it attacks, as the space control layer draws it:
     {"pitch": [home, away], "attack_half": [home, away]}. `home`: a boolean per player; `home_dir`: +1 when home
@@ -210,8 +237,10 @@ def space_shares(x, y, home, length: float, width: float, home_dir: int, mode: s
 
         return {"pitch": [owned(0) / (2 * half), owned(1) / (2 * half)],
                 "attack_half": [owned(0, home_dir) / half, owned(1, -home_dir) / half]}
-    g = influence_grid(x, y, vx, vy, home, ball, length, width)
-    xs, _, nx, ny = grid_centres(length, width)
+    step = SMOOTH_STEP if mode == "smooth" else 1.0
+    g = (smooth_grid(x, y, home, length, width) if mode == "smooth"
+         else influence_grid(x, y, vx, vy, home, ball, length, width))
+    xs, _, nx, ny = grid_centres(length, width, step)
     cw = length / nx
 
     def frac(d):                                # each column's fraction lying in the half where x * d >= 0

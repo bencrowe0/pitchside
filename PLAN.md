@@ -555,20 +555,24 @@ first and the player supports its EDA. Ben decides.
   marked (nothing visible at them in the smoothed path); the scoreboard has no phase of play yet (round C). Ben's
   look at round A (C2, 18 Nov): fixes built (shapes re-read after substitutions), then "round a looks finished".
 - **Status (18 Nov): round B built, Ben to try.** A "Space control" layer chip (key `space`), drawn first, in team
-  colours fading to clear at 50/50: **influence** (default) or **Voronoi** ("0.5 s ahead" option). Departures from
-  below, the last two from Ben's first try (18 Nov, against Ben Griffis' pitch-control frames: "not sure the pitch
-  control overlay should just be a smoothed version of voronoi"):
+  colours blending through a pale neutral at 50/50: **smooth** (default), **influence** or **Voronoi** ("0.5 s
+  ahead" for smooth and Voronoi). Departures from below, the last three from Ben's two looks (18 Nov, against Ben
+  Griffis' pitch-control frames):
   - Voronoi is hand-written half-plane clipping in both languages, not d3-delaunay (no module imports in
     `st.components.v2`; README library check);
   - with "seen only" the layer counts keepers too;
-  - **the smooth layer is Fernández & Bornn 2018's influence model** with databallpy's parameters, not "the logistic
-    of nearest-distance gaps"; this reverses "pitch-control models stay out of the viewer" for this model (published
-    parameters, nothing fitted on this data, labelled so);
-  - **team colours only** (Ben's pick); no blue/white/red, no softness setting.
+  - **smooth** is dA⁴ / (dH⁴ + dA⁴) on a 0.5 m grid, softening with distance, not a fixed-scale logistic (that one
+    kept dark creases and saturated far from everyone). Ben's words: "it should be as granualar as it was before, just
+    with better smoothing";
+  - **influence** (Fernández & Bornn 2018 with databallpy's parameters) was built as the smooth layer first, judged
+    "way worse", and kept as an option at Ben's request; it reverses "pitch-control models stay out of the viewer" for
+    this model (published parameters, nothing fitted on this data, labelled so);
+  - **team colours only** (Ben's pick), blending through a pale neutral; no blue/white/red, no softness setting.
 
   Takeaways give each team's share of the pitch and of the half it attacks. Measured: agreement on 50 frames (cell
-  areas ≤ 0.01 m², influence grid ≤ 1e-9), mplsoccer's Voronoi and a scipy Gaussian as outside checks, draw median
-  3.6 ms influence / 1.1 ms Voronoi with every layer on. Next: Ben's try, then round C.
+  areas ≤ 0.01 m², smooth and influence grids ≤ 1e-9), mplsoccer's Voronoi and a scipy Gaussian as outside checks,
+  draw median 3.8 ms smooth / 3.8 ms influence / ~1 ms Voronoi with every layer on (visible pane). Next: Ben's try,
+  then round C.
 - **Library check first:**
   - PitchAura (vision cones, Voronoi, pitch control; one release, closed source);
   - `ssac26_visual_exploratory_behavior` (vision maps from pose, fits the two pose matches);
@@ -614,11 +618,11 @@ first and the player supports its EDA. Ben decides.
   - when tracker item F1's facing model exists, its intervals replace the interim table through the same interface.
 - **Space control:**
   - **Voronoi:** each player's cell, the pitch clipped by every bisector (built 18 Nov; d3-delaunay not needed) with white boundaries;
-  - **Influence** (replaced "smooth" after Ben's try, 18 Nov): Fernández & Bornn 2018's player influence model with
-    databallpy's parameters on a 1 m grid, sigmoid(home - away). Drawn on a canvas under the players; published
-    parameters, nothing fitted on this data. (First built as the logistic of nearest-distance gaps, which kept
-    Voronoi's seams.)
-  - **Colours:** team colours fading to clear at 50/50 (Ben, 18 Nov; blue/white/red dropped).
+  - **Smooth** (default, 18 Nov after Ben's two looks): nearest-player distances, home share dA⁴ / (dH⁴ + dA⁴) on a
+    0.5 m grid, drawn on a canvas under the players; nothing fitted on data.
+  - **Influence** (an option): Fernández & Bornn 2018's player influence model with databallpy's parameters on a 1 m
+    grid, sigmoid(home - away); published parameters, nothing fitted on this data.
+  - **Colours:** team colours blending through a pale neutral at 50/50 (Ben, 18 Nov; blue/white/red dropped).
 - **Facing arrows** where the source has `facing`, plus a side panel with the selected player's skeleton from
   `pose_joints` at the nearest pose frame.
 - **Shared geometry** in `football/geometry.py` (Voronoi, smooth control, back lines, hull, ghost), and the JavaScript

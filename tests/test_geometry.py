@@ -132,12 +132,34 @@ def test_influence_is_one_half_between_mirror_players():
     assert nx2 == 104 and xs2[-1] + 104.4 / 104 / 2 == pytest.approx(52.2)
 
 
+def test_smooth_is_one_half_on_the_bisector_and_softens_with_distance():
+    """Smooth mode (Ben, 18 Nov: "as granular as it was before, just with better smoothing"): dA^4 / (dH^4 + dA^4) on a
+    0.5 m grid: 0.5 on the bisector, the same Voronoi split near the players, closer to even far from both."""
+    xs, ys, nx, ny = G.grid_centres(LEN, WID, G.SMOOTH_STEP)
+    assert (nx, ny) == (210, 136)
+    g = G.smooth_grid([-10.0, 10.0], [0.0, 0.0], [True, False], LEN, WID)
+    assert g.shape == (136, 210)
+    left, right = xs < 0, xs > 0
+    assert np.allclose(g[:, left] + g[:, right][:, ::-1], 1)          # mirror players: mirror shares
+    assert (g[:, left] > 0.5).all() and (g[:, right] < 0.5).all()      # the bisector splits it, as a Voronoi
+    r0 = int(np.argmin(np.abs(ys - 0.25)))
+    c = int(np.argmin(np.abs(xs + 5.25)))                              # 4.75 m from home, 15.25 m from away
+    dh2, da2 = (xs[c] + 10) ** 2 + ys[r0] ** 2, (xs[c] - 10) ** 2 + ys[r0] ** 2
+    assert g[r0, c] == pytest.approx(da2 ** 2 / (dh2 ** 2 + da2 ** 2))
+    # softer with distance: the same 5 m step off the bisector counts for less 30 m away than beside the players
+    near_ = g[r0, int(np.argmin(np.abs(xs + 5.25)))]
+    far_ = g[int(np.argmin(np.abs(ys - 30.25))), int(np.argmin(np.abs(xs + 5.25)))]
+    assert near_ > far_ > 0.5
+    assert (G.smooth_grid([1.0], [1.0], [True], LEN, WID) == 1).all()   # a team with no one present controls nothing
+    assert (G.smooth_grid([1.0], [1.0], [False], LEN, WID) == 0).all()
+
+
 def test_space_shares_sum_to_one_and_read_each_teams_attacking_half():
     # home all on the left (attacking +x), away mirrored on the right: each controls its own half only
     hx, hy = np.array([-40.0, -20, -30]), np.array([-10.0, 10, 0])
     x, y, home = np.r_[hx, -hx], np.r_[hy, hy], np.r_[[True] * 3, [False] * 3]
     zeros = np.zeros(6)
-    for mode in ("voronoi", "influence"):
+    for mode in ("smooth", "influence", "voronoi"):
         s = G.space_shares(x, y, home, LEN, WID, home_dir=1, mode=mode, vx=zeros, vy=zeros, ball=(0.0, 0.0))
         assert s["pitch"][0] + s["pitch"][1] == pytest.approx(1)
         assert s["pitch"][0] == pytest.approx(0.5, abs=1e-9)
@@ -148,7 +170,7 @@ def test_space_shares_sum_to_one_and_read_each_teams_attacking_half():
     s = G.space_shares(x, y, home, LEN, WID, home_dir=-1, mode="voronoi")
     assert s["attack_half"] == pytest.approx([1, 1], abs=1e-9)
     with pytest.raises(ValueError):
-        G.space_shares(x, y, home, LEN, WID, home_dir=1, mode="smooth")
+        G.space_shares(x, y, home, LEN, WID, home_dir=1, mode="pitch control")
 
 
 def test_voronoi_agrees_with_mplsoccer_on_real_frames(cup):
@@ -397,12 +419,14 @@ const P = [{team: 0}, {team: 1}, {team: 0, gk: true}];
 console.log(JSON.stringify({
   cells: m.voronoiCells(x, y, 105, 68),
   grid: [...m.influenceGrid(pts, [3.5, -7.25], 105, 68).g],
+  smooth: [...m.smoothGrid(pts, 105, 68).g],
+  smoothEdge: [...m.smoothGrid(pts.map((q) => ({ ...q, home: true })), 105, 68).g].every((v) => v === 1),
   noball: [...m.influenceGrid(pts, null, 105, 68).g],
   radii: [0, 9, 30, null].map(m.influenceRadius),
   centres: m.gridCentres(104.5, 68),
   seen: m.spacePlayers([{j: 0, seen: 1}, {j: 1, seen: 0}, {j: 2, seen: 0}], P, true).hidden,
   all: m.spacePlayers([{j: 0, seen: 1}, {j: 1, seen: 0}], P, false).hidden,
-  teams: [1, 0.75, 0.5, 0].map((v) => m.spaceRGBA(v, ['#33BBEE', '#EE7733'])),
+  teams: [1, 0.75, 0.5, 0].map((v) => m.spaceRGBA(v, ['#33BBEE', '#EE7733'], '#C8D0DC')),
 }));
 """ % (json.dumps(x.tolist()), json.dumps(y.tolist()), json.dumps(pts)))
     ours = G.voronoi_cells(x, y, LEN, WID)
@@ -413,14 +437,18 @@ console.log(JSON.stringify({
     assert np.abs(np.array(r["grid"]) - g.ravel()).max() < 1e-12
     g0 = G.influence_grid(x, y, vx, vy, home, None, LEN, WID)
     assert np.abs(np.array(r["noball"]) - g0.ravel()).max() < 1e-12
+    gs = G.smooth_grid(x, y, home, LEN, WID)
+    assert gs.size == len(r["smooth"]) and np.abs(np.array(r["smooth"]) - gs.ravel()).max() < 1e-12
+    assert r["smoothEdge"]                       # one team alone: all its
     assert r["radii"] == pytest.approx([G.influence_radius(d) for d in (0, 9, 30, None)])
     xs, ys, nx, ny = G.grid_centres(104.5, 68)     # a half metre: both sides take 105 columns
     assert (r["centres"]["nx"], r["centres"]["ny"]) == (nx, ny) == (105, 68)
     assert np.allclose(r["centres"]["xs"], xs) and np.allclose(r["centres"]["ys"], ys)
     assert r["seen"] == [1, 1] and r["all"] == [0, 0]   # the keeper counts: space needs everyone
     home_c, three_q, even, away_c = r["teams"]
-    assert home_c == [0x33, 0xBB, 0xEE, 0.6] and away_c == [0xEE, 0x77, 0x33, 0.6] and even[3] == 0  # clear if even
-    assert three_q[:3] == [0x33, 0xBB, 0xEE] and three_q[3] == pytest.approx(0.6 * 0.5 ** 0.5)       # sqrt ramp
+    assert home_c == [0x33, 0xBB, 0xEE, 0.5] and away_c == [0xEE, 0x77, 0x33, 0.5]   # one alpha everywhere
+    assert even == [0xC8, 0xD0, 0xDC, 0.5]                                          # pale neutral where it's even
+    assert three_q[:3] == [round(n + (c - n) * 0.5) for n, c in zip((0xC8, 0xD0, 0xDC), (0x33, 0xBB, 0xEE))]
 
 
 def test_javascript_geometry_on_made_up_frames():
@@ -517,6 +545,8 @@ console.log(JSON.stringify(frames.map((f) => {
   res.vel = all.map(([j]) => m.velocityAt(store, d, f, j) || [0, 0]);
   const A_ = m.rowAt(store, f, d.first, d.chunk_len), b = A_ && A_.c.ball[A_.i];
   res.ball = b ? [b[0], b[1]] : null;
+  res.smooth = [...m.smoothGrid(all.map(([j, q]) => ({ x: q.x, y: q.y, home: d.players[j].team === 0 })),
+                                d.length, d.width).g];
   res.grid = [...m.influenceGrid(all.map(([j, q], i) => ({ x: q.x, y: q.y, vx: res.vel[i][0], vy: res.vel[i][1],
     home: d.players[j].team === 0 })), res.ball, d.length, d.width).g];
   return res;
@@ -558,6 +588,8 @@ console.log(JSON.stringify(frames.map((f) => {
             g = G.influence_grid(js_pos[:, 0], js_pos[:, 1], v[:, 0], v[:, 1], team_of == 0, res["ball"],
                                  p["length"], p["width"])
             space_gaps.append(float(np.abs(g.ravel() - np.array(res["grid"])).max()))
+            gs = G.smooth_grid(js_pos[:, 0], js_pos[:, 1], team_of == 0, p["length"], p["width"])
+            space_gaps.append(float(np.abs(gs.ravel() - np.array(res["smooth"])).max()))
     assert n_frames == 50
     assert max(space_gaps) <= 1e-9, max(space_gaps)
     assert len(gaps) > 500 and float(np.median(gaps)) <= 0.3, (len(gaps), np.median(gaps))
@@ -670,7 +702,8 @@ def test_takeaways_give_the_drawn_space_control(cup):
     L, Wd = m.length, m.width
     f = W.moment(db, MID, fr)
     home = (pos.team_id == m.home_id).to_numpy()
-    for mode, project in (("voronoi", False), ("voronoi", True), ("influence", False)):
+    for mode, project in (("smooth", False), ("smooth", True), ("voronoi", False), ("voronoi", True),
+                          ("influence", False)):
         sp = W.space_facts(db, MID, fr, mode, project, False)
         x, y = pos.x.to_numpy(float), pos.y.to_numpy(float)
         if project:
@@ -680,7 +713,7 @@ def test_takeaways_give_the_drawn_space_control(cup):
         assert sp["shares"]["attack_half"] == pytest.approx(want["attack_half"])
         text = TK.moment(f, None, ["space"], "deepest", space=sp)
         line = next(x for x in text if x.startswith("Space as drawn"))
-        assert ("Voronoi" if mode == "voronoi" else "influence") in line
+        assert {"voronoi": "Voronoi", "smooth": "smooth", "influence": "influence"}[mode] in line
         for team, name in ((0, m.home), (1, m.away)):
             assert f"{name} {want['pitch'][team]:.0%} of the pitch" in line
             assert f"{want['attack_half'][team]:.0%} of {m.away if team == 0 else m.home}’s half" in line
