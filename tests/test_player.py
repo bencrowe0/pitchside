@@ -87,6 +87,10 @@ def test_a_good_payload_passes():
     (lambda p: p["opts"].update(ghost=0), "ghost in"),
     (lambda p: p["opts"].update(bl="widest"), "bl in"),
     (lambda p: p["opts"].update(seen_only="no"), "seen_only"),
+    (lambda p: p["opts"].update(space="pitch control"), "space in"),
+    (lambda p: p["opts"].update(scale=3), "scale in"),
+    (lambda p: p["opts"].update(palette="rainbow"), "palette in"),
+    (lambda p: p["opts"].update(project=1), "project"),
 ])
 def test_a_bad_payload_says_what_is_wrong(change, message):
     p = copy.deepcopy(_payload())
@@ -104,6 +108,13 @@ def test_clean_opts_keeps_good_values_and_defaults_the_rest():
     assert o == {**P.DEFAULT_OPTS, "layers": ["trails", "hull"], "trail": 5, "bl": "roles", "seen_only": True}
     assert P.DEFAULT_OPTS["layers"] == ["camera"]          # layers start off, but the camera patch drawn since phase 2
     assert set(P.DEFAULT_OPTS["layers"]) <= set(P.LAYERS)
+    # round B: space control and its settings
+    assert "space" in P.LAYERS
+    o = P.clean_opts({"layers": ["space"], "space": "smooth", "scale": 4, "project": True, "palette": "bwr"})
+    assert o == {**P.DEFAULT_OPTS, "layers": ["space"], "space": "smooth", "scale": 4, "project": True,
+                 "palette": "bwr"}
+    o = P.clean_opts({"space": "fog", "scale": 3, "project": "yes", "palette": "rainbow"})
+    assert (o["space"], o["scale"], o["project"], o["palette"]) == ("voronoi", 2, False, "teams")
 
 
 def test_timing_rule_matches_the_plan():

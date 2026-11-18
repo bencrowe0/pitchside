@@ -38,10 +38,17 @@ MAX_LINES = 5                             # lines in a team's shape (formation_d
 # Layers drawn on the pitch (PLAN.md phase 3), in the order the player offers them. Off by default, except the camera's
 # view, drawn since phase 2. Their settings: trail and earlier-ghost seconds, the back line's definition ("deepest":
 # the four deepest outfielders; "roles": line 1 of the team's shape), and "seen only" (hide estimated players).
-LAYERS = ("trails", "velocity", "hull", "lines", "backline", "ghost", "halo", "score", "camera")
+# Space control (round B): "voronoi" or "smooth" (`football/geometry.py`), the smooth layer's scale in metres, positions
+# projected 0.5 s ahead by velocity, and the palette ("teams": the team colours fading to clear where it's even;
+# "bwr": blue, white, red).
+LAYERS = ("trails", "velocity", "hull", "lines", "backline", "ghost", "halo", "space", "score", "camera")
 TRAILS, GHOSTS, BACK_LINES = (2, 3, 5), (1, 2, 3), ("deepest", "roles")
+SPACE_MODES, SCALES, PALETTES = ("voronoi", "smooth"), (1, 2, 4), ("teams", "bwr")
+CHOICES = (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES), ("space", SPACE_MODES), ("scale", SCALES),
+           ("palette", PALETTES))
 DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": list(MARKER_TYPES),
-                "layers": ["camera"], "trail": 3, "ghost": 2, "bl": "deepest", "seen_only": False}
+                "layers": ["camera"], "trail": 3, "ghost": 2, "bl": "deepest", "seen_only": False,
+                "space": "voronoi", "scale": 2, "project": False, "palette": "teams"}
 
 # payload keys -> what they hold (p = players)
 PAYLOAD_KEYS = {
@@ -193,11 +200,12 @@ def check_payload(p: dict[str, Any]) -> None:
         _fail(f"opts {o!r} need lead in {LEADS}, stop/skip/flip booleans and known marker types")
     if not isinstance(o.get("layers"), list) or not set(o["layers"]) <= set(LAYERS):
         _fail(f"opts layers {o.get('layers')!r} must be a list of known layers {LAYERS}")
-    for k, allowed in (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES)):
-        if o.get(k) not in allowed:
+    for k, allowed in CHOICES:
+        if o.get(k) not in allowed or isinstance(o.get(k), bool):
             _fail(f"opts {k} in {allowed}, got {o.get(k)!r}")
-    if not isinstance(o.get("seen_only"), bool):
-        _fail(f"opts seen_only must be true/false, got {o.get('seen_only')!r}")
+    for b in ("seen_only", "project"):
+        if not isinstance(o.get(b), bool):
+            _fail(f"opts {b} must be true/false, got {o.get(b)!r}")
     style_missing = [k for k in STYLE_KEYS if k not in p["style"]]
     if style_missing or len(p["style"]["teams"]) != 2:
         _fail(f"style needs {STYLE_KEYS} with two team colours (missing {style_missing})")
@@ -216,11 +224,12 @@ def clean_opts(o: Any) -> dict:
         out["types"] = [t for t in MARKER_TYPES if t in o["types"]]
     if isinstance(o.get("layers"), list):
         out["layers"] = [t for t in LAYERS if t in o["layers"]]
-    for k, allowed in (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES)):
-        if o.get(k) in allowed:
+    for k, allowed in CHOICES:
+        if o.get(k) in allowed and not isinstance(o.get(k), bool):    # True == 1: not a scale
             out[k] = o[k]
-    if isinstance(o.get("seen_only"), bool):
-        out["seen_only"] = o["seen_only"]
+    for b in ("seen_only", "project"):
+        if isinstance(o.get(b), bool):
+            out[b] = o[b]
     return out
 
 

@@ -52,9 +52,9 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 8.1 | C2 fixes: lone-player bar; lines, back line, takeaways, hover role and a match report table re-read after substitutions | 60 min | done | c91f84e |
 | 9 | Round B: space control (split into 9.1-9.7 when it started, 18 Nov) | 120 min | split — detailed into 9.1-9.7 | |
 | 9.1 | Library check; B1-B3 | 20 min | done | |
-| 9.2 | Python geometry: voronoi_cells, control_grid, space_shares | 40 min | doing | |
-| 9.3 | Opts: space layer and its settings | 20 min | todo | |
-| 9.4 | Draw space control in player.js | 60 min | todo | |
+| 9.2 | Python geometry: voronoi_cells, control_grid, space_shares | 40 min | done | 6572f51 |
+| 9.3 | Opts: space layer and its settings | 20 min | done | (next commit) |
+| 9.4 | Draw space control in player.js | 60 min | doing | |
 | 9.5 | Agreement and speed | 30 min | todo | |
 | 9.6 | Takeaways follow space control | 20 min | todo | |
 | 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | todo | |
@@ -380,6 +380,8 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 09:42 · #9.1 started
 - 2026-11-18 09:43 · #9.1 finished — B1 all frames 22 players; B2 grid 0.36 ms node; B3 mplsoccer voronoi covers 7140 m²; d3-delaunay not vendored (logged)
 - 2026-11-18 09:43 · #9.2 started
+- 2026-11-18 09:46 · #9.2 finished — geometry 21 passed; mplsoccer oracle within 0.01 m² on 20 on-pitch frames; commit 6572f51
+- 2026-11-18 09:46 · #9.3 started
 
 ## Findings
 

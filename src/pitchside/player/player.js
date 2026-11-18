@@ -26,7 +26,8 @@ const TYPES = { goal: 'Goals', shot: 'Shots', line_break: 'Line-breaking passes'
   regain: 'Regains', finder: 'Finder list' };
 // layers drawn on the pitch (PLAN.md phase 3), in __init__.py's LAYERS order (a test checks the two agree)
 const LAYERS = { trails: 'Trails', velocity: 'Velocity', hull: 'Block outline', lines: 'Formation lines',
-  backline: 'Back line', ghost: 'Earlier', halo: 'Uncertainty', score: 'Scoreboard', camera: 'Camera view' };
+  backline: 'Back line', ghost: 'Earlier', halo: 'Uncertainty', space: 'Space control', score: 'Scoreboard',
+  camera: 'Camera view' };
 export const LAYER_KEYS = Object.keys(LAYERS);
 
 // -- rules (exported for the tests) -----------------------------------------------------------------------------------
@@ -339,6 +340,12 @@ export const LAYER_NOTES = {
   halo: () => `Uncertainty (an assumption): a ring around an estimated player growing 1 m per second unseen, up to ` +
     `${HALO_MAX} m; dashed when the time unseen is unknown. SkillCorner publishes no error figure; one published ` +
     'method stays under 10 m on average with up to 10 s to the nearest sighting (Penn, Donnelly & Bhatt 2025).',
+  space: (o) => (o.space === 'voronoi'
+    ? 'Space control (Voronoi): each spot of the pitch goes to the nearest player; an estimated player\'s area is fainter.'
+    : `Space control (smooth): how much nearer each team's nearest player is, softened over ${o.scale} m; ` +
+      (o.palette === 'bwr' ? 'white' : 'clear') + ' where both are equally near.') +
+    (o.project ? ' Players moved 0.5 s ahead at their current velocity.' : '') +
+    ' A visual aid from distances alone, no model fitted on data (after Taki & Hasegawa; Fernández & Bornn 2018).',
   score: () => 'Scoreboard: score, clock and the moment being played.',
   camera: () => 'Camera view: the part of the pitch the broadcast shows; players outside it are estimated.',
 };
