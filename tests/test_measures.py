@@ -86,3 +86,55 @@ def test_measures_follow_the_spells(cup):
     for tid, d in t.groupby("team_id"):
         c = cuts.get(int(tid), np.array([], dtype=np.int64))
         assert (d.spell.to_numpy() == PS.spell_at(c, d.frame.to_numpy())).all()
+
+
+def test_the_summary_averages_the_timelines_samples(cup):
+    """R2, four deepest: the strip's figure for a team and key is the mean of the Timeline's samples there, exactly;
+    over several matches every sample weighs alike."""
+    from pitchside.football import formation_detect as FD
+    _, db = cup
+    m = R.info(db, MID)
+    for tid in (m.home_id, m.away_id):
+        t = FD._keyed(M.team_measures(db, MID))
+        t = t[t.team_id == tid]
+        tl = M.team_lines(db, tid, (MID,)).set_index("key")
+        for key, d in t.groupby("key"):
+            assert tl.at[key, "back_line"] == pytest.approx(d.back_deepest.mean(), abs=1e-9)
+            assert tl.at[key, "samples"] == len(d)
+        mids = W._team_mids(db, tid)
+        allm = pd.concat([FD._keyed(M.team_measures(db, mm)) for mm in mids])
+        allm = allm[(allm.team_id == tid) & (allm.key == "Out of possession")]
+        lg = M.league_lines(db)
+        row = lg[(lg.team_id == tid) & (lg.key == "Out of possession")]
+        assert row.back_line.iloc[0] == pytest.approx(allm.back_deepest.mean(), abs=1e-9)
+
+
+def _roles_vs_strip(db):
+    from pitchside.football import formation_detect as FD
+    s = M.summary(db)
+    s = s[s.samples * 5 >= FD.MIN_SHAPE_FRAMES]        # samples are every 5th frame: the strip's 2-minute floor
+    rows = []
+    for (mid, tid), d in s.groupby(["match_id", "team_id"]):
+        rl = FD.role_lines(FD.role_shapes(db, int(tid), (int(mid),))[0]).set_index("key").back_line
+        mean = M.means(d, ["key"]).set_index("key").back_roles
+        for key in FD.OUT_KEYS[:4]:
+            if key in rl.index and key in mean.index and pd.notna(mean[key]):
+                rows.append(abs(mean[key] - rl[key]))
+    return np.array(rows)
+
+
+def test_the_roles_back_line_stays_near_the_formations_strip(cup):
+    """Regression guard on the measured gap (task 1, 18 Nov: median 0.39 m, max 4.71 m over 153 match x key cells):
+    the Timeline's roles back line follows each player's line in the whole out-of-possession shape and its spell,
+    the strip reads a shape per phase. If this moves, a definition changed."""
+    _, db = cup
+    d = _roles_vs_strip(db)
+    assert len(d) >= 140 and np.median(d) <= 0.5 and d.max() <= 5.0
+
+
+@pytest.mark.xfail(strict=True, reason="R2 roles bar fails (18 Nov: 56% within 0.5 m, max 4.7 m, mostly high "
+                   "block); with Ben at C3. strict: tells us if it starts passing")
+def test_r2_roles_bar(cup):
+    _, db = cup
+    d = _roles_vs_strip(db)
+    assert (d <= 0.5).mean() >= 0.9 and d.max() <= 1.5

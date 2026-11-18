@@ -43,7 +43,7 @@ player's whole `opts` plus the selected player, so a reopened moment draws what 
 | # | Task | Timebox | Status | Commit |
 |---|------|---------|--------|--------|
 | 1 | Library check; A1-A8 measured | 25 min | done | |
-| 2 | `measures.py`: per-frame measures, spell-aware, cached; R1 agreement with Playback | 45 min | todo | |
+| 2 | `measures.py`: per-frame measures, spell-aware, cached; R1 agreement with Playback | 45 min | done | 9405123 |
 | 3 | League summary per team, match and key; R2 agreement with the Formations strip | 30 min | todo | |
 | 4 | Timeline chart and section: bins, gaps, estimated look, marks, click to play | 60 min | todo | |
 | 5 | Timeline takeaways vs the league | 20 min | todo | |
@@ -355,6 +355,8 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - 2026-11-18 16:32 · #1 started
 - 2026-11-18 16:35 · #1 finished — A1-A8 measured (Findings); A3 fails R2 roles bar (56% within 0.5 m, max 4.7 m), reported for C3
 - 2026-11-18 16:35 · #2 started
+- 2026-11-18 16:40 · #2 finished — R1 50 frames exact (both defs, both halves, after subs); mutation (line_out always) fails it; build 0.9-3.8 s/match warm; 9405123
+- 2026-11-18 16:40 · #3 started
 
 ## Findings
 
@@ -385,6 +387,13 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
   - **Library check:** floodlight's `models.geometry` has only `CentroidModel` (centroid, distance to it, stretch
     index; docs v1.2.0); databallpy's docs list no team line or block feature. Neither reads a back line by either
     definition; `geometry.py` (already agreement-tested with the player) is the measure. Toolkit row in task 12.
+
+- 18 Nov, task 2: `measures._build` with a pandas groupby loop took 5.7-11.2 s a match; walking the (frame, team)
+  slices as plain arrays: 0.9 s warm (3.8 s for the first match of a process, which also loads the shared position
+  tables). R1 holds exactly on 50 frames; a planted fault (always `line_out`) fails it.
+- 18 Nov, task 3: league summary cold 36.3 s for 20 matches (bar 60 s), 560 rows; warm from disk 0.00 s. The R2 roles
+  bar is an `xfail(strict=True)` test (`test_r2_roles_bar`) plus a regression guard on today's gap (median <= 0.5 m,
+  max <= 5 m), so a definition change or a fix both show.
 
 ## Parked
 

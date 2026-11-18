@@ -90,6 +90,61 @@ def _build(db, mid: int) -> pd.DataFrame:
         "seen": np.add.reduceat(seen, starts) / (ends - starts)}, columns=COLS)
 
 
+MEASURES = ("back_deepest", "back_roles", "length", "width")
+
+
+def _summary(db) -> pd.DataFrame:
+    from . import formation_detect as FD
+    out = []
+    for mid in sorted(int(m) for m in db.source.match_ids()):
+        t = team_measures(db, mid)
+        if t.empty:
+            continue
+        k = FD._keyed(t)
+        g = k.groupby(["team_id", "key"])
+        s = g[list(MEASURES)].sum(min_count=1).add_suffix("_sum")
+        n = g[list(MEASURES)].count().add_suffix("_n")
+        out.append(pd.concat([s, n, g.size().rename("samples"), g.seen.mean()], axis=1).reset_index()
+                   .assign(match_id=mid))
+    cols = ["match_id", "team_id", "key", "samples", "seen", *(f"{c}_sum" for c in MEASURES),
+            *(f"{c}_n" for c in MEASURES)]
+    return pd.concat(out, ignore_index=True)[cols] if out else pd.DataFrame(columns=cols)
+
+
+@R._memo
+def summary(db) -> pd.DataFrame:
+    """Per match x team x context key (`formation_detect._keyed`: in/out of possession, the six main phases, the ball
+    in each third): samples, mean seen share, and each measure's sum and count of readable samples (so means over
+    several matches weight every sample alike). Disk-cached per source fingerprint and VERSION."""
+    path = db.source.cache.build(f"measures/summary_v{VERSION}",
+                                 lambda tmp: _summary(db).to_parquet(tmp, index=False))
+    return pd.read_parquet(path)
+
+
+def means(s: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """Sample-weighted means of every measure in a `summary` slice, grouped by `by` (e.g. ["team_id", "key"] over a
+    team's matches), with the samples behind them."""
+    g = s.groupby(by)
+    out = pd.DataFrame({c: g[f"{c}_sum"].sum() / g[f"{c}_n"].sum().replace(0, np.nan) for c in MEASURES})
+    out["samples"] = g.samples.sum()
+    return out.reset_index()
+
+
+def team_lines(db, team_id: int, mids) -> pd.DataFrame:
+    """The Formations strip's figures by the four deepest, for a team over `mids`: per key, back line height (mean of
+    every sampled frame's four deepest) and length; the same numbers the Timeline's samples average to."""
+    s = summary(db)
+    s = s[(s.team_id == int(team_id)) & s.match_id.isin([int(m) for m in mids])]
+    m = means(s, ["key"])
+    return m.rename(columns={"back_deepest": "back_line"})[["key", "back_line", "length", "samples"]]
+
+
+def league_lines(db) -> pd.DataFrame:
+    """`team_lines` for every team over all its matches (team_id, key, back_line, length): the strip's league."""
+    m = means(summary(db), ["team_id", "key"])
+    return m.rename(columns={"back_deepest": "back_line"})[["team_id", "key", "back_line", "length", "samples"]]
+
+
 @R._memo
 def team_measures(db, mid: int) -> pd.DataFrame:
     """Every sampled in-play frame of match `mid` x team (COLS): back line by the four deepest and by the back-line
