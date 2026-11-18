@@ -407,6 +407,7 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - 2026-11-18 17:04 · #12 started
 - 2026-11-18 17:18 · #12 finished — docs done; suite 258 pass, 1 xfail, 1 timing outlier (passed alone); afb952f
 - 2026-11-18 17:29 · #12.3 started — 12.1 and 12.2 built first (logged with this); timing all sections cold and warm
+- 2026-11-18 17:47 · #12.3 finished — first visits: Timeline 0.27-0.44 s (was 3.6-8.8), Playback 0.9-2.2 (2.5-5.4); suite 261 pass, 1 xfail; 480492b
 
 ## Findings
 
