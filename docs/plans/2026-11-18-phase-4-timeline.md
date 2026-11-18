@@ -55,9 +55,9 @@ player's whole `opts` plus the selected player, so a reopened moment draws what 
 | 10 | ☆ in the player (`save` trigger) and a "saved" marker type on the strip | 40 min | done | 8dd0dd6 |
 | 11 | Lists: this match's under Playback, all on Home; notes, delete, export CSV | 35 min | done | 8dd0dd6 |
 | 12 | Browser look, docs, toolkit, suite, commit (C3) | 30 min | done | afb952f |
-| 12.1 | C3 round 1: section bar in one view (own row, wraps) | 10 min | done | |
-| 12.2 | C3 round 1: Timeline axis labels, dashed links across gaps, goals in team colour with score, legend for shading and subs | 30 min | done | |
-| 12.3 | C3 round 1: match report caching, measured per section first | 45 min | doing | |
+| 12.1 | C3 round 1: section bar in one view (own row, wraps) | 10 min | done | 480492b |
+| 12.2 | C3 round 1: Timeline axis labels, dashed links across gaps, goals in team colour with score, legend for shading and subs | 30 min | done | 480492b |
+| 12.3 | C3 round 1: match report caching, measured per section first | 45 min | done | 480492b |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
 - **Timebox:** in Claude's working time; the script weights progress by it.
