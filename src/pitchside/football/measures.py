@@ -92,6 +92,80 @@ def _build(db, mid: int) -> pd.DataFrame:
 
 MEASURES = ("back_deepest", "back_roles", "length", "width")
 
+# -- the Timeline: bins of match time ---------------------------------------------------------------------------------
+BINS_S = (30, 60, 120, 300)          # bin widths offered; 60 s the default (Ben picks by seeing, at C3)
+MIN_BIN_SAMPLES = 20                 # 10 s of in-play samples for the team in the bin, else a gap (bar R3, 18 Nov)
+HOLLOW_SEEN = 0.5                    # mean seen share under this: the bin is drawn hollow, as estimated players are
+
+
+def x_offsets(halves: dict) -> dict[int, float]:
+    """Minutes to add to each period's match clock so the halves sit side by side on one axis without overlapping:
+    the second half starts after the first half's added time (45:00 + stoppage), not on top of it."""
+    out, end = {}, 0.0
+    for p, h in sorted(halves.items()):
+        start = h.clock0 / 60
+        out[p] = max(0.0, end - start)
+        end = start + out[p] + (h.last - h.first + 1) / h.fps / 60
+    return out
+
+
+def bins(t: pd.DataFrame, measure: str, halves: dict, bin_s: int = 60, with_ball: bool = False) -> pd.DataFrame:
+    """The Timeline's points from `team_measures` rows: per team, period and bin of `bin_s` seconds of match clock,
+    the mean of `measure` over the team's samples there (without the ball only, unless `with_ball`), how many
+    samples, the mean seen share, the bin's first sampled frame (where a click starts playing) and x (minutes on the
+    shared axis, the bin's middle). `drawn` is False under MIN_BIN_SAMPLES readable samples: the chart leaves a gap
+    there, never a line across it; `hollow` when the bin is mostly estimated positions."""
+    cols = ["team_id", "period", "bin", "x", "value", "samples", "seen", "frame", "drawn", "hollow"]
+    d = t if with_ball else t[~t.in_poss]
+    d = d[d[measure].notna()]
+    if d.empty:
+        return pd.DataFrame(columns=cols)
+    off = x_offsets(halves)
+    d = d.assign(bin=(d.clock_s // bin_s).astype(int))
+    g = d.groupby(["team_id", "period", "bin"])
+    out = pd.DataFrame({"value": g[measure].mean(), "samples": g.size(), "seen": g.seen.mean(),
+                        "frame": g.frame.min()}).reset_index()
+    out["x"] = (out.bin + 0.5) * bin_s / 60 + out.period.map(off)
+    out["drawn"] = out.samples >= MIN_BIN_SAMPLES
+    out["hollow"] = out.seen < HOLLOW_SEEN
+    return out[cols].sort_values(["team_id", "period", "bin"]).reset_index(drop=True)
+
+
+def possession(t: pd.DataFrame, halves: dict, bin_s: int = 60) -> pd.DataFrame:
+    """Who had the ball in each bin (x0, x1 in minutes on the Timeline's axis, team_id): the team with more than half
+    of the bin's in-play samples; bins with neither are left out."""
+    cols = ["x0", "x1", "team_id", "share"]
+    if t.empty:
+        return pd.DataFrame(columns=cols)
+    off = x_offsets(halves)
+    d = t[t.in_poss].assign(bin=(t.clock_s // bin_s).astype(int))
+    total = t.assign(bin=(t.clock_s // bin_s).astype(int)).groupby(["period", "bin"]).frame.nunique()
+    by = d.groupby(["period", "bin", "team_id"]).frame.nunique()
+    rows = []
+    for (period, b, tid), n in by.items():
+        share = n / total[(period, b)]
+        if share > 0.5:
+            x0 = b * bin_s / 60 + off[period]
+            rows.append({"x0": x0, "x1": x0 + bin_s / 60, "team_id": int(tid), "share": float(share)})
+    return pd.DataFrame(rows, columns=cols)
+
+
+def axis(halves: dict) -> list[dict]:
+    """Each period's stretch of the Timeline's axis: period, x0, x1 (minutes) and clock0 (its match clock at x0, in
+    minutes), for ticks that read as the match clock."""
+    off = x_offsets(halves)
+    return [{"period": p, "clock0": h.clock0 / 60, "x0": h.clock0 / 60 + off[p],
+             "x1": h.clock0 / 60 + off[p] + (h.last - h.first + 1) / h.fps / 60} for p, h in sorted(halves.items())]
+
+
+def frame_x(halves: dict, frame: int) -> float | None:
+    """A frame's place on the Timeline's axis (minutes), or None outside every half."""
+    off = x_offsets(halves)
+    for p, h in halves.items():
+        if h.first <= int(frame) <= h.last:
+            return (h.clock0 + (int(frame) - h.first) / h.fps) / 60 + off[p]
+    return None
+
 
 def _summary(db) -> pd.DataFrame:
     from . import formation_detect as FD
@@ -128,6 +202,14 @@ def means(s: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     out = pd.DataFrame({c: g[f"{c}_sum"].sum() / g[f"{c}_n"].sum().replace(0, np.nan) for c in MEASURES})
     out["samples"] = g.samples.sum()
     return out.reset_index()
+
+
+def league_matches(db, with_ball: bool = False) -> pd.DataFrame:
+    """Every team-match's mean of each measure, without the ball (the "Out of possession" samples) or over all play
+    (with and without): the league the Timeline's takeaways compare with (match_id, team_id, measures...)."""
+    s = summary(db)
+    keys = ["In possession", "Out of possession"] if with_ball else ["Out of possession"]
+    return means(s[s.key.isin(keys)], ["match_id", "team_id"])
 
 
 def team_lines(db, team_id: int, mids) -> pd.DataFrame:

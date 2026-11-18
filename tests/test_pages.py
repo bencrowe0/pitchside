@@ -9,7 +9,7 @@ import pytest
 from conftest import ROOT
 
 PAGES = {
-    "views/report.py": ("rp_view_cup", ["Overview", "Playback", "In possession", "Out of possession", "Formations", "Shots",
+    "views/report.py": ("rp_view_cup", ["Overview", "Playback", "Timeline", "In possession", "Out of possession", "Formations", "Shots",
                                         "Player focus"]),
     "views/player.py": ("pl_section_cup", ["Overview", "Position", "Passing and progression", "Chance creation and shots",
                                            "Movement", "Defending", "Physical", "Match by match", "Your charts"]),

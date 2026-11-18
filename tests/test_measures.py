@@ -138,3 +138,83 @@ def test_r2_roles_bar(cup):
     _, db = cup
     d = _roles_vs_strip(db)
     assert (d <= 0.5).mean() >= 0.9 and d.max() <= 1.5
+
+
+class _H:
+    def __init__(self, first, last, clock0, fps=10.0):
+        self.first, self.last, self.clock0, self.fps = first, last, clock0, fps
+
+
+def _rows(frames, team, clock, value, seen=1.0, in_poss=False, period=1):
+    return pd.DataFrame({"frame": frames, "period": period, "clock_s": clock, "team_id": team, "in_poss": in_poss,
+                         "phase": "medium_block", "zone": 2, "spell": 0, "back_deepest": value, "back_roles": value,
+                         "back_roles_n": 4, "length": 30.0, "width": 40.0, "outfield": 10, "seen": seen})
+
+
+def test_bins_leave_gaps_and_mark_estimated_stretches():
+    """R3 on made-up samples: a bin under MIN_BIN_SAMPLES is not drawn; a mostly-estimated bin is hollow; samples
+    with the ball are left out unless asked for; the second half sits after the first half's added time."""
+    halves = {1: _H(0, 28_799, 0.0), 2: _H(30_000, 57_999, 2700.0)}     # first half 48 min long
+    full = _rows(np.arange(0, 600, 5), 1, np.arange(0, 600, 5) / 10, -20.0)                  # 0-60 s: 120 samples
+    thin = _rows(np.arange(600, 650, 5), 1, 60 + np.arange(0, 50, 5) / 10, -10.0)            # 60-65 s: 10 samples
+    est = _rows(np.arange(1200, 1800, 5), 1, 120 + np.arange(0, 600, 5) / 10, -30.0, seen=0.2)
+    ball = _rows(np.arange(0, 600, 5), 1, np.arange(0, 600, 5) / 10, 5.0, in_poss=True)
+    second = _rows(np.arange(30_000, 30_600, 5), 1, 2700 + np.arange(0, 600, 5) / 10, -25.0, period=2)
+    t = pd.concat([full, thin, est, ball, second], ignore_index=True)
+    b = M.bins(t, "back_deepest", halves, 60).set_index(["period", "bin"])
+    assert b.loc[(1, 0)].value == -20 and b.loc[(1, 0)].drawn and not b.loc[(1, 0)].hollow
+    assert not b.loc[(1, 1)].drawn and b.loc[(1, 1)].samples == 10
+    assert b.loc[(1, 2)].hollow and b.loc[(1, 2)].drawn
+    assert b.loc[(1, 0)].frame == 0 and b.loc[(1, 2)].frame == 1200
+    assert b.loc[(2, 45)].x == pytest.approx(48 + 0.5)            # after the 48-minute first half, not on top of it
+    allb = M.bins(t, "back_deepest", halves, 60, with_ball=True).set_index(["period", "bin"])
+    assert allb.loc[(1, 0)].value == pytest.approx((-20 * 120 + 5 * 120) / 240)
+    assert M.frame_x(halves, 30_000) == pytest.approx(48) and M.frame_x(halves, 29_000) is None
+
+
+def test_the_timeline_chart_breaks_at_gaps_and_points_play_from_their_frame(cup):
+    """R3 and R5 on a real match: undrawn bins become breaks in the line (None), every point carries its bin's first
+    frame as a "from" moment, and goals and substitutions are on the chart."""
+    from pitchside.app import match_charts as MC
+    from pitchside.football import frames as FR
+    _, db = cup
+    m = R.info(db, MID)
+    halves = W.halves(db, MID)
+    pts = FR.timeline(db, MID, "back_roles", 60, False)
+    goals = FR.goals(db, MID).copy()
+    goals["x"] = [M.frame_x(halves, int(f)) if pd.notna(f) else np.nan for f in goals.frame]
+    ch = FR.changes(db, MID)
+    assert len(ch) >= 1 and ch.text.str.contains("change").all()
+    fig = MC.timeline(pts, goals, ch, M.axis(halves), m.home_id, m.away_id, m.home, m.away,
+                      {m.home_id: "#00BBFF", m.away_id: "#EE7733"}, "t", "s", "m", match_id=MID)
+    lines = [tr for tr in fig.data if tr.mode == "lines+markers"]
+    assert len(lines) == 2
+    for tr, tid in zip(lines, (m.home_id, m.away_id)):
+        drawn = pts[(pts.team_id == tid) & pts.drawn]
+        cds = [c for c in tr.customdata if c is not None]
+        assert len(cds) == len(drawn) and {tuple(c[:4]) for c in cds} == {("none", 0, "from", MID)}
+        assert sorted(c[4] for c in cds) == sorted(drawn.frame.astype(int))
+        assert sum(x is None for x in tr.x) >= 1                  # half-time at least breaks the line
+    assert sum(tr.text == ("⚽",) for tr in fig.data) == goals.x.notna().sum()
+
+
+
+def test_timeline_takeaways_give_the_drawn_means_and_the_league(cup):
+    """R6: 2-4 items with numbers: each team's mean of what the chart averages, the half-time change, and each team
+    against the league's team-matches with a rank."""
+    from pitchside.football import takeaways as TK
+    _, db = cup
+    m = R.info(db, MID)
+    t = M.team_measures(db, MID)
+    teams = {m.home_id: m.home, m.away_id: m.away}
+    lg = M.league_matches(db)
+    for measure in ("back_roles", "back_deepest", "width"):
+        out = TK.timeline(t, measure, teams, lg, MID)
+        assert 2 <= len(out) <= TK.MAX and all(any(ch.isdigit() for ch in s) for s in out)
+        d = t[~t.in_poss]
+        for tid, nm in teams.items():
+            assert f"{abs(d[d.team_id == tid][measure].mean()):.1f} m" in out[0] and nm in out[0]
+        assert out[-1].startswith("Vs league median") and f"/{len(lg.dropna(subset=[measure]))}," in out[-1]
+        mine = lg[(lg.match_id == MID) & (lg.team_id == m.home_id)][measure].iloc[0]
+        assert mine == pytest.approx(d[d.team_id == m.home_id][measure].mean(), abs=1e-9)
+    assert TK.timeline(t.iloc[:0], "width", teams, lg, MID) == []

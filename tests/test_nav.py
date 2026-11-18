@@ -120,3 +120,18 @@ def test_a_fragment_that_keeps_player_options_saves_them():
              and any(ast.unparse(d) == "st.fragment" for d in n.decorator_list)]
     writes = [f for f in frags if "clean_opts(o)" in ast.unparse(f)]
     assert writes and all("prefs.save()" in ast.unparse(f) for f in writes)
+
+
+def test_a_timeline_point_plays_from_its_frame():
+    """Phase 4: a Timeline bin carries ("none", 0, "from", match, frame): playing starts exactly there (no lead-in,
+    no stop), unlike a moment at a frame."""
+    pick = lambda *cd: {"selection": {"points": [{"customdata": list(cd)}]}}   # noqa: E731
+    assert nav.moment_of(pick("none", 0, "from", 5, 4100)) == ("from", 5, 4100)
+    assert nav.clicked(pick("none", 0, "from", 5, 4100)) is None
+    _reset()
+    nav.here("views/report.py", "Match report")
+    nav._play_moment("cup", ("from", 7, 4100))
+    assert st.session_state["nav__goto_cup"] == 4100 and st.session_state["rp_view_cup"] == "Playback"
+    nav._play_moment("cup", ("frame", 7, 4100))
+    assert st.session_state["nav__goto_cup"] == {"at": 4100}
+

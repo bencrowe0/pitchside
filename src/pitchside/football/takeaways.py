@@ -410,3 +410,56 @@ def moment_base(f: dict) -> list[str]:
         out.append(f"Goal-side: {f['goal_side']} of {f['defending']}'s {f['outfield']} outfield players are between "
                    f"the ball and their goal")
     return out[:MAX]
+
+
+# -- the match report's Timeline (phase 4) -----------------------------------------------------------------------------
+TIMELINE_WORDS = {"back_deepest": ("back line", "higher", "deeper"), "back_roles": ("back line", "higher", "deeper"),
+                  "width": ("block width", "wider", "narrower"), "length": ("block length", "longer", "shorter")}
+
+
+def _where(v: float, measure: str) -> str:
+    if measure.startswith("back_"):
+        return f"{abs(v):.1f} m {'inside their own half' if v < 0 else 'into the opponents’ half'}"
+    return f"{v:.1f} m"
+
+
+def timeline(t: pd.DataFrame, measure: str, teams: dict, league: pd.DataFrame, match_id: int,
+             with_ball: bool = False) -> list[str]:
+    """Takeaways under one Timeline chart, from the samples it averages (`measures.team_measures`): each team's
+    match mean, the biggest change between the halves, and each team against the league's team-matches (`league`:
+    one row per match x team with `measure`; rank 1 = the highest value). `teams`: team id -> name, home first."""
+    word, up, down = TIMELINE_WORDS[measure]
+    d = t if with_ball else t[~t.in_poss]
+    d = d[d[measure].notna()]
+    if d.empty:
+        return []
+    sample = "over all play" if with_ball else "without the ball"
+    mean = d.groupby("team_id")[measure].mean()
+    ids = [tid for tid in teams if tid in mean.index]
+    out = [f"Mean {word} {sample}: " + "; ".join(f"{teams[tid]} {_where(mean[tid], measure)}" for tid in ids)]
+    if len(ids) == 2:
+        gap = mean[ids[0]] - mean[ids[1]]
+        out[0] += f" ({teams[ids[0]] if gap > 0 else teams[ids[1]]} {abs(gap):.1f} m {up})"
+    halves = d.groupby(["team_id", "period"])[measure].mean().unstack()
+    if {1, 2} <= set(halves.columns):
+        ch = (halves[2] - halves[1]).dropna()
+        if len(ch):
+            tid = ch.abs().idxmax()
+            out.append(f"Biggest change at half-time: {teams.get(tid, tid)} {abs(ch[tid]):.1f} m "
+                       f"{up if ch[tid] > 0 else down} ({halves.at[tid, 1]:+.1f} → {halves.at[tid, 2]:+.1f} m)")
+    lg = league.dropna(subset=[measure])
+    if len(lg):
+        med = float(lg[measure].median())
+        parts = []
+        for tid in ids:
+            row = lg[(lg.match_id == match_id) & (lg.team_id == tid)]
+            if not len(row):
+                continue
+            v = float(row[measure].iloc[0])
+            rank = int((lg[measure] > v).sum()) + 1
+            parts.append(f"{teams[tid]} {v:+.1f} m, {abs(v - med):.1f} m {up if v > med else down} than the median "
+                         f"(#{rank}/{len(lg)}, 1 = {up.replace('er', 'est') if up.endswith('er') else up})")
+        if parts:
+            out.append(f"Vs league median ({med:+.1f} m per team-match, {sample}): " + "; ".join(parts))
+    return out[:MAX]
+

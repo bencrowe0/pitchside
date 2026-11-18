@@ -635,7 +635,79 @@ def entry_zones(passes: pd.DataFrame, carries: pd.DataFrame, colour: str, title:
                     + (f" | {short} arrived just short of the line (not shown)" if short else ""))
 
 
+# -- the Timeline (phase 4): each team's shape through the match ----------------------------------------------------
+def timeline(pts: pd.DataFrame, goals: pd.DataFrame, changes: pd.DataFrame, axis: list[dict], home_id: int,
+             away_id: int, home: str, away: str, colours: dict, title: str, sub: str, ytitle: str,
+             means: dict | None = None, possession: pd.DataFrame | None = None, match_id: int | None = None,
+             height: int = 360) -> go.Figure:
+    """One measure over match time, a line per team (`timeline` contract). Bins with too few samples are gaps (the
+    line breaks, never joins across); mostly-estimated bins are hollow. Points carry ("none", 0, "from", match,
+    frame): a click offers playing from the bin's first frame. `goals` need an `x` column (minutes on this axis),
+    `changes` (substitutions) are dotted lines in the team's colour; `means` (team -> value) a dashed line each;
+    `possession` (x0, x1, team_id) shades who had the ball, faintly."""
+    fig = go.Figure()
+    if possession is not None:
+        for r in possession.itertuples():
+            fig.add_vrect(x0=r.x0, x1=r.x1, fillcolor=faded(colours[int(r.team_id)], 0.07), line_width=0, layer="below")
+    for a in axis[1:]:
+        fig.add_vline(x=a["x0"], line=dict(color=MUTED, width=1, dash="dot"))
+    for tid, nm in ((home_id, home), (away_id, away)):
+        d = pts[pts.team_id == tid].sort_values("x")
+        c = colours[tid]
+        # a gap wherever a bin isn't drawn, or the next bin isn't the next one in the same half
+        xs, ys, cd, hv, hollow = [], [], [], [], []
+        prev = None
+        for r in d.itertuples():
+            if not r.drawn:
+                prev = None
+                continue
+            if prev is not None and (r.period != prev.period or r.bin != prev.bin + 1):
+                xs.append(None); ys.append(None); cd.append(None); hv.append(""); hollow.append(False)  # noqa: E702
+            xs.append(r.x); ys.append(r.value)  # noqa: E702
+            cd.append(["none", 0, "from", int(match_id) if match_id is not None else 0, int(r.frame)])
+            hv.append(f"{nm}: {r.value:+.1f} m, {r.samples / 2:.0f} s of play, {100 * r.seen:.0f}% of positions seen"
+                      + (" (mostly estimated)" if r.hollow else "")
+                      + (PLAY_HINT.replace("this moment", "from here") if match_id is not None else ""))
+            hollow.append(bool(r.hollow))
+            prev = r
+        fig.add_trace(go.Scatter(
+            x=xs, y=ys, mode="lines+markers", name=nm, line=dict(color=c, width=2.2), connectgaps=False,
+            marker=dict(size=7, color=[BG if h else c for h in hollow], line=dict(color=c, width=1.6),
+                        symbol="circle"),
+            customdata=cd, hovertext=hv, hoverinfo="text"))
+        if means and means.get(tid) is not None and pd.notna(means[tid]):
+            fig.add_hline(y=means[tid], line=dict(color=faded(c, 0.7), width=1.2, dash="dash"))
+    for r in changes.itertuples():
+        c = colours[int(r.team_id)]
+        fig.add_vline(x=r.x, line=dict(color=faded(c, 0.8), width=1.4, dash="dot"))
+        fig.add_trace(go.Scatter(x=[r.x], y=[0], yaxis="y2", mode="markers", marker=dict(symbol="triangle-down",
+                                 size=9, color=c), hovertext=[r.text], hoverinfo="text", showlegend=False))
+    for g in goals.itertuples():
+        if pd.isna(getattr(g, "x", np.nan)):
+            continue
+        who = "own goal" if g.own_goal else label(g.number, g.player) if isinstance(g.player, str) else "goal"
+        mo = ["player", int(g.player_id)] if pd.notna(g.player_id) else ["none", 0]
+        if match_id is not None:
+            eid = getattr(g, "event_id", None)
+            mo += ["event", int(match_id), eid] if isinstance(eid, str) and eid else                 ["frame", int(match_id), int(g.frame)] if pd.notna(getattr(g, "frame", None)) else []
+        fig.add_trace(go.Scatter(x=[g.x], y=[1], yaxis="y2", mode="text", text=["⚽"], textfont=dict(size=12),
+                                 customdata=[mo], hovertext=_hinted([f"{who} {int(g.minute)}'"], [mo]),
+                                 hoverinfo="text", showlegend=False))
+    ticks, text = [], []
+    for a in axis:
+        m0 = int(np.ceil(a["clock0"] / 15 - 1e-9)) * 15
+        for mm in range(m0, int(a["clock0"] + (a["x1"] - a["x0"])) + 1, 15):
+            ticks.append(a["x0"] + mm - a["clock0"]); text.append(f"{mm}'")  # noqa: E702
+    x1 = max([a["x1"] for a in axis] or [90])
+    fig.update_xaxes(range=[0, x1 + 1], tickvals=ticks, ticktext=text, showgrid=False, color=MUTED, title="",
+                     fixedrange=True)
+    fig.update_yaxes(showgrid=True, gridcolor="#2a3142", color=MUTED, title=ytitle, fixedrange=True,
+                     zeroline=True, zerolinecolor=MUTED)
+    fig.update_layout(yaxis2=dict(overlaying="y", range=[-0.2, 1.15], visible=False, fixedrange=True))
+    return base_layout(fig, title, sub, height=height, legend=True)
+
+
 # every chart above is a pure function of its frames and options: remember built figures (pitch.figcache)
 cache_figures(globals(), ["network", "shape", "entries", "threat_passes", "engagements", "shots", "game_control",
-                          "xthreat_flow", "threat_leaders", "pass_map", "runs_map", "heatmap", "slot_shape",
+                          "xthreat_flow", "timeline", "threat_leaders", "pass_map", "runs_map", "heatmap", "slot_shape",
                           "regain_zones", "entry_zones"])

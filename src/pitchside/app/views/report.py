@@ -50,7 +50,7 @@ nav.url_subject("match", f"rp_match_{name}", list(label))
 mid = int(c1.selectbox("Match", list(label), format_func=label.get, key=init(f"rp_match_{name}", default,
                                                                                list(label))))
 nav.url_write("match", mid)
-SECTIONS = ["Overview", PB.SECTION, "In possession", "Out of possession", "Formations", "Shots", "Player focus",
+SECTIONS = ["Overview", PB.SECTION, "Timeline", "In possession", "Out of possession", "Formations", "Shots", "Player focus",
             "One figure"]
 if PB.bookmarked(db, mid):          # a bookmark or back/forward to a moment opens on Playback
     st.session_state[f"rp_view_{name}"] = PB.SECTION
@@ -132,6 +132,52 @@ if sec == "Overview":
 
 elif sec == PB.SECTION:
     PB.render(name, db, state.source(name), mid)
+
+# ---------------------------------------------------------------------------------------------------------------------
+elif sec == "Timeline":
+    # each team's shape through the match (PLAN.md phase 4): football/measures.py, the numbers Playback's layers draw
+    from pitchside.football import measures as M
+    from pitchside.football import window as W
+    halves = W.halves(db, mid)
+    bin_names = {30: "30 s", 60: "1 min", 120: "2 min", 300: "5 min"}
+    c1, c2, c3 = st.columns([2.4, 2.6, 2.6])
+    bin_s = c1.segmented_control("Bins", list(M.BINS_S), format_func=bin_names.get,
+                                 key=init(f"rp_tl_bin_{name}", 60, list(M.BINS_S))) or 60
+    bl_opts = ["roles", "deepest"]
+    bl = c2.segmented_control("Back line", bl_opts, format_func={"roles": "Back-line roles",
+                              "deepest": "Four deepest"}.get, key=init(f"rp_tl_bl_{name}", "roles", bl_opts),
+                              help="Back-line roles: the players in the back line of the team's shape (re-read after "
+                                   "a substitution changes it), as Playback's back line draws it. Four deepest: the "
+                                   "four outfield players nearest their own goal.") or "roles"
+    ball_opts = ["without", "all"]
+    ball = c3.segmented_control("Samples", ball_opts, format_func={"without": "Without the ball",
+                                "all": "All play"}.get, key=init(f"rp_tl_ball_{name}", "without", ball_opts),
+                                help="Without the ball: each team only while the other has it (how it defends). All "
+                                     "play: with the ball too.") or "without"
+    with_ball = ball == "all"
+    t = M.team_measures(db, mid)
+    goals = FR.goals(db, mid).copy()
+    goals["x"] = [M.frame_x(halves, int(f)) if pd.notna(f) else np.nan for f in goals.frame]
+    ch, ax = FR.changes(db, mid), M.axis(halves)
+    poss = M.possession(t, halves, bin_s)
+    sample = "without the ball" if not with_ball else "all play"
+    for measure, title, ytitle, what in (
+            ("back_" + bl, "Back line height", "metres from halfway",
+             "back-line roles' mean depth" if bl == "roles" else "four deepest outfielders' mean depth"),
+            ("width", "Block width", "metres", "widest to widest outfield player")):
+        pts = FR.timeline(db, mid, measure, int(bin_s), with_ball)
+        d = t if with_ball else t[~t.in_poss]
+        means = {tid: float(d[d.team_id == tid][measure].mean()) for tid in (m.home_id, m.away_id)}
+        sub = (f"{what}, {sample}, mean per {bin_names[int(bin_s)]} | dashed: each team's match mean | shading: who "
+               f"had the ball | ▼ substitutions | gaps: under {M.MIN_BIN_SAMPLES // M.PER_SECOND} s of play in the "
+               f"bin; hollow: mostly estimated positions")
+        chart(MC.timeline(pts, goals, ch, ax, m.home_id, m.away_id, m.home, m.away, col, title, sub, ytitle,
+                          means=means, possession=poss, match_id=mid), f"tl_{measure}_{bin_s}_{ball}",
+              notes=TK.timeline(t, measure, {m.home_id: m.home, m.away_id: m.away}, M.league_matches(db, with_ball),
+                                mid, with_ball))
+    st.caption("Twice a second, in-play frames only (broadcast replays and stoppages have no positions). Heights are "
+               "in each team's attacking direction, so they don't flip at half-time; negative = in its own half. "
+               "Click a point to play from the start of that bin.")
 
 # ---------------------------------------------------------------------------------------------------------------------
 elif sec == "In possession":

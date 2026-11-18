@@ -38,6 +38,9 @@ CONTRACTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     # away, `types` a tuple of plain types it matches); the finder and its playlist read only this
     "event_index": (("event_id", "period", "start", "end", "f", "f1", "team", "team_name", "player_id", "player",
                      "what", "clock", "label", "types"), ("a", "c", "detail", "xthreat", "match_id")),
+    # the match report's Timeline (football/measures.py): bins of match time per team; changes = substitutions
+    "timeline": (("team_id", "period", "x", "value", "samples", "seen", "frame", "drawn", "hollow"), ("bin",)),
+    "changes": (("team_id", "frame", "x", "text"), ("how", "formation")),
     "window": (("frame", "player_id", "team_id", "x", "y", "seen"), ("unseen_s", "speed")),
     "window_frames": (("frame", "period", "period_time_s", "ball_x", "ball_y", "is_empty"),
                       ("ball_z", "ball_detected", "possession_team_id", "x_top_left", "y_top_left", "x_top_right", "y_top_right",
@@ -249,3 +252,38 @@ def leaders(db, mid: int, n: int = 12) -> pd.DataFrame:
 def shape(db, mid: int, team_id: int) -> pd.DataFrame:
     s = R.average_shape(db, mid, team_id).rename(columns={"short_name": "player", "role_acronym": "role"})
     return check(s, "shape")
+
+
+@R._memo   # asked again on every rerun of the Timeline section
+def timeline(db, mid: int, measure: str, bin_s: int = 60, with_ball: bool = False) -> pd.DataFrame:
+    """The Timeline's points for one measure (`measures.bins`): see football/measures.py."""
+    from . import measures as M
+    from . import window as W
+    return check(M.bins(M.team_measures(db, mid), measure, W.halves(db, mid), bin_s, with_ball), "timeline")
+
+
+@R._memo
+def changes(db, mid: int) -> pd.DataFrame:
+    """Each team's substitutions (spell cuts) with what they did to the shape without the ball: "kept" (lines
+    carried over), "re-read" (a new shape, `formation`), "short" (too little play to read), as Playback uses them."""
+    from . import formation_detect as FD
+    from . import measures as M
+    from . import window as W
+    m = R.info(db, mid)
+    lu = lineup(db, mid)
+    name = dict(zip(lu.player_id.astype(int), lu.label))
+    halves = W.halves(db, mid)
+    rows = []
+    for tid in (m.home_id, m.away_id):
+        sp, _ = FD.spell_lines(db, int(tid), int(mid))
+        for r in sp[(sp.key == "Out of possession") & (sp.spell > 0)].itertuples():
+            x = M.frame_x(halves, int(r.f0))
+            if x is None:
+                continue
+            on = ", ".join(name.get(int(p), str(p)) for p in r.on)
+            off = ", ".join(name.get(int(p), str(p)) for p in r.off)
+            what = {"re-read": f"shape re-read: {r.formation}", "kept": "lines kept",
+                    "short": "too little play to re-read"}.get(r.how, r.how)
+            rows.append({"team_id": int(tid), "frame": int(r.f0), "x": x, "how": r.how, "formation": r.formation,
+                         "text": f"{m.name(tid)} change: {on or 'nobody'} on, {off or 'nobody'} off; {what}"})
+    return check(pd.DataFrame(rows, columns=["team_id", "frame", "x", "how", "formation", "text"]), "changes")

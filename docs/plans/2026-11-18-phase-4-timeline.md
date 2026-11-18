@@ -44,7 +44,7 @@ player's whole `opts` plus the selected player, so a reopened moment draws what 
 |---|------|---------|--------|--------|
 | 1 | Library check; A1-A8 measured | 25 min | done | |
 | 2 | `measures.py`: per-frame measures, spell-aware, cached; R1 agreement with Playback | 45 min | done | 9405123 |
-| 3 | League summary per team, match and key; R2 agreement with the Formations strip | 30 min | todo | |
+| 3 | League summary per team, match and key; R2 agreement with the Formations strip | 30 min | done | 3b81d8d |
 | 4 | Timeline chart and section: bins, gaps, estimated look, marks, click to play | 60 min | todo | |
 | 5 | Timeline takeaways vs the league | 20 min | todo | |
 | 6 | Speed, browser look (8602), docs, suite, commit (C2) | 30 min | todo | |
@@ -357,6 +357,10 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - 2026-11-18 16:35 · #2 started
 - 2026-11-18 16:40 · #2 finished — R1 50 frames exact (both defs, both halves, after subs); mutation (line_out always) fails it; build 0.9-3.8 s/match warm; 9405123
 - 2026-11-18 16:40 · #3 started
+- 2026-11-18 16:43 · #3 finished — summary cold 36 s (bar 60); deepest exact; roles R2 bar fails, xfail strict + guard
+- 2026-11-18 16:43 · #4 started
+- 2026-11-18 16:47 · #4 paused — page test running in background; starting #5 meanwhile
+- 2026-11-18 16:47 · #5 started
 
 ## Findings
 

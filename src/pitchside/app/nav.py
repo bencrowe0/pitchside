@@ -74,15 +74,16 @@ def play(source: str, match_id: int, frame: int | None = None, *, event: str | N
 
 
 def moment_of(event) -> tuple[str, int, str | int] | None:
-    """The moment a clicked chart point carries, or None: ("event", match, event id) or ("frame", match, frame), from
-    customdata ("player"|"none", id, kind, match, value) (app/match_charts.py `moments`)."""
+    """The moment a clicked chart point carries, or None: ("event", match, event id), ("frame", match, frame) (a
+    moment: lead-in before it, stop on it) or ("from", match, frame) (play on from that frame: the Timeline's bins),
+    from customdata ("player"|"none", id, kind, match, value) (app/match_charts.py `moments`, `timeline`)."""
     try:
         points = event.selection.points if hasattr(event, "selection") else event["selection"]["points"]
     except (KeyError, TypeError, AttributeError):
         return None
     for p in points or []:
         cd = p.get("customdata") if isinstance(p, dict) else None
-        if isinstance(cd, (list, tuple)) and len(cd) >= 5 and cd[2] in ("event", "frame"):
+        if isinstance(cd, (list, tuple)) and len(cd) >= 5 and cd[2] in ("event", "frame", "from"):
             try:
                 return str(cd[2]), int(cd[3]), (str(cd[4]) if cd[2] == "event" else int(cd[4]))
             except (TypeError, ValueError):
@@ -92,12 +93,13 @@ def moment_of(event) -> tuple[str, int, str | int] | None:
 
 def _play_moment(source: str, moment: tuple) -> None:
     kind, match_id, value = moment
-    play(source, match_id, **({"event": value} if kind == "event" else {"at": value}))
+    play(source, match_id, **({"event": value} if kind == "event" else {"frame": value} if kind == "from"
+                               else {"at": value}))
 
 
 def play_button(moment: tuple, source: str, key: str) -> None:
     """The "Play this moment" button for a clicked event (opens the match report's Playback on it)."""
-    st.button("Play this moment", icon=":material/play_circle:", key=f"nav_play_{key}_{moment[1]}_{moment[2]}",
+    st.button("Play from here" if moment[0] == "from" else "Play this moment", icon=":material/play_circle:", key=f"nav_play_{key}_{moment[1]}_{moment[2]}",
               on_click=_play_moment, args=(source, moment), width="content")
 
 
