@@ -10,7 +10,8 @@ something else on the page reruns. The player talks to Python only when it must:
   direction, marker types), so the page can keep them;
 - `goto` ({frame, stop, marker, n}): the viewer asked for a moment in another half (a click on that half of the match
   strip, or a jump to an event there); Python switches half and seeks (`n` counts requests, so each is seen once);
-- `clicked` (a trigger: None on later runs): a player's id after a click on his dot.
+- `clicked` (a trigger: None on later runs): a player's id after a click on his dot, or DESELECTED (-1) after a
+  second click on the selected player, which deselects him everywhere (Ben, 18 Nov).
 
 Usable in any Streamlit app: `pitch_player(payload, key=...)`; `football/window.py` builds the data. The payload's
 shape is checked here (`check_payload`), so a malformed one fails in Python with a message rather than drawing nothing.
@@ -30,6 +31,7 @@ from typing import Any
 import streamlit as st
 
 HERE = Path(__file__).parent
+DESELECTED = -1                           # `clicked` after a click on the selected player: nobody is selected
 SPEED_MIN, SPEED_MAX = 0.1, 10.0          # the slider runs 0.1x-10x on a log scale, 1x in the middle
 LEADS = (5, 10, 30)                       # seconds of lead-in before a key event
 MARKER_TYPES = ("goal", "shot", "line_break", "run_behind", "regain", "finder")   # finder: the event finder's list
@@ -63,11 +65,12 @@ FOLLOWS, ZOOMS = ("off", "ball", "player"), (30, 45, 60)
 CHOICES = (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES), ("space", SPACE_MODES), ("soft", SMOOTH_POWERS),
            ("even", EVENS), ("band", BANDS), ("fov", FOV_HALVES), ("follow", FOLLOWS), ("zoom", ZOOMS))
 BOOLS = ("seen_only", "project", "vertical")
-# Opening setup (Ben, 18 Nov: "default to this setup on open"): goals only on the strip, the camera view only.
+# Opening setup (Ben, 18 Nov: "default to this setup on open"): goals only on the strip, the camera view; then
+# ("have scoreboard on by default too") the scoreboard. A following camera shows 60 m across at first (Ben, 18 Nov).
 DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": ["goal"],
-                "layers": ["camera"], "trail": 3, "ghost": 2, "bl": "deepest", "seen_only": False,
+                "layers": ["score", "camera"], "trail": 3, "ghost": 2, "bl": "deepest", "seen_only": False,
                 "space": "smooth", "project": False, "soft": 2, "even": "white", "band": 0, "fov": 60,
-                "vertical": False, "follow": "off", "zoom": 45}
+                "vertical": False, "follow": "off", "zoom": 60}
 
 # payload keys -> what they hold (p = players)
 PAYLOAD_KEYS = {
@@ -110,6 +113,7 @@ PAYLOAD_KEYS = {
     "usual": "the typical-shape ghost, or null where the source has no roles: [home, away], each {roles: [role "
              "names], keys: {context key: [own (1 the team's own spots, 0 the league's), x1, y1, ... per role]}} in "
              "the team's attacking frame (null where there's no spot for a role)",
+    "selected": "the clicked player's id (the page remembers him across halves and reruns), or null",
     "opts": "the viewer's options: see DEFAULT_OPTS",
     "style": "colours and font: see STYLE_KEYS",
 }
@@ -250,6 +254,8 @@ def check_payload(p: dict[str, Any]) -> None:
     for b in BOOLS:
         if not isinstance(o.get(b), bool):
             _fail(f"opts {b} must be true/false, got {o.get(b)!r}")
+    if p["selected"] is not None and p["selected"] not in {pl["id"] for pl in p["players"]}:
+        _fail(f"selected {p['selected']!r} must be one of the players' ids or null")
     u = p["usual"]
     if u is not None and not (isinstance(u, list) and len(u) == 2 and all(
             isinstance(t, dict) and isinstance(t.get("roles"), list) and isinstance(t.get("keys"), dict)
@@ -311,7 +317,7 @@ _component = st.components.v2.component(
 def pitch_player(payload: dict[str, Any], *, key: str) -> dict[str, Any]:
     """Draw the player. Returns what Python last heard: {"frame": shown when playback stopped, or None; "chunk":
     {k, token} the playhead is in, or None; "opts": the viewer's options, or None; "goto": a moment asked for in
-    another half, or None; "clicked": a player's id clicked on this run, or None}."""
+    another half, or None; "clicked": a player's id clicked on this run, DESELECTED, or None}."""
     check_payload(payload)
     res = _component(key=key, data=payload, default={"frame": None, "chunk": None, "opts": None, "goto": None},
                      on_frame_change=lambda: None, on_chunk_change=lambda: None, on_opts_change=lambda: None,

@@ -567,6 +567,11 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
     to `zoom` m across on the target's mean over ±1 s (`followCentre`), held so the pitch fills the view. Space is
     drawn through the canvas transform; the vision field's cache is keyed by the map (rebuilt every draw while
     following: 4.7 ms median with every layer, hidden pane).
+- 2026-11-18, Ben's look at round C part 2: the match report opens on Overview every session (`rp_view_` not
+  saved); Playback opens with the scoreboard and camera view; the heading above the pitch is the final score and
+  date; a clicked player keeps a ring and his hover box until he's clicked again, which deselects him everywhere
+  (`clicked` = `player.DESELECTED`; payload `selected`); following zooms dots to scale, 60 m across by default; the
+  skeleton's scale is capped by its panel's width (a vertical pitch makes the panel tall).
 - Gotcha (18 Nov): two bugs today showed only in the browser (the space cache stored over the `el.space` control;
   `has` used before its declaration in `styleControls`). `test_the_component_mounts_reruns_and_draws_every_layer`
   runs the component itself under node with a fake DOM (a Proxy where everything exists): mount with every layer,

@@ -734,6 +734,20 @@ export function viewMatrix(dims, vertical, f, k, w, h, centre) {
   return [a, b, c, dd, e, g];
 }
 
+// A click on player j's dot (Ben, 18 Nov: "keep his hover box with him until he is clicked again (which completely
+// deselects him in all regards) or someone else is clicked"): { selected: who is selected after it, send: what Python
+// hears, his id or DESELECTED }.
+export const DESELECTED = -1;     // pitchside.player.DESELECTED
+export function clickSelect(selected, j, id) {
+  return selected === j ? { selected: null, send: DESELECTED } : { selected: j, send: id };
+}
+// The selected player's index from the payload's `selected` id, or null.
+export function selectedIndex(data) {
+  if (data.selected === null || data.selected === undefined) return null;
+  const j = data.players.findIndex((p) => p.id === data.selected);
+  return j >= 0 ? j : null;
+}
+
 // Goals scored by each team up to frame f (the strip's goal markers carry the scoring team).
 export function scoreAt(markers, f) {
   const s = [0, 0];
@@ -771,6 +785,7 @@ export default function (component) {
   s.finderN = nFinder;
   s.data = data;
   s.send = { setStateValue, setTriggerValue };
+  if (s.selFrom !== data.selected) { s.selected = selectedIndex(data); s.selFrom = data.selected; }
   if (tickFinder) { s.opts.types = [...s.opts.types, 'finder']; sendOpts(s); }
   s.store = mergeChunks(s.store, data.chunks);
   if (data.pose) {                         // the clicked player's body pose; a new player starts a new store
@@ -956,8 +971,10 @@ function build(host, cur) {
     host.focus({ preventScroll: true });
     const s = cur(); const hit = hitTest(s, el, e);
     if (hit && hit.player) {
-      s.selected = hit.pl.j; draw(s, el);       // vision follows him (Python hears of the click below)
-      s.send.setTriggerValue('clicked', hit.player.id);
+      // vision, the following camera and his hover box go with him; Python hears of it below (the bar, the pose)
+      const c = clickSelect(s.selected, hit.pl.j, hit.player.id);
+      s.selected = c.selected; draw(s, el);
+      s.send.setTriggerValue('clicked', c.send);
     }
   });
   // strip: click or drag to move the playhead; click a marker to jump to it
@@ -983,6 +1000,11 @@ function build(host, cur) {
     dragging = false; const s = cur(); if (!s.playing) sendFrame(s);
   });
   strip.addEventListener('pointerleave', () => { el.stripMouse = null; hideHover(); });
+  const onScroll = () => {
+    if (!host.isConnected) { document.removeEventListener('scroll', onScroll, true); hideHover(); return; }
+    const s = cur(); if (s) hover(s, el);
+  };
+  document.addEventListener('scroll', onScroll, { capture: true, passive: true });
   return el;
 }
 
@@ -1159,8 +1181,9 @@ function layout(s, el) {
     if (centre) k = Math.max(k0, Math.max(w, h) / s.opts.zoom);
   }
   const M = viewMatrix(d, vertical, f, k, w, h, centre);
-  const r = Math.max(7, Math.min(12, k * 1.1));
-  const L = { w, h, k, r, dpr, f, skelW, stripW: hostW, M, vertical, following: !!centre,
+  // dots and the ball grow with the zoom, so a following camera shows them to the pitch's scale (Ben, 18 Nov)
+  const zs = k / k0, r = Math.max(7, Math.min(12, k0 * 1.1)) * zs;
+  const L = { w, h, k, r, zs, dpr, f, skelW, stripW: hostW, M, vertical, following: !!centre,
     px: (x, y) => M[0] * x + M[2] * y + M[4],
     py: (x, y) => M[1] * x + M[3] * y + M[5],
     // the screen angle (radians, y down) of a direction `a` (radians anticlockwise from +x on the pitch)
@@ -1220,11 +1243,15 @@ function drawFrame(s, el) {
       }
       if (p.number !== null && p.number !== undefined) ctx.fillText(String(p.number), cx, cy + 0.5);
       ctx.globalAlpha = 1;
+      if (pl.j === s.selected) {              // the selected player: a ring (click him again to deselect)
+        ctx.beginPath(); ctx.arc(cx, cy, L.r + 4, 0, 2 * Math.PI);
+        ctx.lineWidth = 2; ctx.strokeStyle = st.text; ctx.stroke();
+      }
     });
     const b = fd.ball;
     if (b) {
       const z = Math.max(0, b[2] ?? 0);
-      ctx.beginPath(); ctx.arc(L.px(b[0], b[1]), L.py(b[0], b[1]), 3.5 + Math.min(z, 6) * 0.5, 0, 2 * Math.PI);
+      ctx.beginPath(); ctx.arc(L.px(b[0], b[1]), L.py(b[0], b[1]), (3.5 + Math.min(z, 6) * 0.5) * L.zs, 0, 2 * Math.PI);
       if (b[3] === 0) {                       // estimated ball: hollow, like estimated players (its path is a guess)
         ctx.globalAlpha = 0.75; ctx.lineWidth = 1.8; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.globalAlpha = 1;
       } else {
@@ -1561,7 +1588,10 @@ function drawSkeleton(s, el, st, L) {
     x.fillText('(only while the camera sees him)', SKEL_W / 2, H / 2 + 8);
     return;
   }
-  const yaw = s.skelYaw ?? 0, tilt = s.skelTilt ?? 0.2, S = (H - 70) / 2.1, cx = SKEL_W / 2, gy = H - 18;
+  // pixels a metre: from the panel's height, but no wider than the panel allows (a vertical pitch makes the panel tall,
+  // and a figure scaled by height alone ran off its sides, 18 Nov); then he stands in the middle of the panel
+  const Sh = (H - 70) / 2.1, S = Math.min(Sh, (SKEL_W - 20) / 1.2);
+  const yaw = s.skelYaw ?? 0, tilt = s.skelTilt ?? 0.2, cx = SKEL_W / 2, gy = S < Sh ? Math.round(H / 2 + S * 1.05) : H - 18;
   const cy = Math.cos(yaw), sy = Math.sin(yaw), ct = Math.cos(tilt), stt = Math.sin(tilt);
   const P = (j) => {
     const px = pose[3 * j] * L.f, py = pose[3 * j + 1] * L.f, pz = pose[3 * j + 2];
@@ -1801,9 +1831,11 @@ function drawPitch(ctx, d, L) {
 // -- hover ----------------------------------------------------------------------------------------------------------
 
 function hover(s, el) {
-  const hit = el.mouse ? hitTest(s, el, el.mouse) : null;
-  el.canvas.classList.toggle('over', !!(hit && hit.player));
-  if (!hit) { if (!el.stripMouse) hideHover(); return; }
+  const under = el.mouse ? hitTest(s, el, el.mouse) : null;
+  el.canvas.classList.toggle('over', !!(under && under.player));
+  if (!under && el.stripMouse) return;                 // the strip's own box
+  const hit = under || pinned(s, el);
+  if (!hit) { hideHover(); return; }
   const st = s.data.style;
   if (hit.ball) {
     const z = hit.z;
@@ -1839,6 +1871,20 @@ export function moveAt(moves, f) {
   let at = null;
   for (const m of moves || []) { if (m[0] <= f) at = m; else break; }
   return at && at[1] ? at : null;
+}
+
+// The selected player's box, kept on him while he's drawn and his dot is in view; null otherwise.
+function pinned(s, el) {
+  const L = el.layout;
+  if (!L || s.selected === null || s.selected === undefined) return null;
+  const fd = frameData(s.store, s.pos, s.data);
+  const pl = fd && fd.players.find((q) => q.j === s.selected);
+  if (!pl || (s.opts.seen_only && !pl.seen)) return null;
+  const rect = el.canvas.getBoundingClientRect(), x = L.px(pl.x, pl.y), y = L.py(pl.x, pl.y);
+  const cx = rect.left + x, cy = rect.top + y;
+  if (x < 0 || y < 0 || x > rect.width || y > rect.height || cy < 0 || cy > (window.innerHeight || 0)
+      || cx < 0 || cx > (window.innerWidth || 0)) return null;
+  return { player: s.data.players[pl.j], pl, cx, cy, rect };
 }
 
 function hitTest(s, el, e) {

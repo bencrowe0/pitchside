@@ -32,7 +32,7 @@ from pitchside.football import pose as PO
 from pitchside.football import report as R
 from pitchside.football import takeaways as TK
 from pitchside.football import window as W
-from pitchside.player import DEFAULT_OPTS, clean_opts, pitch_player
+from pitchside.player import DEFAULT_OPTS, DESELECTED, clean_opts, pitch_player
 
 SECTION = "Playback"
 URL_FRAME = "nav__url_frame"
@@ -397,14 +397,9 @@ def render(name: str, db, src, mid: int) -> None:
             del st.query_params["event"]
 
         f = W.moment(db, mid, frame)
-        goals = R.goals(db, mid)
-        before = goals[goals.frame <= frame]
-        hs, as_ = int((before.team_id == m.home_id).sum()), int((before.team_id == m.away_id).sum())
-        phase = f.get("phase_out")
-        moment = [f"Moment: {ev['label']}"] if ev and ev["start"] - 60 * h.fps <= frame <= ev["f1"] else []
-        UI.hero(f"{m.home} {hs}-{as_} {m.away}",
-                [m.date.strftime("%d %b %Y"), f"{HALVES[h.period]}, {f['clock']}"] + moment
-                + ([f"Defending: {phase.replace('_', ' ')}"] if phase else []))
+        # the final score and the date (Ben, 18 Nov): the clock, score at the moment, phase and event are on the
+        # pitch's scoreboard, on by default
+        UI.hero(f"{m.home} {m.home_score}-{m.away_score} {m.away}", [m.date.strftime("%d %b %Y")])
         with UI.card():
             pose_pid = st.session_state.get(K["clicked"])
             if pose_pid is None and int(mid) in PO.pose_matches(db):
@@ -421,12 +416,18 @@ def render(name: str, db, src, mid: int) -> None:
                                       "marker": st.session_state.get(K["seekmark"]),
                                       "event": _event_arrow(st.session_state.get(K["seekevent"]))}, opts=opts(),
                                 style=style.player_style(), extra_markers=plist,
-                                pose_player=pose_pid, pose_auto=st.session_state.get(K["clicked"]) is None)
+                                pose_player=pose_pid, pose_auto=st.session_state.get(K["clicked"]) is None,
+                                selected=st.session_state.get(K["clicked"]))
             out = pitch_player(payload, key=K["player"])
             if out.get("clicked") is not None:
-                st.session_state[K["clicked"]] = int(out["clicked"])
-                # the payload above was built before the click arrived: send his body pose now (one fragment rerun)
-                if pose_pid != int(out["clicked"]) and int(mid) in PO.pose_matches(db):
+                # a click on his dot selects him; a second click (-1) deselects him everywhere (Ben, 18 Nov): the bar,
+                # the body pose panel (back to the player nearest the ball), vision and the following camera
+                c = int(out["clicked"])
+                st.session_state[K["clicked"]] = None if c == DESELECTED else c
+                new_pose = st.session_state[K["clicked"]]
+                # the payload above was built before the click arrived: send the right body pose now (one fragment
+                # rerun; after a deselect, the player nearest the ball again)
+                if int(mid) in PO.pose_matches(db) and (c == DESELECTED or pose_pid != new_pose):
                     st.rerun(scope="fragment")
             pid = st.session_state.get(K["clicked"])
             if pid is not None:

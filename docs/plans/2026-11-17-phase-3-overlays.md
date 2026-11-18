@@ -73,6 +73,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | done | 2c499b6 |
 | 10.7 | Camera follow and vertical pitch | 45 min | done | 2c499b6 |
 | 10.8 | Browser look, docs, suite, commit (CC2/C3: Ben tries the rest) | 30 min | done | 2c499b6 |
+| 10.8.1 | CC2 feedback: Overview first, scoreboard on, final-score heading, pinned box and deselect, dots to scale when following (60 m), skeleton fits a vertical pitch's panel | 45 min | done | (this commit) |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
 - **Timebox:** my own working time.
@@ -364,6 +365,22 @@ commit.
   done too". Built as task 8.1.
 
 ## Decision log
+
+- 2026-11-18 · CC2 feedback (Ben: "match report should open to overview by default"; "have scoreboard on by default
+  too. make the big heading card above the pitch just show the final score and date"; "when you click a player, can
+  you keep his hover box with him until he is clicked again (which completely deselects him in all regards) or someone
+  else is clicked"; "scale players accordingly when following ... follow ball should default to 60m") · the report's
+  section isn't saved (`prefs.SKIP` `rp_view_`), so every session opens on Overview (a URL frame still opens
+  Playback); default layers scoreboard + camera; zoom 60; the heading is the official final score and the date (the
+  clock, score at the moment, phase and event are on the scoreboard); a click selects (ring, pinned box that follows
+  him, vision, follow, pose, the bar), a second click sends `clicked` = DESELECTED (-1) and the page forgets him (pose
+  back to the player nearest the ball); the payload's `selected` puts a selection back after a half switch; dots, ball
+  and labels scale with the zoom (k / k0) · reverse: drop `rp_view_` from SKIP; `layers` ["camera"]; zoom 45; the
+  old hero chips (git); `clickSelect` always selecting; r capped at 12 px.
+- 2026-11-18 · Ben: "does vertical pitch work with the body pose panel?" · yes, the panel sits right of the 480 px
+  pitch, as tall as it; the figure was scaled by the panel's height alone and ran off its sides at 720 px, so its
+  scale is capped by the panel's width ((width - 20) / 1.2 px a metre) and he stands mid-panel when capped (landscape
+  unchanged: the cap is above its 226 px a metre) · reverse: S = (H - 70) / 2.1.
 
 - 2026-11-18 · ghost repeat rule kept as decided (own spots when odd vs even < team vs league) after measuring it: 21
   of 168 team-keys show their own (Findings) · the rule is conservative (own spots shown only when the team departs

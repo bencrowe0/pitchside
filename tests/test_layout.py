@@ -85,7 +85,8 @@ def test_prefs_snapshot_keeps_plain_report_choices_only():
                "ch_net_1": {"selection": {}}, "pl_matches__ed_x": {"a": 1}, "tm_x__all": True, "other": 1,
                "f_date": object()}
     snap = prefs.snapshot(session)
-    assert snap == {"pl_player_cup": 5, "rp_view_cup": "Shots", "pl_compare_cup__sel": [1, 2]}
+    # the match report's section isn't kept: it opens on Overview every session (Ben, 18 Nov)
+    assert snap == {"pl_player_cup": 5, "pl_compare_cup__sel": [1, 2]}
 
 
 def test_note_html_bolds_names_and_splits_lists():

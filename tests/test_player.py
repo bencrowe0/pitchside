@@ -36,6 +36,7 @@ def _payload(players=2):
                               {"f": 201, "t": "goal", "team": 1, "label": "#2 P1, goal, 45:00", "a": None, "f1": 221,
                                "p": 2}]},
         "seek": {"frame": 102, "token": 1}, "opts": dict(P.DEFAULT_OPTS), "facing": None, "pose": None,
+        "selected": None,
         "usual": [{"roles": ["RB", "CF"], "keys": {"Build-up": [1, -30.0, -25.0, 20.0, None]}},
                   {"roles": ["LB"], "keys": {"High block": [0, -20.0, 25.0]}}],
         "style": {k: "#000" for k in P.STYLE_KEYS} | {"teams": ["#33BBEE", "#EE7733"],
@@ -106,6 +107,7 @@ def test_a_good_payload_passes():
     (lambda p: p["opts"].update(vertical="yes"), "vertical"),
     (lambda p: p["opts"].update(follow="striker"), "follow in"),
     (lambda p: p["opts"].update(zoom=50), "zoom in"),
+    (lambda p: p.update(selected=99), "selected 99"),
 ])
 def test_a_bad_payload_says_what_is_wrong(change, message):
     p = copy.deepcopy(_payload())
@@ -121,7 +123,7 @@ def test_clean_opts_keeps_good_values_and_defaults_the_rest():
     # phase 3 layers: known ones kept in the player's order, settings only from their allowed values
     o = P.clean_opts({"layers": ["hull", "fog", "trails"], "trail": 5, "ghost": 7, "bl": "roles", "seen_only": True})
     assert o == {**P.DEFAULT_OPTS, "layers": ["trails", "hull"], "trail": 5, "bl": "roles", "seen_only": True}
-    assert P.DEFAULT_OPTS["layers"] == ["camera"]          # layers start off, but the camera patch drawn since phase 2
+    assert P.DEFAULT_OPTS["layers"] == ["score", "camera"]   # the camera patch (phase 2) and the scoreboard (18 Nov)
     assert set(P.DEFAULT_OPTS["layers"]) <= set(P.LAYERS)
     # round B: space control and its settings
     assert "space" in P.LAYERS
@@ -140,11 +142,11 @@ def test_clean_opts_keeps_good_values_and_defaults_the_rest():
     assert P.SMOOTH_POWERS == G.SMOOTH_POWERS and G.SMOOTH_POWER == P.DEFAULT_OPTS["soft"]
     # round C2: the usual shape is a layer; the vertical pitch and camera follow are display options, off at first
     assert "usual" in P.LAYERS and P.LAYERS.index("usual") == P.LAYERS.index("ghost") + 1
-    assert (P.DEFAULT_OPTS["vertical"], P.DEFAULT_OPTS["follow"], P.DEFAULT_OPTS["zoom"]) == (False, "off", 45)
+    assert (P.DEFAULT_OPTS["vertical"], P.DEFAULT_OPTS["follow"], P.DEFAULT_OPTS["zoom"]) == (False, "off", 60)
     o = P.clean_opts({"vertical": True, "follow": "player", "zoom": 30})
     assert (o["vertical"], o["follow"], o["zoom"]) == (True, "player", 30)
     o = P.clean_opts({"vertical": 1, "follow": "keeper", "zoom": True})
-    assert (o["vertical"], o["follow"], o["zoom"]) == (False, "off", 45)
+    assert (o["vertical"], o["follow"], o["zoom"]) == (False, "off", 60)    # Ben: follow at 60 m by default
 
 
 def test_timing_rule_matches_the_plan():
@@ -482,7 +484,8 @@ def test_the_component_mounts_reruns_and_draws_every_layer(cup):
     pid = int(db.df(f"SELECT player_id FROM positions WHERE match_id = {mid} AND frame = {h.first + 9000} "
                     "AND detected LIMIT 1").player_id.iloc[0])
     p = W.payload(db, mid, 1, h.first + 9000, version="t", seek={"frame": h.first + 9000, "token": 1}, opts=opts,
-                  style=style.player_style(), pose_player=pid)          # with a pose stream: the skeleton panel draws
+                  style=style.player_style(), pose_player=pid,          # with a pose stream: the skeleton panel draws
+                  selected=pid)                                         # and him selected: his box pinned to him
     assert p["pose"] is not None
     r = _node(FAKE_DOM + """
 const p = %s, sent = [];
@@ -506,9 +509,11 @@ for (const [vertical, follow] of [[true, 'off'], [true, 'ball'], [false, 'player
 }
 m.default(comp({ ...p, pose: { player: null, chunks: [] } }));   // a pose match before a click: the hint
 m.default(comp({ ...p, pose: null }));               // no pose: no panel
-console.log(JSON.stringify({ draws: s.drawMs.length, id: s.id, sizes }));
+console.log(JSON.stringify({ draws: s.drawMs.length, id: s.id, sizes, sel: s.selected,
+                             pid: p.players.findIndex((q) => q.id === p.selected) }));
 """ % _json.dumps(p))
     assert r["draws"] >= 11 and r["id"] == p["id"]
+    assert p["selected"] == pid and r["pid"] >= 0          # the page's selection reached the player
     # the strip spans the whole player (818 px in the fake) beside the pose panel and under a vertical pitch; the
     # vertical pitch is taller than wide, the landscape one wider than tall
     (pw, ph, sw), *rest = r["sizes"]
@@ -520,7 +525,7 @@ console.log(JSON.stringify({ draws: s.drawMs.length, id: s.id, sizes }));
 def test_playback_opens_with_goals_and_the_camera_view():
     """Ben, 18 Nov: "default to this setup on open": goals only, camera view only, every new session (not saved)."""
     from pitchside.app import prefs
-    assert P.DEFAULT_OPTS["types"] == ["goal"] and P.DEFAULT_OPTS["layers"] == ["camera"]
+    assert P.DEFAULT_OPTS["types"] == ["goal"] and P.DEFAULT_OPTS["layers"] == ["score", "camera"]   # + scoreboard
     assert not prefs.wanted("rp_pb_types_cup") and not prefs.wanted("rp_pb_layers_cup")
     assert prefs.wanted("rp_pb_space_cup") and prefs.wanted("rp_pb_lead_cup")      # other choices still kept
 
@@ -550,6 +555,23 @@ console.log(JSON.stringify({ ph: [at(100, 0), at(100, 1), at(101, 0), at(101, 1)
     assert r["g"][1] == {"key": "Medium block", "own": None, "dir": 1, "spots": None}
     assert r["g"][2] == {"key": "Create", "own": None, "dir": -1, "spots": None}
     assert r["words"] == ["build-up", "with the ball, ball in their own third", "without the ball, ball in their final third"]
+
+
+def test_javascript_click_selects_and_a_second_click_deselects():
+    """Ben, 18 Nov: a clicked player keeps his box until he's clicked again, which deselects him everywhere, or
+    someone else is clicked; the page's `selected` id puts the selection back after a new half or a rerun."""
+    p = _payload()
+    r = _node("""
+const d = %s;
+console.log(JSON.stringify({ first: m.clickSelect(null, 1, 11), again: m.clickSelect(1, 1, 11),
+  other: m.clickSelect(1, 0, 10), sent: m.DESELECTED,
+  idx: [m.selectedIndex({ ...d, selected: 1 }), m.selectedIndex({ ...d, selected: null }),
+        m.selectedIndex({ ...d, selected: 77 })] }));
+""" % json.dumps(p))
+    assert r["first"] == {"selected": 1, "send": 11}
+    assert r["again"] == {"selected": None, "send": P.DESELECTED} and r["sent"] == P.DESELECTED == -1
+    assert r["other"] == {"selected": 0, "send": 10}
+    assert r["idx"] == [1, None, None]
 
 
 def test_javascript_camera_follow_pans_smoothly_and_stays_on_the_pitch():
