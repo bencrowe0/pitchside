@@ -53,7 +53,7 @@ CHOICES = (("trail", TRAILS), ("ghost", GHOSTS), ("bl", BACK_LINES), ("space", S
            ("even", EVENS), ("band", BANDS))
 DEFAULT_OPTS = {"lead": 30, "stop": True, "skip": True, "flip": True, "types": list(MARKER_TYPES),
                 "layers": ["camera"], "trail": 3, "ghost": 2, "bl": "deepest", "seen_only": False,
-                "space": "smooth", "project": False, "soft": 4, "even": "white", "band": 0}
+                "space": "smooth", "project": False, "soft": 2, "even": "white", "band": 0}
 
 # payload keys -> what they hold (p = players)
 PAYLOAD_KEYS = {

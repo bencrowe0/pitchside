@@ -137,7 +137,7 @@ def test_smooth_is_one_half_on_the_bisector_and_softens_with_distance():
     0.5 m grid: 0.5 on the bisector, the same Voronoi split near the players, closer to even far from both."""
     xs, ys, nx, ny = G.grid_centres(LEN, WID, G.SMOOTH_STEP)
     assert (nx, ny) == (210, 136)
-    g = G.smooth_grid([-10.0, 10.0], [0.0, 0.0], [True, False], LEN, WID)
+    g = G.smooth_grid([-10.0, 10.0], [0.0, 0.0], [True, False], LEN, WID, power=4)
     assert g.shape == (136, 210)
     left, right = xs < 0, xs > 0
     assert np.allclose(g[:, left] + g[:, right][:, ::-1], 1)          # mirror players: mirror shares
@@ -150,10 +150,12 @@ def test_smooth_is_one_half_on_the_bisector_and_softens_with_distance():
     near_ = g[r0, int(np.argmin(np.abs(xs + 5.25)))]
     far_ = g[int(np.argmin(np.abs(ys - 30.25))), int(np.argmin(np.abs(xs + 5.25)))]
     assert near_ > far_ > 0.5
-    # smoothing (Ben, 18 Nov): the power k; a lower k is softer at the same spot, k = 4 the default
+    # smoothing (Ben, 18 Nov): the power k; a lower k is softer at the same spot; k = 2 the default (Ben: "most")
     soft_ = [G.smooth_grid([-10.0, 10.0], [0.0, 0.0], [True, False], LEN, WID, power=k)[r0, c] for k in G.SMOOTH_POWERS]
     assert soft_ == sorted(soft_) and soft_[G.SMOOTH_POWERS.index(4)] == pytest.approx(g[r0, c])
     assert soft_[0] == pytest.approx(da2 / (dh2 + da2))                 # k = 2: plain squared distances
+    assert G.SMOOTH_POWER == 2 and (G.smooth_grid([-10.0, 10.0], [0.0, 0.0], [True, False], LEN, WID)[r0, c]
+                                    == pytest.approx(soft_[0]))
     assert (G.smooth_grid([1.0], [1.0], [True], LEN, WID) == 1).all()   # a team with no one present controls nothing
     assert (G.smooth_grid([1.0], [1.0], [False], LEN, WID) == 0).all()
 

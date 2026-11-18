@@ -82,7 +82,7 @@ def block(x, y, d: int) -> tuple[float | None, float | None]:
 # - "voronoi": each spot to its nearest player (Taki & Hasegawa's dominant region).
 # player.js draws the same with the same arithmetic.
 SPACE_MODES = ("smooth", "influence", "voronoi")
-SMOOTH_POWER = 4                               # dA^k / (dH^k + dA^k): k = 4 picked from five rendered variants
+SMOOTH_POWER = 2                               # dA^k / (dH^k + dA^k): Ben's default, "smoothing most" (18 Nov)
 SMOOTH_POWERS = (2, 3, 4, 6, 8)                # the player's smoothing setting (Ben, 18 Nov): 2 softest, 8 sharpest
 SMOOTH_STEP = 0.5                              # m: the smooth grid (1.2 ms a frame in node; 0.25 m took 4.4 ms)
 INFLUENCE_MIN_R, INFLUENCE_MAX_R = 4.0, 10.0   # a player's influence radius, m (databallpy)

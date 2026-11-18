@@ -311,6 +311,10 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 
 ## Decision log
 
+- 2026-11-18 · defaults (Ben: "looks good - default to space smooth, smoothing most, even white, even 50% only") ·
+  `soft` 2 (`geometry.SMOOTH_POWER` 2, player default k 2); smooth, white and 50% only were already the defaults ·
+  reverse: k 4.
+
 - 2026-11-18 · Ben: "option to switch between white and black and adjust smoothing and how much is considered
   neutral" · three settings beside the space chip: `even` white/black (the colour the team colours blend through at
   50/50; white = `SPACE_NEUTRAL`), `soft` the smooth mode's power k in dA^k / (dH^k + dA^k) (2 softest ... 8 sharpest,

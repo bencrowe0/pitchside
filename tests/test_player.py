@@ -122,7 +122,7 @@ def test_clean_opts_keeps_good_values_and_defaults_the_rest():
     o = P.clean_opts({"soft": 8, "even": "black", "band": 0.15})
     assert (o["soft"], o["even"], o["band"]) == (8, "black", 0.15)
     o = P.clean_opts({"soft": 5, "even": "grey", "band": True})
-    assert (o["soft"], o["even"], o["band"]) == (4, "white", 0)
+    assert (o["soft"], o["even"], o["band"]) == (2, "white", 0)      # Ben's defaults: most smoothing, white, 50% only
     from pitchside.football import geometry as G
     assert P.SMOOTH_POWERS == G.SMOOTH_POWERS and G.SMOOTH_POWER == P.DEFAULT_OPTS["soft"]
 

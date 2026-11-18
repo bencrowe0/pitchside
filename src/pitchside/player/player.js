@@ -367,7 +367,7 @@ export function gridCentres(length, width, step = 1) {
 // team's nearest-player distance, home share dA^4 / (dH^4 + dA^4) on a 0.5 m grid (geometry.smooth_grid): the Voronoi
 // split near the players, softer the further both are. Squared distances squared, no sqrt. pts: [{x, y, home}].
 export const SMOOTH_STEP = 0.5;
-export function smoothGrid(pts, length, width, k = 4) {
+export function smoothGrid(pts, length, width, k = 2) {
   const { xs, ys, nx, ny } = gridCentres(length, width, SMOOTH_STEP);
   const g = new Float64Array(nx * ny);
   const side = (h) => { const q = pts.filter((p) => p.home === h); return [Float64Array.from(q, (p) => p.x), Float64Array.from(q, (p) => p.y)]; };

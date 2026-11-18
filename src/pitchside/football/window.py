@@ -519,7 +519,7 @@ def layer_facts(db, mid: int, frame: int, bl: str, seen_only: bool) -> list[dict
     return out
 
 
-def space_facts(db, mid: int, frame: int, mode: str, project: bool, seen_only: bool, power: float = 4) -> dict | None:
+def space_facts(db, mid: int, frame: int, mode: str, project: bool, seen_only: bool, power: float = 2) -> dict | None:
     """What the space control layer draws at one frame, measured with `geometry.space_shares` from the positions the
     player draws (everyone in the payload, goalkeepers too) and the cleaned vx/vy, which the player's central
     difference equals within 0.01 m/s (velocities move the influence model's zones; with `project`, the Voronoi's
