@@ -626,6 +626,23 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
     option and the clicked player; `&moment=<id>` in the URL until the playhead leaves the frame; lists under Playback
     and on Home (`moment_list`, keys `ch_mnote_`/`btn_m*`); "Export notes to CSV" writes `moments/<source>.csv` beside
     `pitchside.toml` (not committed until Ben says).
+- 2026-11-18, **Ben's first look at phase 4** (all built):
+  - section bars (any segmented control) wrap to a second row instead of scrolling sideways (theme CSS on
+    `stButtonGroup`); the match report's section bar has its own full-width row;
+  - Timeline: the legend sits under the tick labels and names the shading ("<team> had the ball"), substitutions
+    (dotted line, ▼) and the dashed link; a break in a team's line is crossed by a dashed link, half-time included,
+    with "HT" over the half-time line; a tick that would touch the next (45' twice) is dropped; each goal is a ⚽ on a
+    disc in the scoring team's colour with the score after it;
+  - **caching** (measured per section, first visit to a match after a restart vs warm; warm was always 0.13-0.32 s):
+    the Timeline's chart set its 60-200 shading rectangles with `add_vrect`, which re-validates the layout each call
+    (most of 3.6-8.8 s): shapes are now one list assigned once. Per-match position windows, spell lines and the
+    league's role lines are kept on disk (`R.disk(db, name, build)`, versioned: `positions.WINDOWS_VERSION`,
+    `formation_detect.SPELLS_VERSION`, `LEAGUE_LINES_VERSION`; bump with any change to what they return), and
+    `pitchside cache build` fills them for every match (`football/warm.py`, 23 s for 20 matches). First visits after:
+    Timeline 0.27-0.44 s (was 3.6-8.8), Playback 0.9-2.2 (2.5-5.4), Formations 1.0-3.5 (0.9-4.2, before the league
+    lines went on disk), One figure 0.3 once its PNG exists.
+- Gotcha (18 Nov): plotly's `add_vrect`/`add_vline`/`add_hline`/`add_annotation` re-validate the whole layout per call:
+  for more than a handful, build dicts and assign `fig.layout.shapes` / `fig.layout.annotations` once.
 - Gotcha (18 Nov): a second top-level `def` of the same name silently replaces the first: a new `takeaways._where`
   broke the Playback takeaways. `test_no_module_defines_a_top_level_name_twice` (test_layout) now fails on any.
 - Gotcha (18 Nov): an edit script passed through a bash heredoc turned a backslash-n escape inside a Python string

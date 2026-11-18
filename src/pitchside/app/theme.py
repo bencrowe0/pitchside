@@ -59,6 +59,9 @@ div[data-testid="stVerticalBlock"][class*="border"], [data-testid="stVerticalBlo
   box-shadow: 0 1px 0 rgba(255,255,255,0.03) inset, 0 6px 18px rgba(0,0,0,0.25); }}
 ul.ps-notes {{ margin: 0.1rem 0.4rem 0.3rem; padding-left: 1rem; font-size: 0.92rem; color: #c3c9d6; }}
 ul.ps-notes li {{ margin: 0.1rem 0; }}
+/* segmented controls (section bars, options) wrap onto a second row instead of scrolling sideways, so every choice
+   can be clicked without scrolling (Ben, 18 Nov) */
+div[data-testid="stButtonGroup"] > div {{ flex-wrap: wrap; overflow-x: visible; row-gap: 0.25rem; }}
 ul.ps-notes li::marker {{ color: {ACCENT}; }}
 ul.ps-notes .ps-lead {{ color: {MUTED}; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.8rem;
                         font-weight: 600; margin-right: 0.15rem; }}

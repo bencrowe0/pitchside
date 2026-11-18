@@ -149,6 +149,11 @@ PHASES = [
         "Saved moments: ☆ (or S) under the pitch saves the frame with its layers, options and clicked player. Stars on "
         "the strip, a list under the player and on Home with notes, Open (exactly as saved) and Delete; the URL "
         "bookmarks it; export the notes to CSV.",
+        "After your first look (18 Nov): section bars wrap instead of scrolling; the Timeline's legend explains the "
+        "shading (who had the ball), the dotted lines (substitutions) and a dashed link across each gap; goals sit on "
+        "the scoring team's colour with the score; no overlapping minute labels. First visits to a match are faster "
+        "(Timeline under half a second, Playback about 1-2 s): per-match tables are kept on disk and `pitchside cache "
+        "build` prepares them.",
         "Already built in the reports: formations and shape per phase, back line and length vs the league, time "
         "without the ball by phase.",
     ]),

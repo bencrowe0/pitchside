@@ -38,6 +38,13 @@ def cmd_cache(args) -> int:
         if args.action == "build":
             t = time.perf_counter()
             src.build_cache(lambda msg, frac: print(f"  [{name}] {frac:4.0%} {msg}", flush=True))
+            if "match_ids" in dir(src):           # tracking sources: the reports' per-match tables too (football/warm.py)
+                from pitchside.core.db import Database
+                from pitchside.football import report as R
+                from pitchside.football.warm import warm
+                db = Database(src)
+                if R.supported(db):
+                    warm(db, lambda msg, frac: print(f"  [{name}] {frac:4.0%} {msg}", flush=True))
             print(f"{name}: built in {time.perf_counter() - t:.1f} s, {_mb(c.size_bytes())} in {c.dir}")
         elif args.action == "status":
             built = c.dir.exists()

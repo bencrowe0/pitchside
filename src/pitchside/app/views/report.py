@@ -45,7 +45,7 @@ matches = state.query(name, "SELECT match_id, label FROM matches ORDER BY date")
 label = dict(zip(matches.match_id.astype(int), matches.label))
 chosen = next((f.value for f in side_filters if f.column == "match_id"), None)
 default = int(chosen[0]) if chosen else int(matches.match_id.iloc[0])
-c1, c2 = st.columns([2, 3])
+c1, _ = st.columns([2, 3])
 nav.url_subject("match", f"rp_match_{name}", list(label))
 mid = int(c1.selectbox("Match", list(label), format_func=label.get, key=init(f"rp_match_{name}", default,
                                                                                list(label))))
@@ -54,9 +54,8 @@ SECTIONS = ["Overview", PB.SECTION, "Timeline", "In possession", "Out of possess
             "One figure"]
 if PB.bookmarked(db, mid):          # a bookmark or back/forward to a moment opens on Playback
     st.session_state[f"rp_view_{name}"] = PB.SECTION
-with c2:
-    st.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
-    sec = UI.section("Section", SECTIONS, f"rp_view_{name}")
+# the section bar has its own full-width row (Ben, 18 Nov: "all clickable without having to scroll")
+sec = UI.section("Section", SECTIONS, f"rp_view_{name}")
 if sec != PB.SECTION:
     PB.leave()
 
@@ -169,9 +168,8 @@ elif sec == "Timeline":
         pts = FR.timeline(db, mid, measure, int(bin_s), with_ball)
         d = M.sample(t, with_ball)
         means = {tid: float(d[d.team_id == tid][measure].mean()) for tid in (m.home_id, m.away_id)}
-        sub = (f"{what}, {sample}, mean per {bin_names[int(bin_s)]} | dashed: each team's match mean | shading: who "
-               f"had the ball | ▼ substitutions | gaps: under {M.MIN_BIN_SAMPLES // M.PER_SECOND} s of play in the "
-               f"bin; hollow: mostly estimated positions")
+        sub = (f"{what}, {sample}, mean per {bin_names[int(bin_s)]} | flat dashed lines: each team's match mean | "
+               f"hollow points: mostly estimated positions | ⚽ on the scoring team's colour, with the score")
         chart(MC.timeline(pts, goals, ch, ax, m.home_id, m.away_id, m.home, m.away, col, title, sub, ytitle,
                           means=means, possession=poss, match_id=mid), f"tl_{measure}_{bin_s}_{ball}",
               notes=TK.timeline(t, measure, {m.home_id: m.home, m.away_id: m.away}, M.league_matches(db, with_ball),

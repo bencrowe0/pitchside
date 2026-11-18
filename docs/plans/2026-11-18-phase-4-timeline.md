@@ -55,6 +55,9 @@ player's whole `opts` plus the selected player, so a reopened moment draws what 
 | 10 | ☆ in the player (`save` trigger) and a "saved" marker type on the strip | 40 min | done | 8dd0dd6 |
 | 11 | Lists: this match's under Playback, all on Home; notes, delete, export CSV | 35 min | done | 8dd0dd6 |
 | 12 | Browser look, docs, toolkit, suite, commit (C3) | 30 min | done | afb952f |
+| 12.1 | C3 round 1: section bar in one view (own row, wraps) | 10 min | done | |
+| 12.2 | C3 round 1: Timeline axis labels, dashed links across gaps, goals in team colour with score, legend for shading and subs | 30 min | done | |
+| 12.3 | C3 round 1: match report caching, measured per section first | 45 min | doing | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
 - **Timebox:** in Claude's working time; the script weights progress by it.
@@ -361,6 +364,14 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
   both ways in the takeaways ("down their right (down the left as they attack)") · `entry_zones` builds its zones on
   the +x final third, and the team's own entries chart beside it is drawn the same way; a turned copy would need a
   second zone layout · reverse: rotate x1, y1 by 180° and give `entry_zones` a defending layout.
+- 2026-11-18 · C3 round 1 (Ben's look: "make it so all these are clickable without having to scroll"; axis labels
+  overlapping; "if there's a gap, connect with dashed line"; what the shading and dotted lines are; goals don't show
+  the team; "improve caching, especially on match report page") · sub-tasks 12.1-12.3 · reverse: per sub-task.
+- 2026-11-18 · Dashed links cross every break, half-time included · Ben's words cover any gap; the half-time line and
+  its "HT" label stay, so the dash across it reads as a jump between halves · reverse: skip links where the period
+  changes (`timeline`'s `r.period != prev.period`).
+- 2026-11-18 · Segmented controls wrap everywhere (theme CSS), not only section bars · every segmented control in a
+  narrow column scrolled the same way · reverse: scope the rule to a keyed container around `UI.section`.
 - 2026-11-18 · Red card marks · dropped: A4 found no card events in this source · reverse: add when a source has them.
 
 ## Progress log
@@ -395,6 +406,7 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - 2026-11-18 17:04 · #11 finished — lists under Playback and on Home, notes, delete (checked in browser), CSV export test
 - 2026-11-18 17:04 · #12 started
 - 2026-11-18 17:18 · #12 finished — docs done; suite 258 pass, 1 xfail, 1 timing outlier (passed alone); afb952f
+- 2026-11-18 17:29 · #12.3 started — 12.1 and 12.2 built first (logged with this); timing all sections cold and warm
 
 ## Findings
 
@@ -458,6 +470,19 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
   report's Shots warm rerun at 2.03 s (bar 2.0). Measured alone: 0.15-0.21 s over five reruns (Out of possession
   0.20-0.28 s), and the test passed when run again by itself (78 s). One slow rerun inside an 8-minute suite, not a
   regression; phase 4 adds nothing to the Shots section.
+
+- 18 Nov, 12.3 (AppTest, three matches not yet visited in the process; seconds): warm reruns were all 0.13-0.32,
+  so "slow" is the first visit to a section for a match. Cold: Overview 0.8-4.9, Playback 2.5-5.4, Timeline 3.6-8.8,
+  In possession 1.1-1.6, Out of possession 0.4-0.6, Formations 0.9-4.2, Shots 0.2-0.7, Player focus 0.7-1.0, One
+  figure 1.9-8.1 (a matplotlib PNG, kept on disk after its first draw).
+- 18 Nov, 12.3, profiled: the Timeline's cold cost was plotly, not data: `add_vrect` per possession bin (60-200 of
+  them) re-validates the layout every call, 16.8 of 19.0 s under the profiler. Shapes and annotations are now built as
+  lists and assigned once: Timeline cold 19.0 -> 2.4 s under the profiler. Playback's was `window.players`: the
+  match's position windows (1.9 s) and spell lines (1.1 s), memoised in-process only, so recomputed after every
+  server restart. Both now kept on disk per match (`R.disk`, versioned; equal to a fresh build: test), and
+  `pitchside cache build` fills them for every match (`football/warm.py`), with the shape measures and their summary.
+- 18 Nov, 12.3: One figure's PNG isn't warmed: its disk path is the app's (`state.figure`), and writing it from the
+  football layer would be a second way to the same file. It is drawn once per match and kept.
 
 ## Parked
 

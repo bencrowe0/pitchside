@@ -187,9 +187,10 @@ def test_the_timeline_chart_breaks_at_gaps_and_points_play_from_their_frame(cup)
     assert len(ch) >= 1 and ch.text.str.contains("change").all()
     fig = MC.timeline(pts, goals, ch, M.axis(halves), m.home_id, m.away_id, m.home, m.away,
                       {m.home_id: "#00BBFF", m.away_id: "#EE7733"}, "t", "s", "m", match_id=MID)
-    lines = [tr for tr in fig.data if tr.mode == "lines+markers"]
-    assert len(lines) == 2
-    for tr, tid in zip(lines, (m.home_id, m.away_id)):
+    lines = [tr for tr in fig.data if tr.mode == "lines+markers" and tr.name in (m.home, m.away)]
+    dashed = [tr for tr in fig.data if tr.mode == "lines" and tr.line.dash == "dash" and tr.x[0] is not None]
+    assert len(lines) == 2 and len(dashed) == 2
+    for tr, tid, dash in zip(lines, (m.home_id, m.away_id), dashed):
         drawn = pts[(pts.team_id == tid) & pts.drawn]
         cds = [c for c in tr.customdata if c is not None]
         assert len(cds) == len(drawn) and {tuple(c[:4]) for c in cds} == {("none", 0, "from", MID)}
@@ -202,7 +203,25 @@ def test_the_timeline_chart_breaks_at_gaps_and_points_play_from_their_frame(cup)
             if a is not None and b is not None:
                 assert b == (a[0], a[1] + 1), (a, b)
         assert sum(x is None for x in tr.x) >= 1
-    assert sum(tr.text == ("⚽",) for tr in fig.data) == goals.x.notna().sum()
+        # Ben, 18 Nov: every break is crossed by a dashed link from the last point before it to the first after it
+        breaks = [(tr.x[i - 1], tr.x[i + 1]) for i, x in enumerate(tr.x) if x is None]
+        links = [(dash.x[i], dash.x[i + 1]) for i in range(0, len(dash.x), 3)]
+        assert breaks == links
+    goal_marks = [tr for tr in fig.data if tr.text == ("⚽",)]
+    assert len(goal_marks) == goals.x.notna().sum()
+    # each goal on a disc in the scoring team's colour, the score after it
+    g = goals.dropna(subset=["x"]).sort_values("x")
+    colour = {m.home_id: "#00BBFF", m.away_id: "#EE7733"}
+    assert [tr.marker.color for tr in goal_marks] == [colour[int(t)] for t in g.team_id]
+    h = (g.team_id == m.home_id).cumsum()
+    a = (g.team_id == m.away_id).cumsum()
+    scores = [ann.text for ann in fig.layout.annotations if ann.text.startswith("<b>")]
+    assert scores == [f"<b>{x}-{y}</b>" for x, y in zip(h, a)]
+    # the legend explains the shading and the dotted lines; no two x-axis labels touch
+    names = {tr.name for tr in fig.data if tr.name}
+    assert {f"{m.home} had the ball (shading)", "substitution"} <= names
+    ticks = list(fig.layout.xaxis.tickvals)
+    assert all(b - a >= 6 for a, b in zip(ticks, ticks[1:]))
 
 
 
@@ -270,3 +289,27 @@ def test_conceded_entries_match_the_match_reports_entries(cup):
     out = TK.channels(conc, m.home_id, m.home, 1)
     shares = [int(s.split("% (")[0].rsplit(" ", 1)[1]) for s in out[1].split(": ", 1)[1].split("; ")]
     assert abs(sum(shares) - 100) <= 2 and len(out) == 3 and "#" in out[2]
+
+
+def test_disk_cached_derived_tables_equal_a_fresh_build(cup):
+    """Phase 4 round 1 caching: match windows and spell lines kept on disk (`R.disk`) come back equal to a fresh
+    build, the spells' player lists as lists."""
+    from pitchside.football import formation_detect as FD
+    _, db = cup
+    m = R.info(db, MID)
+    w, fresh = PS.match_windows(db, MID), PS._match_windows(db, MID)
+    pd.testing.assert_frame_equal(w.reset_index(drop=True), fresh.reset_index(drop=True), check_dtype=False)
+    for tid in (m.home_id, m.away_id):
+        (sp, ln), (sp2, ln2) = FD.spell_lines(db, tid, MID), FD._spell_lines(db, tid, MID)
+        assert [list(v) for v in sp.on] == [list(v) for v in sp2.on] and all(isinstance(v, list) for v in sp.off)
+        pd.testing.assert_frame_equal(sp.drop(columns=["on", "off"]), sp2.drop(columns=["on", "off"]),
+                                      check_dtype=False)
+        pd.testing.assert_frame_equal(ln, ln2, check_dtype=False)
+
+
+def test_league_role_lines_on_disk_equal_a_fresh_build(cup):
+    """Round 1 caching: the Formations strips' league, kept on disk, equals a fresh build."""
+    from pitchside.football import formation_detect as FD
+    _, db = cup
+    pd.testing.assert_frame_equal(FD.league_role_lines(db).reset_index(drop=True),
+                                  FD._league_role_lines(db).reset_index(drop=True), check_dtype=False)

@@ -445,8 +445,16 @@ def player_windows(db, player_id: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     return w, fr
 
 
+WINDOWS_VERSION = 1    # bump when match_windows' result changes (its disk cache carries it)
+
+
 @R._memo
 def match_windows(db, mid: int) -> pd.DataFrame:
+    """`_match_windows`, kept on disk per match (`R.disk`)."""
+    return R.disk(db, f"windows/{int(mid)}_v{WINDOWS_VERSION}", lambda: _match_windows(db, mid))
+
+
+def _match_windows(db, mid: int) -> pd.DataFrame:
     """`player_windows`' windows for every outfield player of one match at once (one `match_frames` read, not one
     per player and match: 0.4 s against 27 s for a match's 34 players, 18 Nov), with player_id. Playback's hover
     names a player's role at the moment from it."""

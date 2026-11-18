@@ -62,6 +62,15 @@ def _memo(fn):
     return wrap
 
 
+def disk(db, name: str, build) -> pd.DataFrame:
+    """A derived table kept on disk under the source's cache (`.cache/<source>/<fingerprint>/<name>.parquet`), built
+    once by `build()`: in-process memos are lost on every server restart, so the first visit to a match after one
+    recomputed everything (18 Nov: Playback 2.5-5.4 s, Timeline 3.6-8.8 s cold). `name` must carry a version that is
+    bumped whenever the code behind `build` changes what it returns; the fingerprint covers the data."""
+    path = db.source.cache.build(name, lambda tmp: build().to_parquet(tmp, index=False))
+    return pd.read_parquet(path)
+
+
 def supported(db) -> bool:
     if not db.has_view("events"):
         return False

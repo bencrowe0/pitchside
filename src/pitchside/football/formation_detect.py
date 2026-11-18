@@ -586,8 +586,29 @@ def _pair(new: list, gone: list, spot_new: dict, spot_gone: dict) -> dict:
     return {a: out.get(a) for a in new}
 
 
+SPELLS_VERSION = 1     # bump when spell_lines' result changes (its disk cache carries it)
+
+
 @R._memo
 def spell_lines(db, team_id: int, mid: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """`_spell_lines`, kept on disk per team and match (`R.disk`): the spells table's player lists come back as
+    lists."""
+    built = {}
+
+    def part(i):
+        if not built:
+            built["v"] = _spell_lines(db, team_id, mid)
+        return built["v"][i]
+    key = f"spells/{int(mid)}_{int(team_id)}_v{SPELLS_VERSION}"
+    sp = R.disk(db, f"{key}_spells", lambda: part(0))
+    lines = R.disk(db, f"{key}_lines", lambda: part(1))
+    for c in ("on", "off"):
+        if c in sp.columns:
+            sp[c] = [[int(x) for x in v] if v is not None else [] for v in sp[c]]
+    return sp, lines
+
+
+def _spell_lines(db, team_id: int, mid: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Each outfield player's line (1 = back line) in every spell of match `mid`, with the ball and without.
 
     Spell 0 (the starting eleven) uses the match's shape (`player_lines`), so Playback agrees with the Formations
@@ -673,11 +694,19 @@ def role_lines(shapes: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["key", "back_line", "length", "front"])
 
 
+LEAGUE_LINES_VERSION = 1   # bump when role_shapes/role_lines change what they return (the disk cache carries it)
+
+
 @R._memo
 def league_role_lines(db) -> pd.DataFrame:
-    """`role_lines` for every team over all its matches (team_id, key, back_line, length)."""
+    """`role_lines` for every team over all its matches (team_id, key, back_line, length), kept on disk (`R.disk`):
+    the Formations strips' league took ~5 s on the first visit after each restart (18 Nov)."""
+    return R.disk(db, f"formations/league_role_lines_v{LEAGUE_LINES_VERSION}", lambda: _league_role_lines(db))
+
+
+def _league_role_lines(db) -> pd.DataFrame:
     out = []
-    for tid in db.df("SELECT DISTINCT team_id FROM lineups").team_id:
+    for tid in db.df("SELECT DISTINCT team_id FROM lineups ORDER BY team_id").team_id:   # DuckDB: no order otherwise
         mids = tuple(int(m) for m in db.df(f"SELECT DISTINCT match_id FROM lineups WHERE team_id = {int(tid)}")
                      .match_id)
         sh, _, _ = role_shapes(db, int(tid), mids)

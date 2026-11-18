@@ -639,29 +639,42 @@ def entry_zones(passes: pd.DataFrame, carries: pd.DataFrame, colour: str, title:
 def timeline(pts: pd.DataFrame, goals: pd.DataFrame, changes: pd.DataFrame, axis: list[dict], home_id: int,
              away_id: int, home: str, away: str, colours: dict, title: str, sub: str, ytitle: str,
              means: dict | None = None, possession: pd.DataFrame | None = None, match_id: int | None = None,
-             height: int = 360) -> go.Figure:
-    """One measure over match time, a line per team (`timeline` contract). Bins with too few samples are gaps (the
-    line breaks, never joins across); mostly-estimated bins are hollow. Points carry ("none", 0, "from", match,
-    frame): a click offers playing from the bin's first frame. `goals` need an `x` column (minutes on this axis),
-    `changes` (substitutions) are dotted lines in the team's colour; `means` (team -> value) a dashed line each;
-    `possession` (x0, x1, team_id) shades who had the ball, faintly."""
+             height: int = 380) -> go.Figure:
+    """One measure over match time, a line per team (`timeline` contract). A bin with too few samples isn't drawn,
+    and the line crosses it dashed (Ben, 18 Nov: "if there's a gap, connect with dashed line"), so a stretch with no
+    reading never looks like one; mostly-estimated bins are hollow. Points carry ("none", 0, "from", match, frame): a
+    click offers playing from the bin's first frame. `goals` need an `x` column (minutes on this axis): a ⚽ on a disc in
+    the scoring team's colour with the score after it. `changes` (substitutions): a dotted line and ▼ in the team's
+    colour; `means` (team -> value) a dashed line each; `possession` (x0, x1, team_id) shades who had the ball. The
+    legend names each of these (Ben asked what the shading and the dotted lines were)."""
     fig = go.Figure()
+    # shapes and annotations are collected and set once at the end: plotly's add_vrect/add_vline re-validate the
+    # whole layout on every call, which took ~8 s for a match's 60-200 possession bins (18 Nov, cold Timeline)
+    shapes, notes = [], []
+
+    def vline(x, colour, dash):
+        shapes.append(dict(type="line", xref="x", yref="paper", x0=x, x1=x, y0=0, y1=1,
+                           line=dict(color=colour, width=1.4 if dash == "dot" and colour != MUTED else 1, dash=dash)))
     if possession is not None:
         for r in possession.itertuples():
-            fig.add_vrect(x0=r.x0, x1=r.x1, fillcolor=faded(colours[int(r.team_id)], 0.07), line_width=0, layer="below")
+            shapes.append(dict(type="rect", xref="x", yref="paper", x0=r.x0, x1=r.x1, y0=0, y1=1, line_width=0,
+                               fillcolor=faded(colours[int(r.team_id)], 0.08), layer="below"))
     for a in axis[1:]:
-        fig.add_vline(x=a["x0"], line=dict(color=MUTED, width=1, dash="dot"))
+        vline(a["x0"], MUTED, "dot")
+        notes.append(dict(x=a["x0"], y=1.0, xref="x", yref="paper", text="HT", showarrow=False, yanchor="bottom",
+                          font=dict(size=11, color=MUTED)))
     for tid, nm in ((home_id, home), (away_id, away)):
-        d = pts[pts.team_id == tid].sort_values("x")
+        d = pts[(pts.team_id == tid) & pts.drawn].sort_values("x")
         c = colours[tid]
-        # a gap wherever a bin isn't drawn, or the next bin isn't the next one in the same half
+        # solid between neighbouring bins of one half; a dashed link across anything else (an undrawn bin, a stretch
+        # with no play, half-time)
         xs, ys, cd, hv, hollow = [], [], [], [], []
+        dx, dy = [], []
         prev = None
         for r in d.itertuples():
-            if not r.drawn:          # the break comes from the bin numbers below: never join across this one
-                continue
             if prev is not None and (r.period != prev.period or r.bin != prev.bin + 1):
                 xs.append(None); ys.append(None); cd.append(None); hv.append(""); hollow.append(False)  # noqa: E702
+                dx += [prev.x, r.x, None]; dy += [prev.value, r.value, None]  # noqa: E702
             xs.append(r.x); ys.append(r.value)  # noqa: E702
             cd.append(["none", 0, "from", int(match_id) if match_id is not None else 0, int(r.frame)])
             hv.append(f"{nm}: {r.value:+.1f} m, {r.samples / 2:.0f} s of play, {100 * r.seen:.0f}% of positions seen"
@@ -669,41 +682,74 @@ def timeline(pts: pd.DataFrame, goals: pd.DataFrame, changes: pd.DataFrame, axis
                       + (PLAY_HINT.replace("this moment", "from here") if match_id is not None else ""))
             hollow.append(bool(r.hollow))
             prev = r
+        if dx:
+            fig.add_trace(go.Scatter(x=dx, y=dy, mode="lines", line=dict(color=faded(c, 0.75), width=1.4, dash="dash"),
+                                     hoverinfo="skip", showlegend=False, connectgaps=False))
         fig.add_trace(go.Scatter(
             x=xs, y=ys, mode="lines+markers", name=nm, line=dict(color=c, width=2.2), connectgaps=False,
             marker=dict(size=7, color=[BG if h else c for h in hollow], line=dict(color=c, width=1.6),
                         symbol="circle"),
             customdata=cd, hovertext=hv, hoverinfo="text"))
         if means and means.get(tid) is not None and pd.notna(means[tid]):
-            fig.add_hline(y=means[tid], line=dict(color=faded(c, 0.7), width=1.2, dash="dash"))
+            shapes.append(dict(type="line", xref="paper", yref="y", x0=0, x1=1, y0=means[tid], y1=means[tid],
+                               line=dict(color=faded(c, 0.7), width=1.2, dash="dash")))
     for r in changes.itertuples():
         c = colours[int(r.team_id)]
-        fig.add_vline(x=r.x, line=dict(color=faded(c, 0.8), width=1.4, dash="dot"))
+        vline(r.x, faded(c, 0.8), "dot")
         fig.add_trace(go.Scatter(x=[r.x], y=[0], yaxis="y2", mode="markers", marker=dict(symbol="triangle-down",
                                  size=9, color=c), hovertext=[r.text], hoverinfo="text", showlegend=False))
-    for g in goals.itertuples():
-        if pd.isna(getattr(g, "x", np.nan)):
-            continue
+    score = {home_id: 0, away_id: 0}
+    for g in goals.dropna(subset=["x"]).sort_values("x").itertuples():
+        tid = int(g.team_id)
+        score[tid] = score.get(tid, 0) + 1
+        sc = f"{score[home_id]}-{score[away_id]}"
         who = "own goal" if g.own_goal else label(g.number, g.player) if isinstance(g.player, str) else "goal"
         mo = ["player", int(g.player_id)] if pd.notna(g.player_id) else ["none", 0]
         if match_id is not None:
             eid = getattr(g, "event_id", None)
-            mo += ["event", int(match_id), eid] if isinstance(eid, str) and eid else                 ["frame", int(match_id), int(g.frame)] if pd.notna(getattr(g, "frame", None)) else []
-        fig.add_trace(go.Scatter(x=[g.x], y=[1], yaxis="y2", mode="text", text=["⚽"], textfont=dict(size=12),
-                                 customdata=[mo], hovertext=_hinted([f"{who} {int(g.minute)}'"], [mo]),
-                                 hoverinfo="text", showlegend=False))
-    ticks, text = [], []
+            mo += (["event", int(match_id), eid] if isinstance(eid, str) and eid else
+                   ["frame", int(match_id), int(g.frame)] if pd.notna(getattr(g, "frame", None)) else [])
+        text = f"{home if tid == home_id else away} goal, {sc}: {who} {int(g.minute)}'"
+        fig.add_trace(go.Scatter(
+            x=[g.x], y=[1], yaxis="y2", mode="markers+text", text=["⚽"], textposition="middle center",
+            textfont=dict(size=11), marker=dict(size=19, color=colours[tid], line=dict(color=BG, width=1)),
+            customdata=[mo], hovertext=_hinted([text], [mo]), hoverinfo="text", showlegend=False))
+        notes.append(dict(x=g.x, y=1, xref="x", yref="y2", text=f"<b>{sc}</b>", showarrow=False, xanchor="left",
+                          xshift=11, font=dict(size=11, color=colours[tid])))
+    # what the marks mean, in the legend (entries with no data)
+    for tid, nm in ((home_id, home), (away_id, away)):
+        fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=f"{nm} had the ball (shading)",
+                                 marker=dict(symbol="square", size=12, color=faded(colours[tid], 0.35))))
+    fig.add_trace(go.Scatter(x=[None], y=[None], mode="lines+markers", name="substitution",
+                             line=dict(color=MUTED, dash="dot", width=1.4),
+                             marker=dict(symbol="triangle-down", size=9, color=MUTED)))
+    fig.add_trace(go.Scatter(x=[None], y=[None], mode="lines", name="across a gap (under 10 s of play)",
+                             line=dict(color=MUTED, dash="dash", width=1.4)))
+    # ticks every 15 minutes of match clock in each half; where two would touch (45' at the end of the first half
+    # and 45' at the start of the second, Ben, 18 Nov) the later one stays
+    ticks = []
     for a in axis:
         m0 = int(np.ceil(a["clock0"] / 15 - 1e-9)) * 15
         for mm in range(m0, int(a["clock0"] + (a["x1"] - a["x0"])) + 1, 15):
-            ticks.append(a["x0"] + mm - a["clock0"]); text.append(f"{mm}'")  # noqa: E702
+            ticks.append((a["x0"] + mm - a["clock0"], f"{mm}'"))
+    kept = []
+    for x, s in sorted(ticks):
+        if kept and x - kept[-1][0] < 6:
+            kept.pop()
+        kept.append((x, s))
     x1 = max([a["x1"] for a in axis] or [90])
-    fig.update_xaxes(range=[0, x1 + 1], tickvals=ticks, ticktext=text, showgrid=False, color=MUTED, title="",
-                     fixedrange=True)
+    fig.update_xaxes(range=[0, x1 + 1], tickvals=[k[0] for k in kept], ticktext=[k[1] for k in kept],
+                     showgrid=False, color=MUTED, title="", fixedrange=True)
     fig.update_yaxes(showgrid=True, gridcolor="#2a3142", color=MUTED, title=ytitle, fixedrange=True,
                      zeroline=True, zerolinecolor=MUTED)
     fig.update_layout(yaxis2=dict(overlaying="y", range=[-0.2, 1.15], visible=False, fixedrange=True))
-    return base_layout(fig, title, sub, height=height, legend=True)
+    fig.layout.shapes = shapes            # assigned, not update_layout(shapes=): that merges by position (16 Nov)
+    fig.layout.annotations = notes
+    fig = base_layout(fig, title, sub, height=height, legend=True)
+    # the legend under the tick labels, not on them (Ben, 18 Nov: labels overlapped)
+    fig.update_layout(legend=dict(orientation="h", yanchor="top", y=-0.1, x=0.5, xanchor="center", font=dict(size=12)),
+                      margin=dict(b=90))
+    return fig
 
 
 # every chart above is a pure function of its frames and options: remember built figures (pitch.figcache)
