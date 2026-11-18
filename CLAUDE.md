@@ -598,4 +598,40 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   inside an HTML tag or an open `<span>`. Views are compile-checked in `tests/test_layout.py` (a stray newline in an
   f-string once broke the whole match report).
 
+- 2026-11-18, **phase 4 built** (Ben: "Plan it now", then `/proceed`; plan `docs/plans/2026-11-18-phase-4-timeline.md`):
+  - **`football/measures.py`**: each team's back line (four deepest; back-line roles in the frame's spell), block
+    length and width, twice a second (every 5th frame from each half's start), in-play frames only, disk-cached per
+    match (`measures/<mid>_v<VERSION>`) and as a league summary per match, team and context key. Built with
+    `geometry.back_line`/`block` on `positions.match_frames`, so the Timeline equals `window.layer_facts` at every
+    sampled frame (`test_the_timeline_is_what_playback_draws`, 50 frames, exact). 0.9 s a match warm, 36 s the league
+    cold. Bump `measures.VERSION` when a definition changes;
+  - **Timeline** (match report section after Playback): `FR.timeline` -> `MC.timeline`, bins of 30 s-5 min (`rp_tl_`
+    keys), a gap under `MIN_BIN_SAMPLES` (10 s), hollow under `HOLLOW_SEEN`; the halves sit side by side
+    (`measures.x_offsets`: the second half starts after the first half's added time). Points carry `("none", 0, "from",
+    match, frame)`: `nav.moment_of` reads "from", and "Play from here" plays from that frame with no lead-in;
+  - **"without the ball" = `measures.sample`**: not in possession *and* a SkillCorner defending phase. Possession alone
+    counted a team's own dead-ball corners (bins at +34 m). Takeaways and their league (`league_matches`) use it too;
+    the Formations strip's "Out of possession" keys stay possession-based;
+  - **R2 failed** (with Ben): the roles back line averaged over the Timeline's samples is within 0.5 m of the
+    Formations strip's in 56% of match x key cells (bar 90%), max 4.7 m, high block worst; `test_r2_roles_bar` is a
+    strict xfail and a guard holds today's gap;
+  - **Formations strip**: "Back line" switch (`<wkey>bldef`), roles (default: A6 found no clear winner) or four deepest
+    (`measures.team_lines`/`league_lines`, the Timeline's own samples);
+  - **opponents' entries** (team report, Out of possession): `FR.conceded_entries` (every match, by the defending
+    team; equal to the other team's entries exactly), lanes by the box lines (`FR.LANES`), `TK.channels` with Wilson
+    90% ranges and a league rank; drawn as the opponents attack;
+  - **saved moments**: `saved.py` page "moments" (id, source, match, period, frame, the player's whole `opts`, the
+    clicked player, note, title, created); ☆ or S in the player sends the `save` trigger; strip type "saved" (stars,
+    chip ticks itself after a save, a jump lands exactly on the frame); `playback_ui.reopen`/`moment_state` set every
+    option and the clicked player; `&moment=<id>` in the URL until the playhead leaves the frame; lists under Playback
+    and on Home (`moment_list`, keys `ch_mnote_`/`btn_m*`); "Export notes to CSV" writes `moments/<source>.csv` beside
+    `pitchside.toml` (not committed until Ben says).
+- Gotcha (18 Nov): a second top-level `def` of the same name silently replaces the first: a new `takeaways._where`
+  broke the Playback takeaways. `test_no_module_defines_a_top_level_name_twice` (test_layout) now fails on any.
+- Gotcha (18 Nov): an edit script passed through a bash heredoc turned a backslash-n escape inside a Python string
+  into a real line break, three times (saved.py, playback_ui.py, this note). Use Edit for strings with escapes, or
+  write the script to a scratch file with the Write tool.
+- Gotcha (18 Nov): `pitchside-check` (8602) shares `pitchside_saved.json` with Ben's server too: a ☆ pressed while
+  checking writes a moment into his list. Delete it (or restore the file) after checking.
+
 _Tasks for this project go in the football tracker (`../../../TASKS.md`), not here._

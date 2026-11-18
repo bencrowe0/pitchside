@@ -661,6 +661,18 @@ first and the player supports its EDA. Ben decides.
   feedback round.
 
 **Phase 4: match timeline, team page gaps, saved moments**
+- **Status (18 Nov): built, Ben to try (C3).** Plan `docs/plans/2026-11-18-phase-4-timeline.md` (Ben: "Plan it now", then
+  `/proceed`). Departures from below:
+  - measures are spell-aware (Playback's lines after substitutions), so the Timeline equals Playback at every sampled
+    frame (tested exactly); the roles back line differs from the Formations strip's (median 0.39 m, max 4.7 m, high
+    block worst: the strip reads a shape per phase): the R2 bar failed and is with Ben, guarded by a strict xfail;
+  - "without the ball" is a SkillCorner defending phase as well as not in possession (possession alone counted a
+    team's own dead-ball corners: bins at +34 m);
+  - the "four deepest" strip reads the Timeline's samples (equal by construction), the roles strip is unchanged and
+    stays the default (neither definition repeated clearly better between matches);
+  - no red card marks (this source has no card events); the reference line is each team's match mean of what's drawn;
+  - opponents' entries are drawn as they attack, lanes named both ways; saved moments keep every player option and the
+    clicked player, reopen exactly at the frame, and show as stars on the strip.
 - **Already built (not redone):**
   - the team page's Formations section: shapes per phase and ball third, back line and length against the league as
     ranked strips, progressions;

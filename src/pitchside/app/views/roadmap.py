@@ -138,11 +138,17 @@ PHASES = [
         "Ghosts: the same players 1-3 s earlier. The team's typical shape for each phase was built and parked "
         "(18 Nov): it rarely repeated from match to match, so it mostly showed the league's.",
     ]),
-    ("Phase 4: match timeline, team page gaps, saved moments", "Planned", [
-        "Match report Timeline section: each team's line height and block width through the match, goals and "
-        "phases marked; click to play a moment.",
-        "Team report: both back-line definitions side by side; channels opponents progress through.",
-        "Save moments with a note, list them on Home, export them to CSV.",
+    ("Phase 4: match timeline, team page gaps, saved moments", "Built (18 Nov), to try", [
+        "Match report Timeline: each team's back line (back-line roles, re-read after substitutions, or the four "
+        "deepest) and block width through the match, twice a second, in bins of 30 s, 1, 2 or 5 min, without the ball "
+        "(a defending phase) or over all play. Gaps where a bin had under 10 s of play, hollow points where positions "
+        "were mostly estimated; goals, substitutions and who had the ball marked. Click a point to play from it. "
+        "The numbers are exactly what Playback's layers draw at those frames.",
+        "Team report: the Formations strip's back line by the shape's back-line roles or the four deepest; where "
+        "opponents' entries into the final third arrived, by lane, with 90% ranges and a league rank.",
+        "Saved moments: ☆ (or S) under the pitch saves the frame with its layers, options and clicked player. Stars on "
+        "the strip, a list under the player and on Home with notes, Open (exactly as saved) and Delete; the URL "
+        "bookmarks it; export the notes to CSV.",
         "Already built in the reports: formations and shape per phase, back line and length vs the league, time "
         "without the ball by phase.",
     ]),

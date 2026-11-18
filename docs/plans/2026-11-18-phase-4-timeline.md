@@ -29,12 +29,13 @@ player's whole `opts` plus the selected player, so a reopened moment draws what 
 
 ## Handover
 
-- **Now:** C1: plan written, waiting for Ben's yes
-- **Last done:** plan written (18 Nov) from PLAN.md phase 4, phase 3's plan and the code it touches
-- **Next:** on Ben's yes, task 1 (library check, A1-A8)
-- **Uncommitted:** none
-- **Running / locks:** none
-- **Waiting on:** Ben (C1)
+- **Now:** C3: all 12 tasks built; Ben tries phase 4
+- **Last done:** task 12: docs (PLAN.md, CLAUDE.md, README, Roadmap, toolkit), full suite, commit
+- **Next:** Ben's feedback round (C3); push on his yes. Open for Ben: the R2 roles bar (Findings, task 1), Q1 shading,
+  Q3 the moments CSV, the Timeline's default bin width
+- **Uncommitted:** none after the task 12 commit
+- **Running / locks:** none. Ben's own server (8601) still runs the old player code: `pitchside restart` to see phase 4
+- **Waiting on:** Ben (C3)
 
 ---
 
@@ -47,12 +48,12 @@ player's whole `opts` plus the selected player, so a reopened moment draws what 
 | 3 | League summary per team, match and key; R2 agreement with the Formations strip | 30 min | done | 3b81d8d |
 | 4 | Timeline chart and section: bins, gaps, estimated look, marks, click to play | 60 min | done | 3640395 |
 | 5 | Timeline takeaways vs the league | 20 min | done | 3640395 |
-| 6 | Speed, browser look (8602), docs, suite, commit (C2) | 30 min | todo | |
-| 7 | Formations strip: back line by roles or four deepest | 30 min | todo | |
-| 8 | Out of possession: where opponents' entries arrived, by channel, vs the league | 35 min | todo | |
-| 9 | Store, `&moment=` bookmark, reopen with saved opts and player | 40 min | todo | |
-| 10 | ☆ in the player (`save` trigger) and a "saved" marker type on the strip | 40 min | todo | |
-| 11 | Lists: this match's under Playback, all on Home; notes, delete, export CSV | 35 min | todo | |
+| 6 | Speed, browser look (8602), docs, suite, commit (C2) | 30 min | done | 8dd0dd6 |
+| 7 | Formations strip: back line by roles or four deepest | 30 min | done | 8dd0dd6 |
+| 8 | Out of possession: where opponents' entries arrived, by channel, vs the league | 35 min | done | 8dd0dd6 |
+| 9 | Store, `&moment=` bookmark, reopen with saved opts and player | 40 min | done | 8dd0dd6 |
+| 10 | ☆ in the player (`save` trigger) and a "saved" marker type on the strip | 40 min | done | 8dd0dd6 |
+| 11 | Lists: this match's under Playback, all on Home; notes, delete, export CSV | 35 min | done | 8dd0dd6 |
 | 12 | Browser look, docs, toolkit, suite, commit (C3) | 30 min | todo | |
 
 - **Status:** `todo` · `doing` · `done`; `parked — {reason} ({P-ID})`; `split — {why}`; `dropped`.
@@ -323,6 +324,9 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - **Q2** Conceded channels drawn in the defending team's view (its goal on the left, its own left and right) rather
   than the attackers' — Claude's pick (lanes read as "down our left"); Ben can reverse at C3.
 - **Q3** Should `moments/<source>.csv` be committed or gitignored? — Ben; written but not committed until he says.
+- **Q4** (18 Nov, from task 1) R2 roles bar failed: the Timeline's roles back line and the Formations strip's differ by
+  up to 4.7 m (high block). Keep both as they are (each says what it reads), or make the strip read per frame like
+  the Timeline? — Ben at C3; a method change, so not decided here.
 
 ## Decision log
 
@@ -378,6 +382,18 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - 2026-11-18 16:52 · #7 started
 - 2026-11-18 16:54 · #7 paused — code and quick tests done; slow page test waits for the suite run to finish
 - 2026-11-18 16:54 · #8 started — built alongside #7 (logged late)
+- 2026-11-18 17:04 · #6 resumed
+- 2026-11-18 17:04 · #6 finished — browser look 8602: two fixes (defending sample, gap join); R7 0.14 s / 54-70 KB; docs moved to #12
+- 2026-11-18 17:04 · #7 resumed
+- 2026-11-18 17:04 · #7 finished — strip switch roles/deepest, default roles (A6); page test passes; 8dd0dd6
+- 2026-11-18 17:04 · #8 finished — conceded entries = other team's entries exactly (test); lanes, Wilson ranges, league rank; seen in browser; 8dd0dd6
+- 2026-11-18 17:04 · #9 started — built with 10-11 (logged late)
+- 2026-11-18 17:04 · #9 finished — store round-trip, moment_state, &moment= URL; tests pass; 8dd0dd6
+- 2026-11-18 17:04 · #10 started
+- 2026-11-18 17:04 · #10 finished — star + S key + save trigger; saved markers, chip auto-ticks; node and payload tests; save worked in browser
+- 2026-11-18 17:04 · #11 started
+- 2026-11-18 17:04 · #11 finished — lists under Playback and on Home, notes, delete (checked in browser), CSV export test
+- 2026-11-18 17:04 · #12 started
 
 ## Findings
 
@@ -426,6 +442,21 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
   fails on the old code.
 - 18 Nov, task 6, R7 met: Timeline warm rerun 0.138 s (1 min bins), 0.147 s (30 s); charts 54 KB and 70 KB (bars 0.2 s,
   0.2 MB); `test_the_timeline_is_quick_and_light`.
+
+- 18 Nov, task 8 (browser): the conceded-entries card sits in the left half of its row with the right half empty
+  (the next card, time without the ball, is full width). Left for Ben's look (C3): a layout choice, easy either way.
+- 18 Nov, task 10 (browser, 8602): ☆ saved the moment with its options (layers score + camera, no clicked player);
+  the "Saved moments" chip appeared unticked, so the star didn't show: the chip now ticks itself after a save, as
+  the finder's does after a new list. Delete in the list removed it; Ben's `pitchside_state.json` was restored from
+  a copy and the test-only `pitchside_saved.json` removed (it didn't exist before).
+- 18 Nov, task 11: a mid-run full suite (started while tasks 7-9 were being edited) showed 4 failures; three were the
+  edits in flight, one was real: a new `takeaways._where` replaced the existing one and broke the Playback
+  takeaways. Renamed; `test_no_module_defines_a_top_level_name_twice` guards the class (fails on the old code).
+
+- 18 Nov, task 12: full suite 258 passed, 1 xfailed (R2), 1 failed: `test_every_report_section_runs` saw the team
+  report's Shots warm rerun at 2.03 s (bar 2.0). Measured alone: 0.15-0.21 s over five reruns (Out of possession
+  0.20-0.28 s), and the test passed when run again by itself (78 s). One slow rerun inside an 8-minute suite, not a
+  regression; phase 4 adds nothing to the Shots section.
 
 ## Parked
 
