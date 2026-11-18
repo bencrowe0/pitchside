@@ -30,13 +30,12 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** 10.8: round C second part built and checked in the browser; Ben tries it (CC2 = C3, all of phase 3)
-- **Last done:** 10.6 usual-shape ghost and phase on the scoreboard; 10.7 vertical pitch and camera follow
-- **Next:** Ben's try (CC2/C3), fixes first; push on his yes. Open for Ben: the ghost's repeat rule shows a team's
-  own spots in only 21 of 168 team-keys (Findings, 10.6)
-- **Uncommitted:** none (2c499b6, not pushed)
-- **Running / locks:** Ben's pitchside server on 8601 restarted on round C part 2; 8602 stopped
-- **Waiting on:** Ben (CC2)
+- **Now:** plan finished. Ben signed phase 3 off (18 Nov: "push and close it")
+- **Last done:** 10.8.2 usual-shape layer removed (parked P-phase-3-overlays-2); layer chips in groups
+- **Next:** none here; phase 4 gets its own plan (PLAN.md "Phase 4")
+- **Uncommitted:** none; everything pushed 18 Nov
+- **Running / locks:** none
+- **Waiting on:** nothing
 
 ---
 

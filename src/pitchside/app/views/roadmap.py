@@ -78,7 +78,7 @@ PHASES = [
         "Ideas that need more data (other leagues, seasons, xG): docs/report-ideas.md.",
         "Not yet: zone-to-zone pass flows, line height and block length per phase (phase 4's measures).",
     ]),
-    ("Phase 2: pitch view and playback", "Built (17 Nov), to try", [
+    ("Phase 2: pitch view and playback", "Built (17 Nov)", [
         "Playback, a section of the match report (built 17 Nov; its own page until your first look): pick a "
         "half, or type a match time. "
         "Broadcast replays and camera cuts (a quarter of the frames have no tracking) are named on the pitch, not "
@@ -106,7 +106,7 @@ PHASES = [
         "replays; go to a match time; replay.",
         "The URL holds the moment, so the back button and bookmarks work.",
     ]),
-    ("Phase 3: overlays and ghosts", "Round B built, to try", [
+    ("Phase 3: overlays and ghosts", "Built (18 Nov)", [
         "Built 17 Nov, to try (round A): a Layers row in the player. Trails (2, 3 or 5 s), velocity arrows, block "
         "outline, formation lines (this match's shape, as the Formations section reads it), back line (four deepest "
         "or back-line roles, labelled in metres from halfway), earlier positions (1-3 s), an uncertainty ring round "

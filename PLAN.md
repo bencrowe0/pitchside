@@ -592,6 +592,9 @@ first and the player supports its EDA. Ben decides.
   heading, a clicked player pinned until clicked again, layer chips in groups. The **typical-shape ghost** below was
   built and removed (Ben: "remove the usual shape layer for now"): a team's own spots repeated in only 21 of 168
   team-keys, so it mostly showed the league's spots for the team's roles (parked: P-phase-3-overlays-2).
+- **Status (18 Nov): phase 3 done.** Ben signed it off after his look at round C part 2 ("push and close it").
+  Not built from the list below: the typical-shape ghost (parked) and its takeaway; marks at flagged jumps
+  (nothing visible there); cones for all 22 (one player). Next: phase 4.
 - **Library check first:**
   - PitchAura (vision cones, Voronoi, pitch control; one release, closed source);
   - `ssac26_visual_exploratory_behavior` (vision maps from pose, fits the two pose matches);
