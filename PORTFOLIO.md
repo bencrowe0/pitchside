@@ -24,5 +24,7 @@ filtered list becomes a playlist, and each player's key moments in a match as hi
 playback pitch (Nov 2026): trails, velocity, block outline, formation lines re-read after substitutions, back line,
 space control (Voronoi, a smooth nearest-distance surface, Fernández & Bornn's influence model), facing from body pose
 or a calibrated estimate, vision cones (Wide Open Gazes' field of view), and the clicked player's body pose moving
-beside the pitch; every measure computed in Python and JavaScript and tested to agree. A typical-shape ghost, team
-measures over time and clip export are planned (PLAN.md).
+beside the pitch, a scoreboard with each team's phase of play, a vertical pitch and a camera that zooms in and follows
+the ball or a clicked player; every measure computed in Python and JavaScript and tested to agree. Team measures over
+time and clip export are planned (PLAN.md); a typical-shape ghost was built and parked (it mostly showed the league's
+role spots).
