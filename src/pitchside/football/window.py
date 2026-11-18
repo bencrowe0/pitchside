@@ -519,6 +519,37 @@ def layer_facts(db, mid: int, frame: int, bl: str, seen_only: bool) -> list[dict
     return out
 
 
+def space_facts(db, mid: int, frame: int, mode: str, scale: float, project: bool, seen_only: bool) -> dict | None:
+    """What the space control layer draws at one frame, measured with `geometry.space_shares` from the positions the
+    player draws (everyone in the payload, goalkeepers too; 0.5 s ahead by the cleaned vx/vy when `project`, which the
+    player's central difference equals within 0.01 m/s): {mode, names, hidden (players "seen only" hides: then
+    nothing is measured, as nothing is drawn), shares ({"pitch": [home, away], "attack_half": [home, away]}, or
+    None)}. None when the frame has no tracking or isn't inside a half."""
+    from . import geometry as G
+    h = half_of(db, mid, frame)
+    if h is None:
+        return None
+    pos, _ = FR.window(db, mid, frame, frame)
+    if not len(pos):
+        return None
+    m = R.info(db, mid)
+    pl = players(db, mid, h.period).set_index("player_id")
+    pos = pos[pos.player_id.isin(pl.index)].sort_values("player_id")
+    out = {"mode": mode, "names": [m.home, m.away], "hidden": int((pos.seen == 0).sum()) if seen_only else 0,
+           "shares": None}
+    if out["hidden"]:
+        return out
+    x, y = pos.x.to_numpy(float), pos.y.to_numpy(float)
+    if project:
+        v = db.df(f"SELECT player_id, vx, vy FROM positions WHERE match_id = {int(mid)} AND frame = {int(frame)}")
+        v = v.set_index("player_id")
+        x = x + 0.5 * pos.player_id.map(v.vx).fillna(0).to_numpy(float)
+        y = y + 0.5 * pos.player_id.map(v.vy).fillna(0).to_numpy(float)
+    home = (pos.team_id == m.home_id).to_numpy()
+    out["shares"] = G.space_shares(x[home], y[home], x[~home], y[~home], m.length, m.width, h.team_dir(0), mode, scale)
+    return out
+
+
 _EVENT_SQL = """
     SELECT event_id, type, subtype, end_type, start_type, frame_start, frame_end, team_id, player_id,
            start_x, start_y, end_x, end_y, carry, pass_outcome, targeted, received,

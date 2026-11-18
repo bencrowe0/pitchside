@@ -56,7 +56,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9.3 | Opts: space layer and its settings | 20 min | done | 9fecb61 |
 | 9.4 | Draw space control in player.js | 60 min | doing | |
 | 9.5 | Agreement and speed | 30 min | todo | |
-| 9.6 | Takeaways follow space control | 20 min | todo | |
+| 9.6 | Takeaways follow space control | 20 min | doing | |
 | 9.7 | Browser look, docs, full suite, commit (CB) | 30 min | todo | |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
@@ -391,6 +391,8 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 09:46 · #9.3 started
 - 2026-11-18 09:48 · #9.3 finished — space/scale/project/palette opts; clean_opts + check_payload; JS LAYERS + legend note; 71 passed; 9fecb61
 - 2026-11-18 09:48 · #9.4 started
+- 2026-11-18 09:52 · #9.4 paused — drawing written and node-tested; browser look moved to one session after 9.6 (Decision log)
+- 2026-11-18 09:52 · #9.6 started
 
 ## Findings
 

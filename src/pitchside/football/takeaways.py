@@ -325,15 +325,32 @@ def focus_shots(s: pd.DataFrame, pid: int) -> list[str]:
     return [f"Shots: {len(q)}; goals {int((q.outcome == 'goal').sum())}; median {q.distance.median():.0f} m out"]
 
 
-def moment(f: dict, drawn: list[dict] | None = None, layers=(), bl: str = "deepest") -> list[str]:
+def moment(f: dict, drawn: list[dict] | None = None, layers=(), bl: str = "deepest",
+           space: dict | None = None) -> list[str]:
     """Takeaways under the match report's Playback pitch for one frame, from `window.moment`: who has the ball and for how long, the
     defending team's back line against its usual height in this phase, and how many defenders are goal-side.
 
     With layers on the pitch (PLAN.md phase 3), the takeaways give what is drawn (`window.layer_facts`, measured as
     the player measures it): with the back line on, the back line line gives both teams' drawn back lines instead of
-    the frame's deepest line; with the block outline on, a line gives each block's length and width."""
+    the frame's deepest line; with the block outline on, a line gives each block's length and width; with space
+    control on (`window.space_facts`), each team's share of the pitch and of the half it attacks."""
     out = moment_base(f)
-    return _with_layers(out, drawn, layers, bl) if drawn else out
+    out = _with_layers(out, drawn, layers, bl) if drawn else out
+    if "space" in layers and space is not None:
+        out = _with_space(out, space)
+    return out[:MAX]
+
+
+def _with_space(out: list[str], sp: dict) -> list[str]:
+    """`out` with space control's line, second (after who has the ball)."""
+    if sp["shares"] is None:
+        line = f"Space control not drawn: {sp['hidden']} not seen"
+    else:
+        s, (home, away) = sp["shares"], sp["names"]
+        line = (f"Space as drawn ({'Voronoi' if sp['mode'] == 'voronoi' else 'smooth'}): "
+                f"{home} {s['pitch'][0]:.0%} of the pitch, {s['attack_half'][0]:.0%} of {away}’s half; "
+                f"{away} {s['pitch'][1]:.0%} of the pitch, {s['attack_half'][1]:.0%} of {home}’s half")
+    return out[:1] + [line] + out[1:]
 
 
 def _where(v: float) -> str:

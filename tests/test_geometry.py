@@ -620,3 +620,44 @@ def test_takeaways_give_the_drawn_back_line_and_block(cup):
     assert all(t["back_line"] is None and t["length"] is None for t in hidden)
     text = TK.moment(W.moment(db, MID, est), hidden, ["backline"], "deepest")
     assert all((f"{t['hidden']} of {t['outfield']} not seen" in " ".join(text)) for t in hidden if t["hidden"])
+
+
+def test_takeaways_give_the_drawn_space_control(cup):
+    """Round B: with space control on, the takeaways give each team's share of the pitch and of the half it attacks,
+    equal to geometry.space_shares on the frame's positions (everyone, keepers too; 0.5 s ahead by the cleaned velocity
+    when projected); with "seen only" and anyone out of view, the layer isn't drawn and the line says so."""
+    from pitchside.football import frames as FR
+    from pitchside.football import takeaways as TK
+    _, db = cup
+    h = W.halves(db, MID)[2]
+    m = R.info(db, MID)
+    fr = int(db.df(f"SELECT frame FROM frames WHERE match_id = {MID} AND frame BETWEEN {h.first} AND {h.last} "
+                   "AND NOT is_empty ORDER BY frame LIMIT 1 OFFSET 4000").frame.iloc[0])
+    pos, _ = FR.window(db, MID, fr, fr)
+    pos = pos[pos.player_id.isin(W.players(db, MID, 2).player_id)].sort_values("player_id")
+    vel = db.df(f"SELECT player_id, vx, vy FROM positions WHERE match_id = {MID} AND frame = {fr}").set_index("player_id")
+    L, Wd = m.length, m.width
+    f = W.moment(db, MID, fr)
+    for mode, project in (("voronoi", False), ("smooth", False), ("smooth", True)):
+        sp = W.space_facts(db, MID, fr, mode, 2, project, False)
+        x, y = pos.x.to_numpy(float), pos.y.to_numpy(float)
+        if project:
+            x = x + 0.5 * pos.player_id.map(vel.vx).to_numpy(float)
+            y = y + 0.5 * pos.player_id.map(vel.vy).to_numpy(float)
+        home = (pos.team_id == m.home_id).to_numpy()
+        want = G.space_shares(x[home], y[home], x[~home], y[~home], L, Wd, h.team_dir(0), mode, 2)
+        assert sp["shares"]["pitch"] == pytest.approx(want["pitch"])
+        assert sp["shares"]["attack_half"] == pytest.approx(want["attack_half"])
+        text = TK.moment(f, None, ["space"], "deepest", space=sp)
+        line = next(x for x in text if x.startswith("Space as drawn"))
+        assert ("Voronoi" if mode == "voronoi" else "smooth") in line
+        for team, name in ((0, m.home), (1, m.away)):
+            assert f"{name} {want['pitch'][team]:.0%} of the pitch" in line
+            assert f"{want['attack_half'][team]:.0%} of {m.away if team == 0 else m.home}’s half" in line
+        assert len(text) <= TK.MAX
+    assert TK.moment(f, None, ["space"], "deepest", space=None) == TK.moment_base(f)
+    est = 43759                                     # every outfield player estimated (69:35)
+    sp = W.space_facts(db, MID, est, "voronoi", 2, False, True)
+    assert sp["hidden"] > 0 and sp["shares"] is None
+    text = TK.moment(W.moment(db, MID, est), None, ["space"], "deepest", space=sp)
+    assert any(x.startswith("Space control not drawn") and f"{sp['hidden']} not seen" in x for x in text)
