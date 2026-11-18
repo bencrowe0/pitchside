@@ -325,6 +325,85 @@ export function haloRadius(unseen) {
   return { r: Math.min(HALO_MAX, Math.max(0, unseen)), dashed: false };
 }
 
+// -- space control (round B): football/geometry.py's voronoi_cells, grid_centres and control_grid, the same arithmetic
+// (the tests compare them on real frames). A visual aid from nearest-player distances, nothing fitted on data.
+
+// The part of a convex polygon ([[x, y], ...]) where (p - m) . n <= 0 (Sutherland-Hodgman).
+function clipHalf(poly, mx, my, nx, ny) {
+  const out = [];
+  for (let k = 0; k < poly.length; k++) {
+    const [px, py] = poly[k], [qx, qy] = poly[(k + 1) % poly.length];
+    const fp = (px - mx) * nx + (py - my) * ny, fq = (qx - mx) * nx + (qy - my) * ny;
+    if (fp <= 0) out.push([px, py]);
+    if ((fp <= 0) !== (fq <= 0)) { const t = fp / (fp - fq); out.push([px + t * (qx - px), py + t * (qy - py)]); }
+  }
+  return out;
+}
+
+// Each player's Voronoi cell: the pitch clipped by the bisector with every other player; [] when nothing is left.
+export function voronoiCells(xs, ys, length, width) {
+  return xs.map((_, i) => {
+    let poly = [[-length / 2, -width / 2], [length / 2, -width / 2], [length / 2, width / 2], [-length / 2, width / 2]];
+    for (let j = 0; j < xs.length && poly.length; j++) {
+      if (j === i) continue;
+      const nx = xs[j] - xs[i], ny = ys[j] - ys[i];
+      if (nx === 0 && ny === 0) continue;
+      poly = clipHalf(poly, (xs[i] + xs[j]) / 2, (ys[i] + ys[j]) / 2, nx, ny);
+    }
+    return poly;
+  });
+}
+
+// The smooth layer's grid: cells of about `step` m tiling the pitch exactly; columns left to right, rows top (high y)
+// to bottom.
+export function gridCentres(length, width, step = 1) {
+  const nx = Math.max(1, Math.floor(length / step + 0.5)), ny = Math.max(1, Math.floor(width / step + 0.5));
+  const xs = Array.from({ length: nx }, (_, c) => -length / 2 + (c + 0.5) * (length / nx));
+  const ys = Array.from({ length: ny }, (_, r) => width / 2 - (r + 0.5) * (width / ny));
+  return { xs, ys, nx, ny };
+}
+
+// The home team's share of each cell (row by row from the top): the logistic of the gap between the away and home
+// nearest-player distances over `scale` m, 0.5 where they're equally near; a team with no one present controls nothing.
+export function controlGrid(hx, hy, ax, ay, length, width, scale) {
+  const { xs, ys, nx, ny } = gridCentres(length, width);
+  const g = new Float64Array(nx * ny);
+  if (!hx.length || !ax.length) return { g: g.fill(hx.length ? 1 : 0), nx, ny };
+  const near = (px, py, x, y) => {             // squared distances, one sqrt per team per cell
+    let m = Infinity;
+    for (let i = 0; i < px.length; i++) { const dx = px[i] - x, dy = py[i] - y, q = dx * dx + dy * dy; if (q < m) m = q; }
+    return Math.sqrt(m);
+  };
+  for (let r = 0; r < ny; r++) {
+    for (let c = 0; c < nx; c++) {
+      g[r * nx + c] = 1 / (1 + Math.exp((near(hx, hy, xs[c], ys[r]) - near(ax, ay, xs[c], ys[r])) / scale));
+    }
+  }
+  return { g, nx, ny };
+}
+
+// Everyone space control draws from at one frame (goalkeepers too), and how many "seen only" hides per team: with any
+// hidden it isn't drawn (space split among a partial set of players is false) and says "incomplete" instead.
+export function spacePlayers(players, dPlayers, seenOnly) {
+  const hidden = [0, 0];
+  if (seenOnly) for (const pl of players) if (!pl.seen) hidden[dPlayers[pl.j].team] += 1;
+  return { pts: players, hidden };
+}
+
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+export const SPACE_ALPHA = 0.5;
+// A cell's colour for home share v: 'teams' fades each team's colour to clear at 0.5; 'bwr' runs blue (home), white
+// (even), red (away) at one alpha. Returns [r, g, b, alpha 0-1].
+export function spaceRGBA(v, palette, teams, bwr) {
+  const t = Math.min(1, Math.abs(v - 0.5) * 2);
+  if (palette === 'bwr') {
+    const [blue, white, red] = bwr.map(rgbOf);
+    return [...mix(white, v >= 0.5 ? blue : red, t), SPACE_ALPHA];
+  }
+  return [...rgbOf(teams[v >= 0.5 ? 0 : 1]), t * SPACE_ALPHA];
+}
+
 // What each layer shows, for the legend under the player (one line per layer that's on).
 export const LAYER_NOTES = {
   trails: (o) => `Trails: the last ${o.trail} s of each player's movement, fading with age.`,
@@ -468,8 +547,16 @@ function build(host, cur) {
   const ghost = select('How far back the earlier positions are', [1, 2, 3], (v) => `${v} s earlier`);
   const bl = select('Which players make the back line', ['deepest', 'roles'],
     (v) => (v === 'deepest' ? 'back line: four deepest' : 'back line: back-line roles'));
+  const space = select('How space control is drawn', ['voronoi', 'smooth'],
+    (v) => (v === 'voronoi' ? 'space: Voronoi' : 'space: smooth'));
+  const scale = select('How soft the smooth layer is: the distance gap that takes a spot from even to about 3 to 1',
+    [1, 2, 4], (v) => `softness ${v} m`);
+  const palette = select('Space control colours', ['teams', 'bwr'],
+    (v) => (v === 'teams' ? 'colours: team' : 'colours: blue/white/red'));
+  const [projectL, project] = check('0.5 s ahead', 'Space control from where the players will be in 0.5 s at their ' +
+    'current velocity');
   const [seenL, seen] = check('Seen only', 'Hide players out of the camera\'s view (estimated positions)');
-  layersRow.append(mk('span', 'ps-label', 'Layers'), lchips, trail, ghost, bl, seenL);
+  layersRow.append(mk('span', 'ps-label', 'Layers'), lchips, trail, ghost, bl, space, scale, palette, projectL, seenL);
 
   const legend = mk('div', 'ps-legend');
   const dot = (cls, fill) => `<svg width="12" height="12" viewBox="0 0 12 12"><circle class="${cls}" cx="6" cy="6" ` +
@@ -482,8 +569,8 @@ function build(host, cur) {
   const notes = mk('div', 'ps-legend ps-notes');          // a line per layer that's on: what it shows
   host.replaceChildren(canvas, strip, bar, optsRow, layersRow, legend, notes);
   const el = { host, canvas, ctx: canvas.getContext('2d'), strip, sctx: strip.getContext('2d'), play, prev, next,
-    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, seen, legend, notes,
-    layout: null, mouse: null, stripMouse: null };
+    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, chips, lchips, trail, ghost, bl, space, scale, palette,
+    project, projectL, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null };
 
   const act = (a) => { const s = cur(); if (s) doAction(s, el, cur, a); };
   play.addEventListener('click', () => act('play'));
@@ -500,9 +587,13 @@ function build(host, cur) {
   const optChanged = () => {
     const s = cur(); s.opts.lead = Number(lead.value); s.opts.stop = stop.checked; s.opts.skip = skip.checked;
     s.opts.flip = flip.checked; s.opts.trail = Number(trail.value); s.opts.ghost = Number(ghost.value);
-    s.opts.bl = bl.value; s.opts.seen_only = seen.checked; sendOpts(s); styleControls(s, el); draw(s, el);
+    s.opts.bl = bl.value; s.opts.seen_only = seen.checked; s.opts.space = space.value;
+    s.opts.scale = Number(scale.value); s.opts.palette = palette.value; s.opts.project = project.checked;
+    sendOpts(s); styleControls(s, el); draw(s, el);
   };
-  for (const c of [lead, stop, skip, flip, trail, ghost, bl, seen]) c.addEventListener('change', optChanged);
+  for (const c of [lead, stop, skip, flip, trail, ghost, bl, space, scale, palette, project, seen]) {
+    c.addEventListener('change', optChanged);
+  }
   chips.addEventListener('click', (e) => {
     const t = e.target.dataset && e.target.dataset.t; if (!t) return;
     const s = cur();
@@ -559,16 +650,21 @@ function styleControls(s, el) {
   el.host.style.setProperty('--ps-accent', st.accent);
   el.host.style.fontFamily = `"${st.font}", "Arial Narrow", sans-serif`;
   el.host.style.color = st.text;
-  for (const b of [el.play, el.prev, el.next, el.back, el.fwd, el.lead, el.trail, el.ghost, el.bl]) {
+  for (const b of [el.play, el.prev, el.next, el.back, el.fwd, el.lead, el.trail, el.ghost, el.bl, el.space, el.scale,
+    el.palette]) {
     b.style.background = st.panel; b.style.color = st.text; b.style.border = `1px solid ${st.border}`;
   }
   el.lead.value = String(s.opts.lead); el.stop.checked = s.opts.stop; el.skip.checked = s.opts.skip;
   el.flip.checked = s.opts.flip; el.seen.checked = s.opts.seen_only;
   el.trail.value = String(s.opts.trail); el.ghost.value = String(s.opts.ghost); el.bl.value = s.opts.bl;
+  el.space.value = s.opts.space; el.scale.value = String(s.opts.scale); el.palette.value = s.opts.palette;
+  el.project.checked = s.opts.project;
   const has = (t) => s.opts.layers.includes(t);
   el.trail.style.display = has('trails') ? '' : 'none';
   el.ghost.style.display = has('ghost') ? '' : 'none';
   el.bl.style.display = has('backline') ? '' : 'none';
+  for (const c of [el.space, el.palette, el.projectL]) c.style.display = has('space') ? '' : 'none';
+  el.scale.style.display = has('space') && s.opts.space === 'smooth' ? '' : 'none';
   const chip = (b, on) => {
     b.style.background = on ? st.panel : 'transparent'; b.style.color = on ? st.text : st.muted;
     b.style.border = `1px solid ${on ? st.accent : st.border}`;
@@ -723,6 +819,7 @@ function drawFrame(s, el) {
   if (!fd) {
     message(ctx, st, L, 'Loading…', 'This part of the half is on its way');
   } else {
+    if (s.opts.layers.includes('space')) drawSpace(s, el, ctx, st, L, fd, fr);    // first: under everything else
     const cam = fd.cam;
     if (cam && s.opts.layers.includes('camera')) {    // the camera's view: a light patch
       ctx.beginPath();
@@ -897,6 +994,57 @@ function drawLayers(s, ctx, st, L, fd, fr) {
     ctx.fillStyle = st.teams[team]; ctx.globalAlpha = 0.95; ctx.textAlign = team === 0 ? 'left' : 'right';
     ctx.textBaseline = 'top'; ctx.font = `600 12px "${st.font}", "Arial Narrow", sans-serif`;
     ctx.fillText(`${d.teams[team]}: team layers incomplete, ${n} not seen`, team === 0 ? 8 : L.w - 8, L.h - 20);
+  }
+  ctx.restore();
+}
+
+// Space control (round B), under the camera patch and every other layer. Voronoi: each player's cell in his colour
+// (an estimated player's at half the alpha), white edges. Smooth: the grid as an image scaled over the pitch with
+// smoothing; the pitch turns round through the transform. With "seen only" and anyone hidden, a label instead.
+function drawSpace(s, el, ctx, st, L, fd, fr) {
+  const d = s.data;
+  if (!fd.players.length) return;
+  const { pts, hidden } = spacePlayers(fd.players, d.players, s.opts.seen_only);
+  if (hidden[0] + hidden[1]) {
+    ctx.save(); ctx.font = `600 12px "${st.font}", "Arial Narrow", sans-serif`; ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic'; ctx.fillStyle = st.muted;
+    ctx.fillText(`Space control incomplete: ${hidden[0] + hidden[1]} not seen`, L.w / 2, L.h - 20);
+    ctx.restore();
+    return;
+  }
+  const at = (pl) => {                         // optionally 0.5 s ahead at his current velocity
+    const v = s.opts.project ? velocityAt(s.store, d, fr, pl.j) : null;
+    return v ? [pl.x + 0.5 * v[0], pl.y + 0.5 * v[1]] : [pl.x, pl.y];
+  };
+  const P = pts.map(at), team = pts.map((pl) => d.players[pl.j].team);
+  ctx.save();
+  if (s.opts.space === 'voronoi') {
+    const cells = voronoiCells(P.map((p) => p[0]), P.map((p) => p[1]), d.length, d.width);
+    cells.forEach((c, i) => {
+      if (c.length < 3) return;
+      ctx.beginPath();
+      c.forEach(([x, y], k) => (k ? ctx.lineTo(L.px(x), L.py(y)) : ctx.moveTo(L.px(x), L.py(y))));
+      ctx.closePath();
+      const [r, g, b] = spaceRGBA(team[i] === 0 ? 1 : 0, s.opts.palette, st.teams, st.bwr);
+      ctx.fillStyle = `rgba(${r},${g},${b},${(pts[i].seen ? 0.24 : 0.12)})`; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+    });
+  } else {
+    const side = (t) => P.filter((_, i) => team[i] === t);
+    const H = side(0), A = side(1);
+    const { g, nx, ny } = controlGrid(H.map((p) => p[0]), H.map((p) => p[1]), A.map((p) => p[0]), A.map((p) => p[1]),
+      d.length, d.width, s.opts.scale);
+    const off = el.spaceCanvas ??= document.createElement('canvas');
+    if (off.width !== nx || off.height !== ny) { off.width = nx; off.height = ny; }
+    const octx = off.getContext('2d'), img = octx.createImageData(nx, ny);
+    for (let i = 0; i < g.length; i++) {
+      const [r, gg, b, a] = spaceRGBA(g[i], s.opts.palette, st.teams, st.bwr);
+      img.data[4 * i] = r; img.data[4 * i + 1] = gg; img.data[4 * i + 2] = b; img.data[4 * i + 3] = Math.round(a * 255);
+    }
+    octx.putImageData(img, 0, 0);
+    ctx.translate(L.px(0), L.py(0)); ctx.scale(L.f, L.f);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(off, (-d.length / 2) * L.k, (-d.width / 2) * L.k, d.length * L.k, d.width * L.k);
   }
   ctx.restore();
 }

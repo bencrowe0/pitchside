@@ -122,7 +122,8 @@ def voronoi_cells(x, y, length: float, width: float) -> list[np.ndarray]:
 def grid_centres(length: float, width: float, step: float = 1.0) -> tuple[np.ndarray, np.ndarray, int, int]:
     """The smooth layer's grid: column centres left to right and row centres top (high y) to bottom, in cells of about
     `step` metres that tile the pitch exactly; and the counts."""
-    nx, ny = max(1, round(length / step)), max(1, round(width / step))
+    # floor(v + 0.5), not round(): Python rounds halves to even, player.js's Math.round up; 104.5 m must agree
+    nx, ny = max(1, int(np.floor(length / step + 0.5))), max(1, int(np.floor(width / step + 0.5)))
     xs = -length / 2 + (np.arange(nx) + 0.5) * (length / nx)
     ys = width / 2 - (np.arange(ny) + 0.5) * (width / ny)
     return xs, ys, nx, ny

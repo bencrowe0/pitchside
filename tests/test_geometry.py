@@ -352,6 +352,53 @@ def test_the_player_allows_as_many_lines_as_any_formation_has():
 
 
 # -- the player's JavaScript, against this side ---------------------------------------------------------------------------
+def test_javascript_space_control_on_made_up_frames():
+    """Round B: player.js's Voronoi covers the pitch once and equals geometry.py's; the smooth grid is 0.5 on the
+    bisector and equals control_grid; "seen only" with anyone hidden makes the layer incomplete; the palettes' ends."""
+    import json
+
+    from test_player import _node
+    rng = np.random.default_rng(3)
+    x, y = rng.uniform(-50, 50, 22).round(2), rng.uniform(-32, 32, 22).round(2)
+    x[0] = 54.0                                    # off the pitch
+    r = _node("""
+const x = %s, y = %s;
+const P = [{team: 0}, {team: 1}, {team: 0, gk: true}];
+console.log(JSON.stringify({
+  cells: m.voronoiCells(x, y, 105, 68),
+  grid: [...m.controlGrid(x.slice(0, 11), y.slice(0, 11), x.slice(11), y.slice(11), 105, 68, 2).g],
+  bis: [...m.controlGrid([-10], [0], [10], [0], 105, 68, 2).g],
+  empty: [...m.controlGrid([], [], [1], [1], 105, 68, 2).g].every((v) => v === 0),
+  centres: m.gridCentres(104.5, 68),
+  seen: m.spacePlayers([{j: 0, seen: 1}, {j: 1, seen: 0}, {j: 2, seen: 0}], P, true).hidden,
+  all: m.spacePlayers([{j: 0, seen: 1}, {j: 1, seen: 0}], P, false).hidden,
+  teams: [m.spaceRGBA(1, 'teams', ['#33BBEE', '#EE7733'], ['#2166AC', '#F7F7F7', '#B2182B']),
+          m.spaceRGBA(0.5, 'teams', ['#33BBEE', '#EE7733'], ['#2166AC', '#F7F7F7', '#B2182B']),
+          m.spaceRGBA(0, 'teams', ['#33BBEE', '#EE7733'], ['#2166AC', '#F7F7F7', '#B2182B'])],
+  bwr: [m.spaceRGBA(1, 'bwr', ['#33BBEE', '#EE7733'], ['#2166AC', '#F7F7F7', '#B2182B']),
+        m.spaceRGBA(0.5, 'bwr', ['#33BBEE', '#EE7733'], ['#2166AC', '#F7F7F7', '#B2182B']),
+        m.spaceRGBA(0, 'bwr', ['#33BBEE', '#EE7733'], ['#2166AC', '#F7F7F7', '#B2182B'])],
+}));
+""" % (json.dumps(x.tolist()), json.dumps(y.tolist())))
+    ours = G.voronoi_cells(x, y, LEN, WID)
+    js = [np.array(c, float).reshape(-1, 2) for c in r["cells"]]
+    assert sum(_poly_area(c) for c in js) == pytest.approx(LEN * WID, abs=1e-6)
+    assert [_poly_area(c) for c in js] == pytest.approx([_poly_area(c) for c in ours], abs=1e-9)
+    g = G.control_grid(x[:11], y[:11], x[11:], y[11:], LEN, WID, 2)
+    assert np.abs(np.array(r["grid"]) - g.ravel()).max() < 1e-12
+    bis = np.array(r["bis"]).reshape(68, 105)
+    assert np.allclose(bis[:, 52], 0.5) and r["empty"]
+    xs, ys, nx, ny = G.grid_centres(104.5, 68)     # a half metre: both sides take 105 columns
+    assert (r["centres"]["nx"], r["centres"]["ny"]) == (nx, ny) == (105, 68)
+    assert np.allclose(r["centres"]["xs"], xs) and np.allclose(r["centres"]["ys"], ys)
+    assert r["seen"] == [1, 1] and r["all"] == [0, 0]   # the keeper counts: space needs everyone
+    home, even, away = r["teams"]
+    assert home == [0x33, 0xBB, 0xEE, 0.5] and even[3] == 0 and away == [0xEE, 0x77, 0x33, 0.5]   # clear when even
+    blue, white, red = r["bwr"]
+    assert blue[:3] == [0x21, 0x66, 0xAC] and white[:3] == [0xF7, 0xF7, 0xF7] and red[:3] == [0xB2, 0x18, 0x2B]
+    assert blue[3] == white[3] == red[3] == 0.5
+
+
 def test_javascript_geometry_on_made_up_frames():
     from test_player import _node
     r = _node("""
@@ -418,7 +465,7 @@ def test_javascript_and_python_draw_the_same_geometry(cup):
 
     from pitchside.football import frames as FR
     src, db = cup
-    gaps, n_frames = [], 0
+    gaps, space_gaps, n_frames = [], [], 0
     for n_match, mid in enumerate(src.match_ids()[:5]):
         period = 1 + n_match % 2
         p, frames = _frame_sets(db, mid, period, 10, seed=mid % 1000)
@@ -439,6 +486,13 @@ console.log(JSON.stringify(frames.map((f) => {
                      roles: m.backLine(xs, ys, dir, lines, 'roles'),
                      vel: js.map((j) => m.velocityAt(store, d, f, j)) });
   }
+  // round B: space control from everyone present (keepers too), in the order of pos
+  const all = [...pos], xs = all.map(([, q]) => q.x), ys = all.map(([, q]) => q.y);
+  const side = (t) => all.filter(([j]) => d.players[j].team === t);
+  const H = side(0), A = side(1);
+  res.cells = m.voronoiCells(xs, ys, d.length, d.width);
+  res.grid = [...m.controlGrid(H.map(([, q]) => q.x), H.map(([, q]) => q.y), A.map(([, q]) => q.x),
+                               A.map(([, q]) => q.y), d.length, d.width, 2).g];
   return res;
 })));
 """ % (json.dumps(p), json.dumps(frames)))
@@ -465,7 +519,19 @@ console.log(JSON.stringify(frames.map((f) => {
                     pid = p["players"][j]["id"]
                     if v is not None and bool(vel.at[pid, "detected"]):
                         gaps.append(float(np.hypot(v[0] - vel.at[pid, "vx"], v[1] - vel.at[pid, "vy"])))
+            # round B bar (18 Nov): per-player cell area to 0.01 m², grid to 1e-9, from the positions the player read
+            js_pos = np.array([q[1:] for q in res["pos"]], float)
+            team_of = np.array([p["players"][q[0]]["team"] for q in res["pos"]])
+            cells = G.voronoi_cells(js_pos[:, 0], js_pos[:, 1], p["length"], p["width"])
+            ours = [_poly_area(c) for c in cells]
+            theirs = [_poly_area(np.array(c, float).reshape(-1, 2)) for c in res["cells"]]
+            assert np.allclose(ours, theirs, atol=0.01), (mid, f)
+            assert sum(ours) == pytest.approx(p["length"] * p["width"], abs=1e-6)
+            hm, aw = js_pos[team_of == 0], js_pos[team_of == 1]
+            g = G.control_grid(hm[:, 0], hm[:, 1], aw[:, 0], aw[:, 1], p["length"], p["width"], 2)
+            space_gaps.append(float(np.abs(g.ravel() - np.array(res["grid"])).max()))
     assert n_frames == 50
+    assert max(space_gaps) <= 1e-9, max(space_gaps)
     assert len(gaps) > 500 and float(np.median(gaps)) <= 0.3, (len(gaps), np.median(gaps))
 
 

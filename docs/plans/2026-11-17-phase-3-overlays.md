@@ -24,14 +24,14 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
   with round b".
 - **CB (end of round B):** Ben tries space control and picks the palette (`teams` or `bwr`); push on his yes.
 - **C3 (end of round C):** Ben tries all of phase 3; feedback round.
-- Round B, at its try: Ben picks the space-control colours (team pair fading to white, or blue/white/red).
+- Round B, at its try: Ben picks the space-control colours (team pair fading to clear, or blue/white/red).
 
 ## Handover
 
-- **Now:** round B started (task 9.1: library check and B1-B3)
-- **Last done:** task 8.1 (c91f84e, pushed); C2 closed by Ben 18 Nov ("round a looks finished")
-- **Next:** 9.2 Python geometry (voronoi_cells, control_grid, space_shares), failing tests first
-- **Uncommitted:** this plan's round B detail
+- **Now:** 9.6 takeaways (9.4 drawing written and node-tested, its browser look waits for the one browser session)
+- **Last done:** 9.5's agreement half: 50 real frames, cell areas ≤ 0.01 m², grid ≤ 1e-9 (speed still to measure)
+- **Next:** 9.6, then one browser session on 8602: 9.4 look, 9.5 speed, 9.7 screenshot; then docs, suite, CB
+- **Uncommitted:** none after the 9.4/9.5 commit
 - **Running / locks:** Ben's pitchside server on port 8601 (don't restart it); check new code on `pitchside-check` (8602)
 - **Waiting on:** nothing until CB
 
@@ -53,7 +53,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 9 | Round B: space control (split into 9.1-9.7 when it started, 18 Nov) | 120 min | split — detailed into 9.1-9.7 | |
 | 9.1 | Library check; B1-B3 | 20 min | done | |
 | 9.2 | Python geometry: voronoi_cells, control_grid, space_shares | 40 min | done | 6572f51 |
-| 9.3 | Opts: space layer and its settings | 20 min | done | (next commit) |
+| 9.3 | Opts: space layer and its settings | 20 min | done | 9fecb61 |
 | 9.4 | Draw space control in player.js | 60 min | doing | |
 | 9.5 | Agreement and speed | 30 min | todo | |
 | 9.6 | Takeaways follow space control | 20 min | todo | |
@@ -301,6 +301,13 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 
 ## Decision log
 
+- 2026-11-18 · order of 9.4-9.7 · the agreement half of 9.5 and all of 9.6 run before the browser, then one session
+  on 8602 checks 9.4's drawing, 9.5's speed and 9.7's screenshot · each browser session writes to Ben's shared
+  `pitchside_state.json` (backed up to the session scratchpad first) · reverse: n/a.
+- 2026-11-18 · space control under "seen only" · counts goalkeepers too (team layers count outfielders) · space is
+  split among everyone, and a keeper out of view is common when play is at the other end · reverse: use
+  `teamOutfield`'s count.
+
 - 2026-11-18 · round B detail · task 9 split into 9.1-9.7 (Section B), plan agreed in chat (plan mode) · round B was
   "detailed when it starts" · reverse: n/a.
 - 2026-11-18 · Voronoi in JS · hand-written half-plane clipping, not d3-delaunay vendored (PLAN.md's plan) ·
@@ -382,6 +389,8 @@ typical-shape ghost with the odd/even repeat check, camera follow, vertical pitc
 - 2026-11-18 09:43 · #9.2 started
 - 2026-11-18 09:46 · #9.2 finished — geometry 21 passed; mplsoccer oracle within 0.01 m² on 20 on-pitch frames; commit 6572f51
 - 2026-11-18 09:46 · #9.3 started
+- 2026-11-18 09:48 · #9.3 finished — space/scale/project/palette opts; clean_opts + check_payload; JS LAYERS + legend note; 71 passed; 9fecb61
+- 2026-11-18 09:48 · #9.4 started
 
 ## Findings
 

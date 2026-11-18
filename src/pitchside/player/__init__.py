@@ -89,7 +89,7 @@ CHUNK_ROWS = {"x": "metres", "y": "metres",
               # broadcast cut, so `unseen_s` is NULL), and reading that NULL as "seen" drew estimated players as seen.
               "seen": "1 seen, 0 estimated", "unseen": "seconds since last seen (0 when seen; null when not known)",
               "speed": "m/s"}
-STYLE_KEYS = ["bg", "grass", "line", "text", "muted", "panel", "border", "accent", "font", "teams"]
+STYLE_KEYS = ["bg", "grass", "line", "text", "muted", "panel", "border", "accent", "font", "teams", "bwr"]
 
 
 def _fail(msg: str) -> None:
@@ -207,8 +207,8 @@ def check_payload(p: dict[str, Any]) -> None:
         if not isinstance(o.get(b), bool):
             _fail(f"opts {b} must be true/false, got {o.get(b)!r}")
     style_missing = [k for k in STYLE_KEYS if k not in p["style"]]
-    if style_missing or len(p["style"]["teams"]) != 2:
-        _fail(f"style needs {STYLE_KEYS} with two team colours (missing {style_missing})")
+    if style_missing or len(p["style"]["teams"]) != 2 or len(p["style"]["bwr"]) != 3:
+        _fail(f"style needs {STYLE_KEYS} with two team colours and three bwr colours (missing {style_missing})")
 
 
 def clean_opts(o: Any) -> dict:

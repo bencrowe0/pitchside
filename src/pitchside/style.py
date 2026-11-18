@@ -28,8 +28,13 @@ GRASS = "#18202c"
 PITCH_LINE = "rgba(150,160,180,0.55)"
 FIG_LINE = "#5a6478"
 
+# Space control's "bwr" palette (ColorBrewer RdBu ends and its middle): home blue, white where it's even, away red.
+# The other palette ("teams") uses HOME and AWAY fading to clear.
+SPACE_BLUE, SPACE_WHITE, SPACE_RED = "#2166AC", "#F7F7F7", "#B2182B"
+
 
 def player_style() -> dict:
     """The playback player's `style` payload (`pitchside.player.STYLE_KEYS`)."""
     return {"bg": BG, "grass": GRASS, "line": PITCH_LINE, "text": TEXT, "muted": MUTED, "panel": PANEL_2,
-            "border": BORDER, "accent": ACCENT, "font": FONT, "teams": [HOME, AWAY]}
+            "border": BORDER, "accent": ACCENT, "font": FONT, "teams": [HOME, AWAY],
+            "bwr": [SPACE_BLUE, SPACE_WHITE, SPACE_RED]}
