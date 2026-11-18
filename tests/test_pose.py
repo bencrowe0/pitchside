@@ -75,7 +75,7 @@ def test_no_pose_where_there_is_none(cup):
     src, db = cup
     other = next(m for m in src.match_ids() if m not in POSE)
     assert PO.chunks(db, other, [(0, 0, 10)], 1) is None
-    assert PO.chunks(db, POSE[0], [(0, 0, 10)], None) is None
+    assert PO.chunks(db, POSE[0], [(0, 0, 10)], None) == {"player": None, "chunks": []}   # the panel's hint
 
 
 def _pose_size(f0: int, n: int, m: int) -> int:
@@ -134,10 +134,12 @@ def test_javascript_pose_equals_python():
 const a = %s, b = %s;
 const d = { first: 100, chunk_len: 10 };
 const store = new Map([[0, { f0: 100, n: 10, rows: [a, null, b, null, null, null, null, null, null, null] }]]);
+const late = new Map([[0, { f0: 100, n: 10, rows: [null, null, b, null, null, null, null, null, null, null] }]]);
 console.log(JSON.stringify({
   joints: m.JOINTS, bones: m.BONES, a: [...m.decodePose(a)].map((v) => (Number.isNaN(v) ? null : v)),
   mid: [...m.poseAt(store, d, 101)], at0: [...m.poseAt(store, d, 100)], late: m.poseAt(store, d, 105.5),
   justAfter: m.poseAt(store, d, 103) && [...m.poseAt(store, d, 103)],
+  firstAhead: m.poseAt(late, d, 100) && [...m.poseAt(late, d, 100)],
 }));
 """ % (json.dumps(a), json.dumps(b)))
     assert r["joints"] == PO.JOINTS and [tuple(x) for x in r["bones"]] == PO.BONES
@@ -147,3 +149,20 @@ console.log(JSON.stringify({
     assert np.allclose(r["at0"], A.ravel(), atol=1e-12)
     assert np.allclose(r["justAfter"], B.ravel(), atol=1e-12)                  # one frame after the last one: kept
     assert r["late"] is None                                                   # 3.5 frames on: nothing to show
+    assert np.allclose(r["firstAhead"], B.ravel(), atol=1e-12)    # paused 2 frames before a run's first pose (kick-off)
+
+
+def test_the_panel_opens_on_the_player_nearest_the_ball(cup):
+    """Ben, 18 Nov: "have the body pose panel open by default": before a click, the seen player nearest the ball (the
+    first frame with both, up to a minute on); none on a match without pose."""
+    src, db = cup
+    mid = POSE[1]
+    pid = PO.default_player(db, mid, 14042)
+    d = db.df(f"""SELECT p.player_id, (p.x - f.ball_x) ^ 2 + (p.y - f.ball_y) ^ 2 AS d2 FROM positions p
+                  JOIN frames f USING (match_id, frame) WHERE p.match_id = {mid} AND p.frame = 14042 AND p.detected
+                  ORDER BY d2 LIMIT 1""")
+    assert pid == int(d.player_id.iloc[0])
+    other = next(m for m in src.match_ids() if m not in POSE)
+    assert PO.default_player(db, other, 14042) is None
+    p = PO.chunks(db, mid, [(0, 10, 309)], pid, auto=True)
+    assert p["player"] == pid and p["auto"] is True

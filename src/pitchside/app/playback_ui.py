@@ -47,7 +47,8 @@ def keys(name: str) -> dict:
     k.update(match=f"rp_match_{name}", goto=f"nav__goto_{name}", clicked=f"nav__pb_clicked_{name}",
              gotoseen=f"nav__pb_gotoseen_{name}", seekstop=f"nav__pb_seekstop_{name}",
              seekmark=f"nav__pb_seekmark_{name}", seekevent=f"nav__pb_seekevent_{name}",
-             player=f"ch_player_{name}", picked=f"nav__pb_picked_{name}", table=f"ch_pb_finder_{name}")
+             player=f"ch_player_{name}", picked=f"nav__pb_picked_{name}", table=f"ch_pb_finder_{name}",
+             posedef=f"nav__pb_posedef_{name}")
     # the finder's filters: pick_many keys (their choice is saved with the report's other choices)
     k.update({f"f{x}": f"rp_pb_find_{x}_{name}" for x in ("type", "team", "player", "half")})
     return k
@@ -405,19 +406,27 @@ def render(name: str, db, src, mid: int) -> None:
                 [m.date.strftime("%d %b %Y"), f"{HALVES[h.period]}, {f['clock']}"] + moment
                 + ([f"Defending: {phase.replace('_', ' ')}"] if phase else []))
         with UI.card():
+            pose_pid = st.session_state.get(K["clicked"])
+            if pose_pid is None and int(mid) in PO.pose_matches(db):
+                # before any click, the player nearest the ball when this half opened (kept for the half, so the
+                # panel doesn't change player each time a new chunk loads)
+                pd_ = st.session_state.get(K["posedef"])
+                if not pd_ or pd_[0] != [int(mid), int(h.period)]:
+                    pd_ = [[int(mid), int(h.period)], PO.default_player(db, mid, frame)]
+                    st.session_state[K["posedef"]] = pd_
+                pose_pid = pd_[1]
             payload = W.payload(db, mid, h.period, around, version=src.cache.fp,
                                 seek={"frame": int(frame), "token": int(token),
                                       "stop": st.session_state.get(K["seekstop"]),
                                       "marker": st.session_state.get(K["seekmark"]),
                                       "event": _event_arrow(st.session_state.get(K["seekevent"]))}, opts=opts(),
                                 style=style.player_style(), extra_markers=plist,
-                                pose_player=st.session_state.get(K["clicked"]))
+                                pose_player=pose_pid, pose_auto=st.session_state.get(K["clicked"]) is None)
             out = pitch_player(payload, key=K["player"])
             if out.get("clicked") is not None:
-                before = st.session_state.get(K["clicked"])
                 st.session_state[K["clicked"]] = int(out["clicked"])
                 # the payload above was built before the click arrived: send his body pose now (one fragment rerun)
-                if before != int(out["clicked"]) and int(mid) in PO.pose_matches(db):
+                if pose_pid != int(out["clicked"]) and int(mid) in PO.pose_matches(db):
                     st.rerun(scope="fragment")
             pid = st.session_state.get(K["clicked"])
             if pid is not None:

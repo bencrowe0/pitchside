@@ -559,8 +559,16 @@ commit.
 - 2026-11-18 11:34 · #10.4 finished — POSE capability + views over cleaned files; pose.skeleton nearest pose frame; 3D skeleton chart under the action bar; 20 tests pass
 - 2026-11-18 11:34 · #10.5 started
 - 2026-11-18 11:44 · #10.5 finished — browser look on 1996435; has-TDZ bug fixed + fake-DOM smoke test; 1.1/2.8 ms; suite 220 passed; CC1 to Ben
+- 2026-11-18 12:43 · #10.5.1 started — logged late: worked from 11:44 (CC1 feedback) to now
+- 2026-11-18 12:43 · #10.5.1 finished — vision exact (slices); pose stream + panel right of pitch, animated, drag kept; 650 KB cap (Ben); opening setup; suite 223 passed
 
 ## Findings
+
+- 18 Nov, after 10.5.1 (Ben: "i've open sydney vs adeliade and no body pose visible", then "oh it does work"): the
+  panel needed a click, and paused at kick-off (frame 10) it showed "no pose" because his first pose was 2 frames on
+  and `poseAt` only took a lone side within 1 frame. Fixed (2 frames, tested); the panel now opens by default on the
+  player nearest the ball (Ben: "have the body pose panel open by default and make it wider"), about a third of the
+  player wide (300-420 px). Browser: fresh open at 23:23 showed #3 B. Vriends, captioned; panel 300 px at 1400 px.
 
 - 18 Nov, 10.5.1: pose streams fit only with a larger cap (Ben chose 650 KB): one player's pose is 21 KB a chunk at
   5 fps as two-character codes (204 KB as JSON numbers); worst windows 639 KB with the heaviest player. Real data: no

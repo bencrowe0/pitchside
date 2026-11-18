@@ -3,8 +3,7 @@
 .ps-player canvas { display: block; width: 100%; cursor: default; }
 .ps-player canvas.ps-pitch { border-radius: 4px; flex: 0 0 auto; }
 .ps-stage { display: flex; gap: 8px; align-items: flex-start; }
-.ps-player canvas.ps-skel { display: none; width: 240px; flex: 0 0 240px; border-radius: 4px; cursor: grab;
-  touch-action: none; }
+.ps-player canvas.ps-skel { display: none; flex: 0 0 auto; border-radius: 4px; cursor: grab; touch-action: none; }
 .ps-stage.has-skel canvas.ps-skel { display: block; }
 .ps-player canvas.ps-strip { cursor: pointer; touch-action: none; }
 .ps-player canvas.over { cursor: pointer; }

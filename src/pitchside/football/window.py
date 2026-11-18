@@ -390,7 +390,8 @@ CAP, CAP_WITH_POSE = 600_000, 650_000
 
 
 def payload(db, mid: int, period: int, around: int, *, version: str, seek: dict | None, opts: dict,
-            style: dict, extra_markers: list | None = None, pose_player: int | None = None) -> dict:
+            style: dict, extra_markers: list | None = None, pose_player: int | None = None,
+            pose_auto: bool = False) -> dict:
     """The player's payload (`pitchside.player.PAYLOAD_KEYS`) for one half, with the chunks around frame `around`.
     `version` names the data (the source's cache fingerprint) so the player never mixes chunks from two versions.
     `extra_markers` (the event finder's `playlist`) join the strip's markers in frame order; the cached strip itself
@@ -412,7 +413,8 @@ def payload(db, mid: int, period: int, around: int, *, version: str, seek: dict 
                     for r in pl.itertuples()],
         "spells": spells(db, mid),
         "chunks": [{"k": k, "data": chunk_json(db, mid, period, k)} for k in chunks_around(h, around)],
-        "pose": PO.chunks(db, mid, [(k, *h.chunk_range(k)) for k in chunks_around(h, around)], pose_player),
+        "pose": PO.chunks(db, mid, [(k, *h.chunk_range(k)) for k in chunks_around(h, around)], pose_player,
+                          pose_auto),
         "strip": strip, "seek": seek, "opts": opts, "style": style,
         "facing": FA.table_payload(FA.miss_table(db)) if FA.has_facing(db) else None,
     }

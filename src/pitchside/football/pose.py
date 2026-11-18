@@ -83,11 +83,29 @@ def track(db, mid: int, f0: int, f1: int, player_id: int) -> str:
     return json.dumps({"f0": int(f0), "n": int(f1 - f0 + 1), "rows": rows}, separators=(",", ":"))
 
 
-def chunks(db, mid: int, ranges, player_id: int | None) -> dict | None:
-    """The payload's `pose`: {player (id), chunks [{k, data}]} for `ranges` [(k, first frame, last frame)], or None
-    when the match has no pose or no player is picked."""
-    if player_id is None or int(mid) not in pose_matches(db):
+def default_player(db, mid: int, frame: int, within: int = 600) -> int | None:
+    """Whose pose the panel shows before any click (Ben, 18 Nov: "have the body pose panel open by default"): the seen
+    player nearest the ball at `frame`, else at the first frame within `within` frames after it that has both (a
+    broadcast cut or a replay at the frame); None on a match without pose or when none is found."""
+    if int(mid) not in pose_matches(db):
         return None
-    return {"player": int(player_id),
+    d = db.df(f"""SELECT p.player_id FROM positions p JOIN frames f USING (match_id, frame)
+                  WHERE p.match_id = {int(mid)} AND p.frame BETWEEN {int(frame)} AND {int(frame) + int(within)}
+                  AND p.detected AND f.ball_x IS NOT NULL
+                  ORDER BY p.frame, (p.x - f.ball_x) * (p.x - f.ball_x) + (p.y - f.ball_y) * (p.y - f.ball_y),
+                           p.player_id
+                  LIMIT 1""")
+    return None if d.empty else int(d.player_id.iloc[0])
+
+
+def chunks(db, mid: int, ranges, player_id: int | None, auto: bool = False) -> dict | None:
+    """The payload's `pose`: {player (id), chunks [{k, data}]} for `ranges` [(k, first frame, last frame)];
+    {player: None, chunks: []} on a pose match with nobody to show (the panel says to click one); None when the
+    match has no pose. `auto`: the player wasn't clicked but picked by `default_player` (the panel says so)."""
+    if int(mid) not in pose_matches(db):
+        return None
+    if player_id is None:
+        return {"player": None, "chunks": []}
+    return {"player": int(player_id), "auto": bool(auto),
             "chunks": [{"k": int(k), "data": track(db, int(mid), int(f0), int(f1), int(player_id))}
                        for k, f0, f1 in ranges]}

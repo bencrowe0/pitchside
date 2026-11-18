@@ -556,7 +556,8 @@ export function decodePose(s) {
   return out;
 }
 // The pose at playhead `pos`: between the stored frames either side (each within 2 frames: they come every other
-// frame), linearly; one side alone when it's within a frame; else null (not seen, or no pose for him here).
+// frame), linearly; one side alone when it's within 2 frames (the first pose of a run can be 2 frames on: Ben, 18 Nov,
+// paused at kick-off, saw none); else null (not seen, or no pose for him here).
 export function poseAt(poseStore, d, pos) {
   const row = (f) => {
     const c = poseStore.get(chunkOf(f, d.first, d.chunk_len));
@@ -571,8 +572,8 @@ export function poseAt(poseStore, d, pos) {
     const A = decodePose(row(fa)), B = decodePose(row(fb)), t = (pos - fa) / (fb - fa);
     return A.map((v, i) => v + (B[i] - v) * t);
   }
-  if (fa !== null && pos - fa <= 1) return decodePose(row(fa));
-  if (fb !== null && fb - pos <= 1) return decodePose(row(fb));
+  if (fa !== null && pos - fa <= 2) return decodePose(row(fa));
+  if (fb !== null && fb - pos <= 2) return decodePose(row(fb));
   return null;
 }
 
@@ -659,6 +660,7 @@ export default function (component) {
   s.store = mergeChunks(s.store, data.chunks);
   if (data.pose) {                         // the clicked player's body pose; a new player starts a new store
     if (s.posePlayer !== data.pose.player) { s.poseStore = new Map(); s.posePlayer = data.pose.player; }
+    s.poseAuto = !!data.pose.auto;
     s.poseStore = mergeChunks(s.poseStore, data.pose.chunks);
   } else { s.poseStore = null; s.posePlayer = null; }
   if (data.seek && data.seek.token !== s.token) {          // Python moved the player (a moment, a bookmark, Back)
@@ -1000,8 +1002,9 @@ function layout(s, el) {
   const d = s.data;
   const panel = !!s.poseStore;
   el.stage.classList.toggle('has-skel', panel);
-  const w = Math.max(200, (el.host.clientWidth || 600) - (panel ? SKEL_W + SKEL_GAP : 0));
-  el.canvas.style.width = w + 'px';
+  const hostW = el.host.clientWidth || 600, skelW = skelWidth(hostW);
+  const w = Math.max(200, hostW - (panel ? skelW + SKEL_GAP : 0));
+  el.canvas.style.width = w + 'px'; el.skel.style.width = skelW + 'px';
   const k = w / (d.length + 2 * MARGIN);
   const h = Math.round(k * (d.width + 2 * MARGIN));
   const dpr = window.devicePixelRatio || 1;
@@ -1013,7 +1016,7 @@ function layout(s, el) {
   const r = Math.max(7, Math.min(12, k * 1.1));
   // same attacking direction: turn the pitch round in a half where the home team attacks towards -x
   const f = s.opts.flip && d.home_dir < 0 ? -1 : 1;
-  const L = { w, h, k, r, dpr, f,
+  const L = { w, h, k, r, dpr, f, skelW,
     px: (x) => (f * x + d.length / 2 + MARGIN) * k,
     py: (y) => (d.width / 2 - f * y + MARGIN) * k };
   el.layout = L;
@@ -1336,11 +1339,13 @@ function drawVision(s, el, ctx, st, L, fd, fr) {
 // The skeleton panel right of the pitch: the clicked player's pose at the playhead, looked at from the broadcast side
 // by default (pitch x across, as on the pitch), turned by dragging (kept in the player's state: it survives playback
 // and reruns). Orthographic, metres, his team's colour; says so when there's no pose at this moment.
-const SKEL_W = 240, SKEL_GAP = 8;
+// The panel takes about a third of the player's width, 300-420 px (Ben, 18 Nov: "make it wider").
+const SKEL_GAP = 8;
+export const skelWidth = (hostW) => Math.round(Math.min(420, Math.max(300, hostW * 0.32)));
 function drawSkeleton(s, el, st, L) {
   const c = el.skel, d = s.data;
   if (!s.poseStore) return;
-  const H = L.h, dpr = L.dpr;
+  const H = L.h, dpr = L.dpr, SKEL_W = L.skelW;
   if (c.width !== Math.round(SKEL_W * dpr) || c.height !== Math.round(H * dpr)) {
     c.width = Math.round(SKEL_W * dpr); c.height = Math.round(H * dpr); c.style.height = H + 'px';
   }
@@ -1353,7 +1358,13 @@ function drawSkeleton(s, el, st, L) {
   x.fillStyle = st.text;
   x.fillText(p ? `${p.number != null ? '#' + p.number + ' ' : ''}${p.name ?? ''}` : '', 10, 8);
   x.fillStyle = st.muted; x.font = `12px "${st.font}", "Arial Narrow", sans-serif`;
-  x.fillText('Body pose · drag to turn', 10, 26);
+  x.fillText(s.poseAuto ? 'Nearest the ball as the half opened · click a player to switch' : 'Body pose · drag to turn',
+    10, 26);
+  if (s.posePlayer === null) {             // a pose match before any click: say how to get one
+    x.textAlign = 'center'; x.fillText('This match has body pose:', SKEL_W / 2, H / 2 - 8);
+    x.fillText('click a player to see his', SKEL_W / 2, H / 2 + 8);
+    return;
+  }
   const pose = poseAt(s.poseStore, d, s.pos);
   if (!pose) {
     x.textAlign = 'center'; x.fillText('No pose at this moment', SKEL_W / 2, H / 2 - 8);

@@ -477,10 +477,11 @@ for (const space of ['smooth', 'influence', 'voronoi']) {
 }
 s.selected = 3; s.pos += 7; s.skelYaw = 1.2;
 m.default(comp(p));
-m.default(comp({ ...p, pose: null }));               // the panel goes when no player is picked
+m.default(comp({ ...p, pose: { player: null, chunks: [] } }));   // a pose match before a click: the hint
+m.default(comp({ ...p, pose: null }));               // no pose: no panel
 console.log(JSON.stringify({ draws: s.drawMs.length, id: s.id }));
 """ % _json.dumps(p))
-    assert r["draws"] >= 6 and r["id"] == p["id"]
+    assert r["draws"] >= 7 and r["id"] == p["id"]
 
 
 def test_playback_opens_with_goals_and_the_camera_view():

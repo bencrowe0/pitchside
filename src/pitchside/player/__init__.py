@@ -93,7 +93,8 @@ PAYLOAD_KEYS = {
     "facing": "the estimated facing's miss on body pose data: [[p80, sigma]] in degrees for buckets 0-7 (speed band "
               "by FACING_BANDS x 2, + 1 when the ball is behind the run), or null when the source has no facing to "
               "measure it against",
-    "pose": "the clicked player's body pose where the match has it, else null: {player (id), chunks [{k, data}]}, "
+    "pose": "body pose where the match has it, else null: {player (the clicked one's id, or null before a click), "
+            "chunks [{k, data}]}, "
             "data a JSON string {f0, n, rows}: a row per frame, null or a string of two base-64 characters per "
             "coordinate (29 joints: x, y relative to his hips, z; centimetres + 2048; '__' unknown)",
     "opts": "the viewer's options: see DEFAULT_OPTS",
@@ -232,10 +233,10 @@ def check_payload(p: dict[str, Any]) -> None:
         if not isinstance(o.get(b), bool):
             _fail(f"opts {b} must be true/false, got {o.get(b)!r}")
     ps = p["pose"]
-    if ps is not None and (not isinstance(ps, dict) or ps.get("player") not in {pl["id"] for pl in p["players"]}
+    if ps is not None and (not isinstance(ps, dict) or ps.get("player") not in {pl["id"] for pl in p["players"]} | {None}
                            or not isinstance(ps.get("chunks"), list)
                            or any(not isinstance(c.get("data"), str) for c in ps["chunks"])):
-        _fail("pose must be null or {player: one of the players' ids, chunks: [{k, data: JSON string}]}")
+        _fail("pose must be null or {player: one of the players' ids or null, chunks: [{k, data: JSON string}]}")
     style_missing = [k for k in STYLE_KEYS if k not in p["style"]]
     if style_missing or len(p["style"]["teams"]) != 2 or len(p["style"]["neutral"]) != 2:
         _fail(f"style needs {STYLE_KEYS} with two team colours and two even colours (missing {style_missing})")

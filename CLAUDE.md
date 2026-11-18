@@ -541,9 +541,12 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
     `pose.chunks` / `track`, cached per chunk): the pose frames that fall on whole tracking frames (5 a second), per
     joint x, y relative to his hips and z, two base-64 characters each in cm + 2048 (feet read a cm or two below
     ground). The player interpolates (`poseAt`) and draws an orthographic figure in a canvas right of the pitch
-    (`drawSkeleton`; the pitch narrows by 248 px), turned by dragging (`s.skelYaw`, `s.skelTilt`: kept through
-    playback and reruns). A click on a pose match reruns the fragment once (the payload of the click's run was built
-    before it arrived). Payloads carrying pose may weigh `window.CAP_WITH_POSE` 650 KB (Ben's call: worst 639 KB),
+    (`drawSkeleton`; `skelWidth`: about a third of the player, 300-420 px: Ben, "make it wider"), turned by dragging
+    (`s.skelYaw`, `s.skelTilt`: kept through playback and reruns). `poseAt` takes one side alone up to 2 frames away
+    (pose comes every other frame: paused at kick-off, Ben saw none when it was 1). The panel is open by default on a
+    pose match (Ben: "have the body pose panel open by default"): before a click it shows `pose.default_player`, the
+    seen player nearest the ball when the half opened, kept for the half (`nav__pb_posedef_`), captioned as such; a
+    click switches (one fragment rerun: the payload of the click's run was built before it arrived). Payloads carrying pose may weigh `window.CAP_WITH_POSE` 650 KB (Ben's call: worst 639 KB),
     others `CAP` 600 KB; tests size every window from counts (`_pose_size`, checked against real tracks);
   - **opening setup** (Ben: "default to this setup on open"): marker types goals only, layers the camera view only,
     and `prefs.SKIP` keeps `rp_pb_types_`/`rp_pb_layers_` out of the saved file, so every session opens that way;
