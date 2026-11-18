@@ -47,7 +47,7 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 6 | Agreement and speed checks (node, browser) | 30 min | done | 30aac06 |
 | 7 | Takeaways follow the layers | 20 min | done | cff2e5e |
 | 8 | Browser look, docs, full suite, commit (C2) | 30 min | done | 4210b21 |
-| 8.1 | C2 fixes: lone-player bar; lines, back line, takeaways, hover role and a match report table re-read after substitutions | 60 min | done | |
+| 8.1 | C2 fixes: lone-player bar; lines, back line, takeaways, hover role and a match report table re-read after substitutions | 60 min | done | c91f84e |
 | 9 | Round B: space control (detailed when it starts) | 120 min | todo | |
 | 10 | Round C: facing, cones, typical-shape ghost (detailed when it starts) | 180 min | todo | |
 
