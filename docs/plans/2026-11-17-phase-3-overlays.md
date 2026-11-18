@@ -66,8 +66,8 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 10.1 | Library check; C1-C6 measured | 25 min | done | 2608fb8 |
 | 10.2 | Facing: real (pose matches) and estimated with a calibrated miss table; Python + payload | 45 min | done | 1a5a765 |
 | 10.3 | Facing arrows and vision cones in the player | 50 min | done | 485ddf0 |
-| 10.4 | Skeleton panel for a clicked player (pose matches) | 35 min | done | (next) |
-| 10.5 | Browser look, suite, commit (CC1: Ben tries facing, cones, skeleton) | 25 min | done | (next) |
+| 10.4 | Skeleton panel for a clicked player (pose matches) | 35 min | done | d7a551b |
+| 10.5 | Browser look, suite, commit (CC1: Ben tries facing, cones, skeleton) | 25 min | done | d7a551b |
 | 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | todo | |
 | 10.7 | Camera follow and vertical pitch | 45 min | todo | |
 | 10.8 | Browser look, docs, suite, commit (CC2/C3: Ben tries the rest) | 30 min | todo | |
@@ -540,6 +540,7 @@ commit.
 - 2026-11-18 11:31 · #10.4 started
 - 2026-11-18 11:34 · #10.4 finished — POSE capability + views over cleaned files; pose.skeleton nearest pose frame; 3D skeleton chart under the action bar; 20 tests pass
 - 2026-11-18 11:34 · #10.5 started
+- 2026-11-18 11:44 · #10.5 finished — browser look on 1996435; has-TDZ bug fixed + fake-DOM smoke test; 1.1/2.8 ms; suite 220 passed; CC1 to Ben
 
 ## Findings
 
