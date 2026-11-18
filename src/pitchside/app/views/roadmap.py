@@ -122,7 +122,12 @@ PHASES = [
         "databallpy has it) or Voronoi; smooth and Voronoi optionally 0.5 s ahead. Settings: the even colour (white or "
         "black), smoothing (smooth mode) and how wide a band around 50% counts as even. With it on, the takeaways give each "
         "team's share of the pitch and of the half it attacks; 'Seen only' says 'incomplete' instead of drawing.",
-        "Next: round C (facing, vision cones, typical-shape ghost, camera follow, vertical pitch).",
+        "Built 18 Nov, to try (round C, first part): 'Facing' (a half-ring on each dot: bright where body pose "
+        "measured it, on 2 matches; faint where estimated from his run or the ball, a rule that misses by a median "
+        "22°), 'Vision' (the clicked player's field of view, else the one nearest the ball: Wide Open Gazes' model, "
+        "wider where his facing is a guess; ±60° or ±90°), and a body pose skeleton under the action bar when you "
+        "click a player on the 2 pose matches.",
+        "Next: the typical-shape ghost, the phase of play on the scoreboard, camera follow, vertical pitch.",
         "Tick any of: trails, formation lines (the same lines as the Formations pitches), back line (two "
         "definitions), block outline, velocity arrows, facing, vision cones, camera footprint, Voronoi or smooth "
         "space control, scoreboard; camera follow; vertical pitch. Skeleton panel for the 2 body pose matches.",

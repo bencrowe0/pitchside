@@ -418,3 +418,62 @@ def test_player_never_overwrites_its_controls():
     assigned = set(re.findall(r"\bel\.(\w+)\s*(?:\?\?)?=(?!=)", src))
     assert assigned <= {"layout", "mouse", "stripMouse", "spaceCanvas", "spaceImg", "spaceCache", "faceCache",
                         "visCanvas", "visCache"}, assigned
+
+
+FAKE_DOM = """
+// A fake DOM: every element, context and method exists and does nothing; what's set on it is kept; '__' slots start
+// empty (the component keeps its state there). Enough to run the component's own code paths under node.
+const fake = (name) => {
+  const store = {};
+  return new Proxy(function () {}, {
+    get(t, k) {
+      if (k in store) return store[k];
+      if (k === Symbol.toPrimitive) return () => 0;
+      if (k === Symbol.iterator) return function* () {};
+      if (k === 'then' || (typeof k === 'string' && k.startsWith('__'))) return undefined;
+      if (k === 'children') return [];
+      if (k === 'clientWidth') return 818;
+      return (store[k] = fake(name + '.' + String(k)));
+    },
+    set(t, k, v) { store[k] = v; return true; },
+    apply() { return fake(name + '()'); },
+  });
+};
+globalThis.document = fake('document');
+globalThis.window = { devicePixelRatio: 1, innerWidth: 1400, innerHeight: 900 };
+globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb; } observe() {} disconnect() {} };
+globalThis.requestAnimationFrame = () => 0;
+globalThis.cancelAnimationFrame = () => {};
+"""
+
+
+def test_the_component_mounts_reruns_and_draws_every_layer(cup):
+    """18 Nov: two bugs only the browser showed (the space cache stored over a control; `has` used before it was
+    declared in styleControls). This runs the component itself under node with a fake DOM: mount with every layer on,
+    rerun with each space mode and option, draw with a clicked player. Any exception fails it."""
+    import json as _json
+
+    from pitchside import style
+    from pitchside.football import window as W
+    _, db = cup
+    mid = 1996435                                  # a body pose match: real facing in its chunks
+    h = W.halves(db, mid)[1]
+    opts = dict(P.DEFAULT_OPTS, layers=list(P.LAYERS))
+    p = W.payload(db, mid, 1, h.first + 9000, version="t", seek={"frame": h.first + 9000, "token": 1}, opts=opts,
+                  style=style.player_style())
+    r = _node(FAKE_DOM + """
+const p = %s, sent = [];
+const host = fake('host'), parent = { querySelector: () => host };     // one host: reruns reuse its elements
+const comp = (data) => ({ data, parentElement: parent, setStateValue: (k, v) => sent.push(k),
+                          setTriggerValue: (k, v) => sent.push(k) });
+m.default(comp(p));
+const s = parent.__psPlayer;
+for (const space of ['smooth', 'influence', 'voronoi']) {
+  s.opts = { ...s.opts, space, project: space !== 'influence', seen_only: space === 'voronoi', fov: 90 };
+  m.default(comp({ ...p, opts: { ...p.opts, space } }));
+}
+s.selected = 3; s.pos += 7;
+m.default(comp(p));
+console.log(JSON.stringify({ draws: s.drawMs.length, id: s.id }));
+""" % _json.dumps(p))
+    assert r["draws"] >= 5 and r["id"] == p["id"]

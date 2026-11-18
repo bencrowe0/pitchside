@@ -520,6 +520,31 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   - measured: 50-frame agreement (smooth and influence grids ≤ 1e-9); draw median 3.8 ms smooth / 3.8 ms influence /
     ~1 ms Voronoi with every layer on, visible pane (bar 8 ms). With the browser pane hidden every mode ran 3-8×
     slower (Voronoi 4-8 ms): time with the pane showing.
+- 2026-11-18, **phase 3 round C, first part built** (Ben: "start round c /airtight"; plan tasks 10.1-10.5):
+  - **facing** (`football/facing.py`): real where the source has it (`facing` view, 2 pose matches, degrees
+    anticlockwise from +x: checked against movement, 14° median gap above 4 m/s); else `rule` (run above 2 m/s, else
+    the ball) with `miss_table` (8 buckets: speed band 0-1/1-2/2-4/4+ x ball more than 120° behind the run; p80 and
+    sigma = p80 / 1.2816), cached; cross-match 80% arcs cover 81.2% / 78.7% (bar 75-85%). The player mirrors the rule
+    (`ruleFacing`, `facingBucket`, `ballBehind`; numpy's degrees() multiplies by 180/π first: JS does the same);
+  - real facing travels in the chunks as `face`: per frame a string of two base-64 characters per player (4095
+    steps, "__" unknown; `encode_row`/`decode_row`, player `decodeFace`): as JSON numbers it pushed every pose half
+    over the 600 KB cap (worst 611 KB); a test checks every pose half's largest three-chunk window;
+  - **vision**: Wide Open Gazes' field of view (BSD-3; `vision_grid` / `visionGrid`, equal to 1e-12): within the
+    wedge (±`fov`, 60 or 90, + the facing's p80), exp(-c_r (d/75)²) exp(-θ² / (2 (0.4²/(2 c_a) + σ²))), peak 1. One
+    player: the clicked one (`s.selected`), else the one nearest the ball (`visionTarget`). White over the pitch;
+  - **skeleton**: `Capability.POSE` when a match has `<id>_pose_frames/joints.parquet`; views `pose_frames`,
+    `pose_joints` read the cleaned files where they are (never copied); `football/pose.py` `skeleton` takes the pose
+    frame nearest the tracking frame (pose = 25 + 2.5 (tracking - 10), read from `tracking_frame`); `pitch.skeleton_
+    fig` draws it in 3D under the action bar (faint joints known to over 15 cm; SkillCorner's implausible-bones flag
+    said);
+  - facing and vision are cached per data frame like space (`el.faceCache`, `el.visCache`); every layer on, a frame
+    draws in 1.1 ms reused, 2.8 ms when a new data frame rebuilds them;
+  - estimated facing is drawn faint and solid: dashes on so small a ring looked like gear teeth (browser).
+- Gotcha (18 Nov): two bugs today showed only in the browser (the space cache stored over the `el.space` control;
+  `has` used before its declaration in `styleControls`). `test_the_component_mounts_reruns_and_draws_every_layer`
+  runs the component itself under node with a fake DOM (a Proxy where everything exists): mount with every layer,
+  rerun with each mode, draw with a clicked player. Re-introducing either bug fails it. The fake's host must be one
+  object across calls, or reruns never reuse their elements.
 - Gotcha (18 Nov): DuckDB returns `match_frames` rows in no fixed order; compare such tables after sorting.
 - Gotcha (17 Nov): the player lives in a shadow root (`st.components.v2`). From `javascript_tool`, find `.ps-player`
   by walking `shadowRoot`s; its state is `host.getRootNode().__psPlayer`. With the pane hidden, animation frames

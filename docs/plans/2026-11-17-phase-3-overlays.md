@@ -30,13 +30,12 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 
 ## Handover
 
-- **Now:** 9.9 done: settings, Ben's defaults (smooth, most, white, 50% only), space surface cached per data frame
-- **Last done:** browser look on 8602; saved choices restored; docs updated; suite running before the commit
-- **Next:** commit, restart Ben's 8601 server; Ben tries smooth / influence / Voronoi. Open for him: the takeaway
-  shares. Push on his yes (pitchside and football-analytics); then round C (task 10)
+- **Now:** CC1: Ben tries facing, vision and the skeleton (round C, first part)
+- **Last done:** 10.2-10.5: facing (real + calibrated estimate), vision, skeleton; suite 220 passed; browser checked
+- **Next:** Ben's feedback on C1 (fixes first), then 10.6 (ghost + phase), 10.7 (camera follow, vertical pitch), 10.8
 - **Uncommitted:** none
-- **Running / locks:** Ben's pitchside server on 8601, restarted on 9ba479f; 8602 stopped
-- **Waiting on:** Ben (try the three modes)
+- **Running / locks:** Ben's pitchside server on 8601 (restarted on C1); 8602 stopped
+- **Waiting on:** Ben (CC1)
 
 ---
 
@@ -66,9 +65,9 @@ agreement test runs `player.js`'s exported geometry under node on real frames an
 | 10 | Round C: facing, cones, typical-shape ghost (split into 10.1-10.8 when it started, 18 Nov) | 180 min | split — detailed into 10.1-10.8 | |
 | 10.1 | Library check; C1-C6 measured | 25 min | done | 2608fb8 |
 | 10.2 | Facing: real (pose matches) and estimated with a calibrated miss table; Python + payload | 45 min | done | 1a5a765 |
-| 10.3 | Facing arrows and vision cones in the player | 50 min | done | (next) |
-| 10.4 | Skeleton panel for a clicked player (pose matches) | 35 min | doing | |
-| 10.5 | Browser look, suite, commit (CC1: Ben tries facing, cones, skeleton) | 25 min | todo | |
+| 10.3 | Facing arrows and vision cones in the player | 50 min | done | 485ddf0 |
+| 10.4 | Skeleton panel for a clicked player (pose matches) | 35 min | done | (next) |
+| 10.5 | Browser look, suite, commit (CC1: Ben tries facing, cones, skeleton) | 25 min | done | (next) |
 | 10.6 | Typical-shape ghost + phase on the scoreboard | 60 min | todo | |
 | 10.7 | Camera follow and vertical pitch | 45 min | todo | |
 | 10.8 | Browser look, docs, suite, commit (CC2/C3: Ben tries the rest) | 30 min | todo | |
@@ -537,8 +536,21 @@ commit.
 - 2026-11-18 11:14 · #10.2 started
 - 2026-11-18 11:25 · #10.2 finished — facing.py rule + miss table (cross-match 81.2/78.7%), real facing in chunks as base64 (worst payload under cap), 97 tests pass
 - 2026-11-18 11:25 · #10.3 started
+- 2026-11-18 11:31 · #10.3 finished — facing + vision layers; JS = Python (rule 1e-9°, vision grid 1e-12, real facing within a step) on made-up and 20 real frames; browser look at 10.5
+- 2026-11-18 11:31 · #10.4 started
+- 2026-11-18 11:34 · #10.4 finished — POSE capability + views over cleaned files; pose.skeleton nearest pose frame; 3D skeleton chart under the action bar; 20 tests pass
+- 2026-11-18 11:34 · #10.5 started
 
 ## Findings
+
+- 18 Nov, 10.5 browser (8602, 1996435): at frame 15000 every player and the ball were estimated (ball 57.5 m, past
+  the touchline), so the nearest player's facing was a wide-spread guess and his field covered most of the pitch:
+  honest, but a poor frame to judge by. At 14042 (16 seen): bright half-rings on seen players, the field from the
+  player nearest the ball fading away from him; a click moves it to the clicked player and opens his skeleton (#17
+  Cáceres, pose frame 35105). Dashed estimated rings looked like gear teeth: now faint and solid. Every layer on:
+  1.1 ms a frame reused, 2.8 ms rebuilt. Found first: `has` used before its declaration in styleControls crashed the
+  player; fixed and now caught by the fake-DOM smoke test, which also catches the earlier `el.space` bug (both
+  re-introduced and seen to fail). Suite 220 passed. Saved choices restored.
 
 - 18 Nov, 10.2, C3 false: real facing as JSON numbers pushed every pose-match half over the 600 KB cap (largest
   three-chunk windows 611, 605, 604, 601 KB; without facing the largest anywhere is 524 KB). In the worst window

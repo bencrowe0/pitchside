@@ -561,9 +561,9 @@ export const LAYER_NOTES = {
   halo: () => `Uncertainty (an assumption): a ring around an estimated player growing 1 m per second unseen, up to ` +
     `${HALO_MAX} m; dashed when the time unseen is unknown. SkillCorner publishes no error figure; one published ` +
     'method stays under 10 m on average with up to 10 s to the nearest sighting (Penn, Donnelly & Bhatt 2025).',
-  facing: () => 'Facing: a half-ring on the side each player faces. Solid where body pose measured it; faint and ' +
-    'dashed where estimated (his run above 2 m/s, else the ball; on the pose matches that misses by a median 22°, ' +
-    'far more when the ball is behind him).',
+  facing: () => 'Facing: a half-ring on the side each player faces. Bright where body pose measured it; faint where ' +
+    'estimated (his run above 2 m/s, else the ball; on the pose matches that misses by a median 22°, far more when ' +
+    'the ball is behind him).',
   vision: (o) => `Vision: what the clicked player (else the one nearest the ball) can see: a ${2 * o.fov}° view, ` +
     'fading with distance and angle, shorter and narrower when he runs, wider where his facing is estimated ' +
     '(Wide Open Gazes, Bekkers 2026).',
@@ -822,8 +822,9 @@ function styleControls(s, el) {
   el.trail.value = String(s.opts.trail); el.ghost.value = String(s.opts.ghost); el.bl.value = s.opts.bl;
   el.space.value = s.opts.space; el.project.checked = s.opts.project;
   el.soft.value = String(s.opts.soft); el.even.value = s.opts.even; el.band.value = String(s.opts.band);
-  el.fov.value = String(s.opts.fov); el.fov.style.display = has('vision') ? '' : 'none';
+  el.fov.value = String(s.opts.fov);
   const has = (t) => s.opts.layers.includes(t);
+  el.fov.style.display = has('vision') ? '' : 'none';
   el.trail.style.display = has('trails') ? '' : 'none';
   el.ghost.style.display = has('ghost') ? '' : 'none';
   el.bl.style.display = has('backline') ? '' : 'none';
@@ -1214,8 +1215,9 @@ function facesAt(s, el, fr) {
   return el.faceCache.faces;
 }
 
-// A half-ring on the side each shown player faces, drawn round his dot at the interpolated position: solid where
-// measured, faint and dashed where estimated; none where the facing isn't known.
+// A half-ring on the side each shown player faces, drawn round his dot at the interpolated position: bright where
+// measured, faint where estimated (dashes on so small a ring looked like gear teeth: 18 Nov, browser); none where the
+// facing isn't known.
 function drawFacing(s, el, ctx, st, L, fd, fr) {
   const faces = facesAt(s, el, fr);
   if (!faces) return;
@@ -1224,7 +1226,7 @@ function drawFacing(s, el, ctx, st, L, fd, fr) {
     const fc = faces.get(pl.j);
     if (!fc || fc.deg === null || (s.opts.seen_only && !pl.seen)) continue;
     const a = fc.deg * RAD, sa = Math.atan2(-L.f * Math.sin(a), L.f * Math.cos(a));   // screen y points down
-    ctx.globalAlpha = fc.est ? 0.45 : 0.95; ctx.setLineDash(fc.est ? [3, 3] : []);
+    ctx.globalAlpha = fc.est ? 0.35 : 0.95;
     ctx.beginPath(); ctx.arc(L.px(pl.x), L.py(pl.y), L.r + 3, sa - Math.PI / 2, sa + Math.PI / 2); ctx.stroke();
   }
   ctx.restore();

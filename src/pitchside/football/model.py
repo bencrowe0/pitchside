@@ -38,6 +38,9 @@ VIEWS: dict[str, tuple[Capability, list[str], list[str]]] = {
                ["match_id", "phase_id", "frame_start", "frame_end", "period", "team_in_possession_id",
                 "in_possession_phase", "out_of_possession_phase"], []),
     "facing": (Capability.FACING, ["match_id", "frame", "player_id", "facing_deg"], []),
+    # body pose: frames at the pose rate (their tracking frame, fractional) and joints in pitch metres
+    "pose_frames": (Capability.POSE, ["match_id", "frame", "tracking_frame"], []),
+    "pose_joints": (Capability.POSE, ["match_id", "frame", "player_id"], []),
 }
 
 TRACKING_VIEWS = [v for v, (cap, _, _) in VIEWS.items() if cap == Capability.TRACKING]

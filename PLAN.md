@@ -574,8 +574,16 @@ first and the player supports its EDA. Ben decides.
 
   Takeaways give each team's share of the pitch and of the half it attacks. Measured: agreement on 50 frames (cell
   areas ≤ 0.01 m², smooth and influence grids ≤ 1e-9), mplsoccer's Voronoi and a scipy Gaussian as outside checks,
-  draw median 3.8 ms smooth / 3.8 ms influence / ~1 ms Voronoi with every layer on (visible pane). Next: Ben's try,
-  then round C.
+  draw median 3.8 ms smooth / 3.8 ms influence / ~1 ms Voronoi with every layer on (visible pane). Ben: done (18 Nov).
+- **Status (18 Nov): round C, first part (C1) built, Ben to try.** "Facing" and "Vision" layer chips and a skeleton
+  panel. Facing is real on the two pose matches (the `facing` view, sent in the chunks as two base-64 characters per
+  player-frame to keep the payload under its cap) and estimated elsewhere by "the run above 2 m/s, else the ball",
+  whose miss is measured on the pose matches in 8 buckets (speed band x ball behind; cross-match 80% arcs cover 81.2%
+  and 78.7%). Vision is Wide Open Gazes' field of view (BSD-3; PLAN's ±60° default, ±90° option), its angular spread
+  widened by the facing's sigma and its wedge by the 80% half-width. The skeleton reads the pose joints where they
+  are (POSE capability, views over the cleaned files). Departure from below: cones for one player (clicked, else
+  nearest the ball), not all 22 (unreadable at once). Next: Ben's try (CC1), then the ghost, phase, camera follow,
+  vertical pitch (C2).
 - **Library check first:**
   - PitchAura (vision cones, Voronoi, pitch control; one release, closed source);
   - `ssac26_visual_exploratory_behavior` (vision maps from pose, fits the two pose matches);

@@ -14,6 +14,8 @@ The cleaned data is only read. Everything derived goes to the cache (`pitchside 
   frame window reads one or two row groups instead of the whole match (the cleaned file is sorted by player);
 - `events`: every provider column plus the standard ones (`type`, `start_x` ... in the tracking frame) and phase;
 - `facing`: the body pose facing table where present.
+Body pose joints (`pose_frames`, `pose_joints`, ~360 MB a match) are read where they are, never copied: views over the
+cleaned `<id>_pose_frames/joints.parquet` with the match id added; nothing derived from them is cached.
 SkillCorner tracking is 10 fps, in metres with the origin at the centre spot, so no coordinate conversion is needed;
 event coordinates come from the cleaned `*_trk` columns (the raw ones are normalised to the attacking direction).
 """
@@ -79,7 +81,14 @@ class SkillCornerSource(Source):
         caps = {Capability.TABLES, Capability.TRACKING, Capability.EVENTS, Capability.PHASES, Capability.CAMERA}
         if any(self.clean_file(m, "facing").exists() for m in self.match_ids()):
             caps.add(Capability.FACING)
+        if self.pose_ids():
+            caps.add(Capability.POSE)
         return frozenset(caps)
+
+    def pose_ids(self) -> list[int]:
+        """Matches with both body pose files."""
+        return [m for m in self.match_ids()
+                if self.clean_file(m, "pose_frames").exists() and self.clean_file(m, "pose_joints").exists()]
 
     # -- cache ----------------------------------------------------------------------------------------------------
     def build_cache(self, progress: Callable[[str, float], None] | None = None) -> None:
@@ -212,7 +221,9 @@ class SkillCornerSource(Source):
     # -- views ----------------------------------------------------------------------------------------------------
     def views(self) -> list[str]:
         v = ["matches", "teams", "lineups", "phases", "frames", "positions", "events"]
-        return v + (["facing"] if Capability.FACING in self.capabilities else [])
+        caps = self.capabilities
+        return v + (["facing"] if Capability.FACING in caps else []) + (
+            ["pose_frames", "pose_joints"] if Capability.POSE in caps else [])
 
     def register(self, con: duckdb.DuckDBPyConnection) -> None:
         c = self.cache
@@ -224,9 +235,16 @@ class SkillCornerSource(Source):
             con.execute(f"CREATE VIEW {quote(name)} AS SELECT * FROM read_parquet({lit(c.path(name))})")
         pos = "[" + ", ".join(lit(c.path(f"positions/{m}")) for m in self.match_ids()) + "]"
         con.execute(f"CREATE VIEW positions AS SELECT * FROM read_parquet({pos})")
+        for kind in ("pose_frames", "pose_joints"):
+            parts = " UNION ALL ".join(f"SELECT {m} AS match_id, * FROM read_parquet({lit(self.clean_file(m, kind))})"
+                                       for m in self.pose_ids())
+            if parts:
+                con.execute(f"CREATE VIEW {kind} AS {parts}")
 
     def view_files(self, view: str) -> list[Path]:
         c = self.cache
         if view == "positions":
             return [c.path(f"positions/{m}") for m in self.match_ids()]
+        if view in ("pose_frames", "pose_joints"):
+            return [self.clean_file(m, view) for m in self.pose_ids()]
         return [c.path(view)] if c.has(view) else []
