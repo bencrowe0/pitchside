@@ -11,7 +11,9 @@ something else on the page reruns. The player talks to Python only when it must:
 - `goto` ({frame, stop, marker, n}): the viewer asked for a moment in another half (a click on that half of the match
   strip, or a jump to an event there); Python switches half and seeks (`n` counts requests, so each is seen once);
 - `clicked` (a trigger: None on later runs): a player's id after a click on his dot, or DESELECTED (-1) after a
-  second click on the selected player, which deselects him everywhere (Ben, 18 Nov).
+  second click on the selected player, which deselects him everywhere (Ben, 18 Nov);
+- `save` (a trigger): {frame, n} after ☆ or S: the page saves the moment with the options and the clicked player
+  (PLAN.md phase 4, saved moments).
 
 Usable in any Streamlit app: `pitch_player(payload, key=...)`; `football/window.py` builds the data. The payload's
 shape is checked here (`check_payload`), so a malformed one fails in Python with a message rather than drawing nothing.
@@ -34,7 +36,7 @@ HERE = Path(__file__).parent
 DESELECTED = -1                           # `clicked` after a click on the selected player: nobody is selected
 SPEED_MIN, SPEED_MAX = 0.1, 10.0          # the slider runs 0.1x-10x on a log scale, 1x in the middle
 LEADS = (5, 10, 30)                       # seconds of lead-in before a key event
-MARKER_TYPES = ("goal", "shot", "line_break", "run_behind", "regain", "finder")   # finder: the event finder's list
+MARKER_TYPES = ("goal", "shot", "line_break", "run_behind", "regain", "finder", "saved")   # finder: the event finder's list
 RUN_KINDS = (0, 1, 2, 3)                  # home ball, away ball, nobody's ball, no tracking (football/window.py)
 MAX_LINES = 5                             # lines in a team's shape (formation_detect.FORMATIONS: up to 4-1-2-2-1)
 # Layers drawn on the pitch (PLAN.md phase 3), in the order the player offers them. Off by default, except the camera's
@@ -308,9 +310,10 @@ _component = st.components.v2.component(
 def pitch_player(payload: dict[str, Any], *, key: str) -> dict[str, Any]:
     """Draw the player. Returns what Python last heard: {"frame": shown when playback stopped, or None; "chunk":
     {k, token} the playhead is in, or None; "opts": the viewer's options, or None; "goto": a moment asked for in
-    another half, or None; "clicked": a player's id clicked on this run, DESELECTED, or None}."""
+    another half, or None; "clicked": a player's id clicked on this run, DESELECTED, or None; "save": {frame, n}
+    when ☆ was pressed on this run, or None}."""
     check_payload(payload)
     res = _component(key=key, data=payload, default={"frame": None, "chunk": None, "opts": None, "goto": None},
                      on_frame_change=lambda: None, on_chunk_change=lambda: None, on_opts_change=lambda: None,
-                     on_goto_change=lambda: None, on_clicked_change=lambda: None)
-    return {k: getattr(res, k, None) for k in ("frame", "chunk", "opts", "goto", "clicked")}
+                     on_goto_change=lambda: None, on_clicked_change=lambda: None, on_save_change=lambda: None)
+    return {k: getattr(res, k, None) for k in ("frame", "chunk", "opts", "goto", "clicked", "save")}

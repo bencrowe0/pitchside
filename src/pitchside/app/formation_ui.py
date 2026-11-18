@@ -162,12 +162,28 @@ def render(db, chart, team_id: int, team: str, mids: tuple, sample: str, players
     mine = FD.role_lines(shapes_all)
     if len(league) and len(mine):
         keys = ["In possession"] + in_keys + ["Out of possession"] + out_keys
+        # two back-line definitions (PLAN.md phase 4): the shape's back-line roles (default: neither repeated clearly
+        # better between a team's matches, 18 Nov, so the existing one stays) or the four deepest outfielders, read
+        # twice a second as the match report's Timeline and Playback read them (football/measures.py)
+        bl_opts = ["roles", "deepest"]
+        bl = st.segmented_control(
+            "Back line", bl_opts, format_func={"roles": "Back-line roles", "deepest": "Four deepest"}.get,
+            key=init(f"{wkey}bldef", "roles", bl_opts),
+            help="Back-line roles: the back line of the shape the ten roles make in that phase. Four deepest: the four "
+                 "outfield players nearest their own goal, twice a second, averaged (as the Timeline and Playback draw "
+                 "it).") or "roles"
+        if bl == "deepest":
+            from pitchside.football import measures as M
+            b_league, b_mine = M.league_lines(db), M.team_lines(db, int(team_id), mids)
+            how = "four deepest outfielders, twice a second"
+        else:
+            b_league, b_mine, how = league, mine, "the shape's back-line roles"
         c1, c2 = st.columns(2, gap="medium")
         with c1:
-            chart(PC.line_strips(league, int(team_id), dict(zip(mine.key, mine.back_line)), keys, "back_line",
+            chart(PC.line_strips(b_league, int(team_id), dict(zip(b_mine.key, b_mine.back_line)), keys, "back_line",
                                  colours[0], f"{team}: back line height",
-                                 f"{sample} vs every team's average | m from halfway, on the pitch", "highest",
-                                 length=length), f"strip_back_{split}_{wkey}{len(mids)}")
+                                 f"{sample} vs every team's average | {how} | m from halfway, on the pitch", "highest",
+                                 length=length), f"strip_back_{bl}_{split}_{wkey}{len(mids)}")
         with c2:
             chart(PC.line_strips(league, int(team_id), dict(zip(mine.key, mine.length)), keys, "length",
                                  colours[0], f"{team}: length, back to front",

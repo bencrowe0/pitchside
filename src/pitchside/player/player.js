@@ -23,7 +23,7 @@ const STRIP_H = 34, MARK_ROW = 14; // strip height and its marker row, px
 const HALF_GAP = 8;               // px between the halves on the match strip
 const HOVER_ID = 'ps-player-hover';
 const TYPES = { goal: 'Goals', shot: 'Shots', line_break: 'Line-breaking passes', run_behind: 'Runs in behind',
-  regain: 'Regains', finder: 'Finder list' };
+  regain: 'Regains', finder: 'Finder list', saved: 'Saved moments' };
 // layers drawn on the pitch (PLAN.md phase 3), in __init__.py's LAYERS order (a test checks the two agree), offered in
 // groups (Ben, 18 Nov: "sort the layers in a more intuitive order"): the match, team shape and space, movement, where
 // players look, and estimates
@@ -135,7 +135,7 @@ export function keyAction(key, shift, targetTag) {
   if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(targetTag)) return null;
   const map = { ' ': 'play', ArrowLeft: shift ? 'back30' : 'back5', ArrowRight: shift ? 'fwd30' : 'fwd5',
     ',': 'frameBack', '.': 'frameFwd', '[': 'prevEvent', ']': 'nextEvent', '<': 'slower', '>': 'faster',
-    r: 'replay', R: 'replay' };
+    r: 'replay', R: 'replay', s: 'save', S: 'save' };
   return map[key] ?? null;
 }
 
@@ -721,7 +721,8 @@ export default function (component) {
       active: null, reqK: null, waiting: false, store: new Map(),
       opts: { ...data.opts, types: [...data.opts.types], layers: [...data.opts.layers] },
       // the list size the viewer has already seen: a half switch with the same list mustn't re-tick a chip unticked
-      finderN: data.strip.markers.filter((m) => m.t === 'finder').length };
+      finderN: data.strip.markers.filter((m) => m.t === 'finder').length,
+      savedN: data.strip.markers.filter((m) => m.t === 'saved').length };
     parentElement.__psPlayer = s;
   }
   if (s.data && s.data.strip !== data.strip) s.active = remapActive(s.data.strip.markers, s.active, data.strip.markers);
@@ -729,10 +730,15 @@ export default function (component) {
   // a new finder list switches its chip on, so [ ] step through it at once (Ben can untick it)
   const tickFinder = nFinder > 0 && !s.finderN && !s.opts.types.includes('finder');
   s.finderN = nFinder;
+  // a moment just saved (one more star than before) ticks its chip, so the star shows at once
+  const nSaved = data.strip.markers.filter((m) => m.t === 'saved').length;
+  const tickSaved = nSaved > (s.savedN ?? nSaved) && !s.opts.types.includes('saved');
+  s.savedN = nSaved;
   s.data = data;
   s.send = { setStateValue, setTriggerValue };
   if (s.selFrom !== data.selected) { s.selected = selectedIndex(data); s.selFrom = data.selected; }
   if (tickFinder) { s.opts.types = [...s.opts.types, 'finder']; sendOpts(s); }
+  if (tickSaved) { s.opts.types = [...s.opts.types, 'saved']; sendOpts(s); }
   s.store = mergeChunks(s.store, data.chunks);
   if (data.pose) {                         // the clicked player's body pose; a new player starts a new store
     if (s.posePlayer !== data.pose.player) { s.poseStore = new Map(); s.posePlayer = data.pose.player; }
@@ -785,7 +791,8 @@ function build(host, cur) {
   const speed = mk('input', 'ps-speed'); speed.type = 'range'; speed.min = '0'; speed.max = '1000'; speed.step = '1';
   speed.title = 'Speed, 0.1×-10× (double-click for 1×; < and > step)';
   const speedLabel = mk('span', 'ps-label');
-  bar.append(prev, back, play, fwd, next, clock, mk('span', 'ps-gap'), speed, speedLabel);
+  const star = btn('☆', 'Save this moment (S): the frame, the layers and options, and the clicked player');
+  bar.append(prev, back, play, fwd, next, clock, mk('span', 'ps-gap'), speed, speedLabel, star);
 
   const optsRow = mk('div', 'ps-opts');
   const lead = mk('select'); lead.title = 'Where a jump to a key event lands';
@@ -869,7 +876,7 @@ function build(host, cur) {
   });
   skel.addEventListener('pointerup', () => { turning = null; });
   const el = { host, canvas, skel, stage, ctx: canvas.getContext('2d'), strip, sctx: strip.getContext('2d'), play, prev, next,
-    back, fwd, clock, speed, speedLabel, lead, stop, skip, flip, vertical, follow, zoom, chips, lchips, trail, ghost,
+    back, fwd, star, clock, speed, speedLabel, lead, stop, skip, flip, vertical, follow, zoom, chips, lchips, trail, ghost,
     bl, space, soft, even, band, project, projectL, fov, seen, legend, notes, layout: null, mouse: null, stripMouse: null, spaceCanvas: null,
     spaceImg: null, spaceCache: null, faceCache: null, visCanvas: null, visCache: null };
 
@@ -879,6 +886,7 @@ function build(host, cur) {
   fwd.addEventListener('click', () => act('fwd10'));
   prev.addEventListener('click', () => act('prevEvent'));
   next.addEventListener('click', () => act('nextEvent'));
+  star.addEventListener('click', () => act('save'));
   speed.addEventListener('input', () => {
     const s = cur(); setSpeed(s, speedFrom(Number(speed.value) / 1000), performance.now()); draw(s, el);
   });
@@ -991,6 +999,7 @@ function styleControls(s, el) {
   };
   for (const b of el.chips.children) {
     if (b.dataset.t === 'finder') b.style.display = s.finderN ? '' : 'none';    // only when the finder has a list
+    if (b.dataset.t === 'saved') b.style.display = s.data.strip.markers.some((m) => m.t === 'saved') ? '' : 'none';
     chip(b, s.opts.types.includes(b.dataset.t));
   }
   for (const b of el.lchips.children) {
@@ -1022,6 +1031,14 @@ function seek(s, el, frame) {
 function jumpTo(s, el, i) {
   const d = s.data, m = d.strip.markers[i];
   s.oneoff = null;
+  if (m.t === 'saved') {                                   // a saved moment opens exactly where it was saved
+    if (m.p !== d.period) { sendGoto(s, m.f, null, m.f); return; }
+    s.active = i; s.pos = m.f; s.stopAt = null;
+    if (s.playing) s.last = performance.now();
+    request(s); draw(s, el);
+    if (!s.playing) sendFrame(s);
+    return;
+  }
   if (m.p !== d.period) {                                  // an event in another half: Python switches half
     const h = d.strip.halves.find((x) => x.period === m.p);
     sendGoto(s, leadIn(m.s ?? m.f, s.opts.lead, d.fps, h.first), s.opts.stop ? m.e ?? m.f : null, m.f);
@@ -1064,6 +1081,10 @@ function doAction(s, el, cur, a) {
       break;
     }
     case 'replay': if (s.active !== null) jumpTo(s, el, s.active); break;
+    case 'save':                         // Python stores it with the options and the clicked player (phase 4)
+      s.send.setTriggerValue('save', { frame: frameAt(s.pos), n: Date.now() });
+      el.star.textContent = '★'; setTimeout(() => { el.star.textContent = '☆'; }, 1200);
+      break;
     case 'slower': case 'faster':
       setSpeed(s, stepPreset(s.speed, a === 'faster' ? 1 : -1), performance.now()); styleControls(s, el); break;
   }
@@ -1669,6 +1690,10 @@ function drawStrip(s, el) {
     if (!s.opts.types.includes(m.t)) return;
     const x = X(m.f);
     if (m.t === 'goal') { c.globalAlpha = dim(m.f); c.font = '12px sans-serif'; c.fillText('⚽', x, MARK_ROW / 2 + 1); return; }
+    if (m.t === 'saved') {                   // a saved moment: a star in the marker row
+      c.globalAlpha = (i === s.active ? 1 : 0.85) * dim(m.f); c.fillStyle = st.text; c.font = '11px sans-serif';
+      c.fillText('★', x, MARK_ROW / 2 + 1); return;
+    }
     if (m.t === 'finder') {                  // the finder's list: an accent dot on top of the marker row
       c.globalAlpha = (i === s.active ? 1 : 0.85) * dim(m.f); c.fillStyle = st.accent;
       c.beginPath(); c.arc(x, 3.5, i === s.active ? 3.5 : 2.5, 0, 2 * Math.PI); c.fill(); return;
@@ -1707,8 +1732,9 @@ function stripHover(s, el) {
     return;
   }
   const m = d.strip.markers[i];
-  showBox(s, [`<b>${m.t === 'finder' ? 'Finder list: ' : ''}${esc(m.label)}</b>`,
-    `click to jump to ${s.opts.lead} s before it`], d.style.teams[m.team],
+  showBox(s, [`<b>${m.t === 'finder' ? 'Finder list: ' : m.t === 'saved' ? 'Saved: ' : ''}${esc(m.label)}</b>`,
+    m.t === 'saved' ? 'click to open it where it was saved' : `click to jump to ${s.opts.lead} s before it`],
+    m.t === 'saved' ? d.style.accent : d.style.teams[m.team],
     r.left + SL.x(m.f), r.top, r, true);
 }
 

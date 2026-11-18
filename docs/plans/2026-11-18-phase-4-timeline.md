@@ -348,6 +348,15 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - 2026-11-18 · Timeboxes back to the written ones · `progress.mjs` already scales expected time by the prior-plan
   pace (0.14), so the earlier multiply applied it twice: expected time for #1 came out at 0.4 min and the 2x flag
   fired at once · reverse: multiply again (not advised).
+- 2026-11-18 · Timeline "without the ball" · not in possession and a SkillCorner defending phase, not possession
+  alone · possession alone counted a team's own dead-ball corners (+34 m bins) · reverse: `measures.sample` back to
+  `~t.in_poss`. The Formations strip's "Out of possession" keys stay possession-based, as before.
+- 2026-11-18 · Docs for section A · written with B and C in task 12, one pass, so PLAN.md, CLAUDE.md, README and the
+  Roadmap are written once · reverse: none needed.
+- 2026-11-18 · Q2, conceded channels' orientation · drawn as the opponents attack (left to right), lanes named
+  both ways in the takeaways ("down their right (down the left as they attack)") · `entry_zones` builds its zones on
+  the +x final third, and the team's own entries chart beside it is drawn the same way; a turned copy would need a
+  second zone layout · reverse: rotate x1, y1 by 180° and give `entry_zones` a defending layout.
 - 2026-11-18 · Red card marks · dropped: A4 found no card events in this source · reverse: add when a source has them.
 
 ## Progress log
@@ -365,6 +374,10 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - 2026-11-18 16:47 · #4 resumed
 - 2026-11-18 16:47 · #4 finished — R3/R5 tests pass (gaps, hollow, from-frame clicks); all report sections incl. Timeline run in AppTest
 - 2026-11-18 16:47 · #6 started
+- 2026-11-18 16:52 · #6 paused — full suite running in background; starting #7
+- 2026-11-18 16:52 · #7 started
+- 2026-11-18 16:54 · #7 paused — code and quick tests done; slow page test waits for the suite run to finish
+- 2026-11-18 16:54 · #8 started — built alongside #7 (logged late)
 
 ## Findings
 
@@ -402,6 +415,17 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - 18 Nov, task 3: league summary cold 36.3 s for 20 matches (bar 60 s), 560 rows; warm from disk 0.00 s. The R2 roles
   bar is an `xfail(strict=True)` test (`test_r2_roles_bar`) plus a regression guard on today's gap (median <= 0.5 m,
   max <= 5 m), so a definition change or a fix both show.
+
+- 18 Nov, task 6 (browser, 8602, match 1874553): the first look drew roles back-line bins up to +34 m "without
+  the ball". By `in_poss` alone, 9% of a team's samples were in its own in-possession phases (create, finish,
+  build-up, set play: its dead-ball corners, back lines 25-31 m upfield) and 9% in "chaotic". Fixed by `sample`:
+  without the ball = not in possession *and* a defending phase. After: no drawn bin above 0 m; guarded by
+  `test_without_the_ball_means_defending` (< 15 m).
+- 18 Nov, task 6: a line joined two drawn bins across an undrawn one (thin) between them: the gap logic reset on the
+  undrawn bin and forgot where the line was. Fixed; the chart test now checks every joined pair is consecutive, and
+  fails on the old code.
+- 18 Nov, task 6, R7 met: Timeline warm rerun 0.138 s (1 min bins), 0.147 s (30 s); charts 54 KB and 70 KB (bars 0.2 s,
+  0.2 MB); `test_the_timeline_is_quick_and_light`.
 
 ## Parked
 

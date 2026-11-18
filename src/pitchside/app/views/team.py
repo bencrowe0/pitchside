@@ -192,6 +192,20 @@ elif sec == "Out of possession":
               notes=([f"Regains per match: {len(reg) / len(mine):.0f}; {100 * (reg.x >= third).mean():.0f}% in the "
                       f"final third; {100 * (reg.x < -third).mean():.0f}% in their own third"] if len(reg) else [])
               + vs("ppda", "high_regains", "counter_press_regains"))
+    # where opponents got into the final third against them (PLAN.md phase 4: "channels opponents progress through")
+    conc = FR.conceded_entries(db)
+    against = conc[(conc.team_id == tid) & conc.match_id.isin(mine.match_id)]
+    p_ = pd.DataFrame({"x1": against[against.kind == "pass"].x1, "y1": against[against.kind == "pass"].y1,
+                       "into_final_third": True, "into_box": False, "complete": True})
+    c_ = pd.DataFrame({"x1": against[against.kind == "carry"].x1, "y1": against[against.kind == "carry"].y1,
+                       "into_final_third": True, "into_box": False})
+    c1, c2 = st.columns(2, gap="medium")
+    with c1:
+        chart(MC.entry_zones(p_, c_, "#EE7733", f"{row.team}: where opponents' entries arrived", length, width,
+                             len(mine)), "conceded_entries",
+              notes=TK.channels(pd.concat([conc[conc.team_id != tid], against]), tid, row.team, len(mine)),
+              caption="Opponents attack left to right here, as on every attacking chart: the top of the pitch is "
+                      "their left, so this team's right.")
     time_without_ball()
 
 elif sec == "Formations":

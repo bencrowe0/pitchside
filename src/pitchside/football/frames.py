@@ -287,3 +287,33 @@ def changes(db, mid: int) -> pd.DataFrame:
             rows.append({"team_id": int(tid), "frame": int(r.f0), "x": x, "how": r.how, "formation": r.formation,
                          "text": f"{m.name(tid)} change: {on or 'nobody'} on, {off or 'nobody'} off; {what}"})
     return check(pd.DataFrame(rows, columns=["team_id", "frame", "x", "how", "formation", "text"]), "changes")
+
+
+LANES = ("down the left", "left channel", "centre", "right channel", "down the right")   # the attacker's view
+
+
+def lanes(y: pd.Series) -> pd.Series:
+    """Where an entry arrived across the pitch, by the box lines (as `entry_zones` draws them): wide of the box,
+    between the box and the six-yard box, or in line with the six-yard box. y > 0 is the attacker's left."""
+    return pd.Series(np.select([y > 20.16, y > 9.16, y >= -9.16, y >= -20.16], list(LANES[:4]), LANES[4]),
+                     index=y.index)
+
+
+@R._memo
+def conceded_entries(db) -> pd.DataFrame:
+    """Every completed pass and carry into the final third or box, as the team that *conceded* it: match_id,
+    defending team_id, x1, y1 (in the attacking team's frame, as the entry charts draw it) and its lane."""
+    rows = []
+    for mid in sorted(int(m) for m in db.source.match_ids()):
+        m = R.info(db, mid)
+        other = {m.home_id: m.away_id, m.away_id: m.home_id}
+        ps, cs = passes(db, mid), carries(db, mid)
+        ps = ps[(ps.into_final_third.fillna(False) | ps.into_box.fillna(False)) & ps.complete]
+        cs = cs[cs.into_final_third.fillna(False) | cs.into_box.fillna(False)]
+        for kind, d in (("pass", ps), ("carry", cs)):
+            rows.append(pd.DataFrame({"match_id": mid, "team_id": d.team_id.map(other).astype(int), "kind": kind,
+                                      "x1": d.x1.to_numpy(float), "y1": d.y1.to_numpy(float)}))
+    out = pd.concat(rows, ignore_index=True)
+    out["lane"] = lanes(out.y1)
+    return out
+

@@ -235,3 +235,21 @@ def test_the_timeline_is_quick_and_light(cup, monkeypatch, tmp_path):
         sizes = [len(c.proto.spec) for c in charts]
         print(f"bins {b}: warm rerun {min(took):.3f} s, chart bytes {sizes}")
         assert min(took) <= 0.2 and max(sizes) <= 200_000, (min(took), sizes)
+
+
+@pytest.mark.slow
+def test_formations_strip_switches_back_line_definition(cup, monkeypatch, tmp_path):
+    """R8: the team report's Formations strip draws the back line by the shape's roles (default) or by the four
+    deepest (football/measures.py); both run, and the switch is its own persisted key."""
+    at = _app(monkeypatch, tmp_path)
+    at.switch_page("views/team.py")
+    at.session_state["tm_section_cup"] = "Formations"
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    key = f"tm_f{int(at.query_params['team'])}_bldef"          # formation_ui's wkey for the team report
+    assert at.session_state[key] == "roles"
+    n = len(at.get("plotly_chart"))
+    at.session_state[key] = "deepest"
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert len(at.get("plotly_chart")) == n

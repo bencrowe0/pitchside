@@ -237,3 +237,36 @@ def test_without_the_ball_means_defending(cup):
     assert len(s) < (~t.in_poss).sum() and M.sample(t, True) is t
     b = M.bins(t, "back_roles", W.halves(db, MID), 60)
     assert b[b.drawn].value.max() < 15            # a defending back line a minute long doesn't sit 15 m upfield
+
+
+def test_the_deepest_strip_uses_the_strips_keys(cup):
+    """R8: the four-deepest figures come under the same context keys as the role-based strip, one per team and key."""
+    from pitchside.football import formation_detect as FD
+    _, db = cup
+    lg = M.league_lines(db)
+    assert set(lg.key) <= set(FD.KEY_ORDER) and not lg.duplicated(["team_id", "key"]).any()
+    assert set(FD.league_role_lines(db).team_id) == set(lg.team_id)
+
+
+def test_conceded_entries_match_the_match_reports_entries(cup):
+    """R9: the entries a team concedes in a match are exactly the other team's completed entries there (passes and
+    carries into the final third or box, as the entry charts count them), in the attacker's frame; lanes cover every
+    entry and the takeaways' shares add up to 100%."""
+    from pitchside.football import frames as FR
+    from pitchside.football import takeaways as TK
+    _, db = cup
+    conc = FR.conceded_entries(db)
+    m = R.info(db, MID)
+    ps, cs = FR.passes(db, MID), FR.carries(db, MID)
+    for att, dfn in ((m.home_id, m.away_id), (m.away_id, m.home_id)):
+        p = ps[(ps.team_id == att) & (ps.into_final_third.fillna(False) | ps.into_box.fillna(False)) & ps.complete]
+        c = cs[(cs.team_id == att) & (cs.into_final_third.fillna(False) | cs.into_box.fillna(False))]
+        got = conc[(conc.match_id == MID) & (conc.team_id == dfn)]
+        assert len(got) == len(p) + len(c)
+        assert sorted(got.y1.round(6)) == sorted(pd.concat([p.y1, c.y1]).round(6))
+    assert conc.lane.isin(FR.LANES).all()
+    assert (conc.x1 > 0).mean() > 0.95                          # arrivals are in the attacker's final third (+x)
+    assert FR.lanes(pd.Series([25.0, 10.0, 0.0, -10.0, -25.0])).tolist() == list(FR.LANES)
+    out = TK.channels(conc, m.home_id, m.home, 1)
+    shares = [int(s.split("% (")[0].rsplit(" ", 1)[1]) for s in out[1].split(": ", 1)[1].split("; ")]
+    assert abs(sum(shares) - 100) <= 2 and len(out) == 3 and "#" in out[2]

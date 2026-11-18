@@ -129,3 +129,22 @@ def test_wrap_hover_keeps_lines_short():
 def test_axis_range_stretch_is_capped():
     assert L.axis_range([0, 10], pad=0, extra=[-100, 2]) == [-3.0, 10.0]
     assert L.axis_range([0, 10], pad=0, extra=[-1, 11]) == [-1.2, 11.2]
+
+
+def test_no_module_defines_a_top_level_name_twice():
+    """A second `def` of the same name silently replaces the first (16 Nov: `pitch.hover_lines`; 18 Nov: a new
+    `takeaways._where` broke the Playback takeaways). Every module under src/ defines each top-level function or class
+    once."""
+    import ast
+    from collections import Counter
+
+    from conftest import ROOT
+    dup = {}
+    for f in (ROOT / "src" / "pitchside").rglob("*.py"):
+        names = [n.name for n in ast.parse(f.read_text(encoding="utf-8")).body
+                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+        twice = [k for k, v in Counter(names).items() if v > 1]
+        if twice:
+            dup[str(f.relative_to(ROOT))] = twice
+    assert not dup, dup
+

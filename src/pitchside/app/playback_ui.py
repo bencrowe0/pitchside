@@ -14,6 +14,10 @@ Under the player, the event finder (PLAN.md phase 2, ways in, step 2) lists the 
 by type, team, player and half. Picking a row plays that event like "Play this moment". With any filter set, the
 list is also a playlist: its events go on the strip as "Finder list" markers, and previous/next (and `[` `]`) step
 through the list alone while its chip is ticked.
+
+Saved moments (PLAN.md phase 4): ☆ (or S) in the player saves the frame with the player's whole options and the clicked
+player (`app/saved.py`). They show on the strip as "Saved moments" stars, are listed under the player and on Home,
+and reopen exactly as saved (`reopen`); `&moment=<id>` in the URL makes one a bookmark.
 """
 from __future__ import annotations
 
@@ -24,7 +28,7 @@ import pandas as pd
 import streamlit as st
 
 from pitchside import style
-from pitchside.app import nav, prefs
+from pitchside.app import nav, prefs, saved
 from pitchside.app import report_ui as UI
 from pitchside.app.widgets import init, pick_many
 from pitchside.core.sources import Capability
@@ -48,7 +52,8 @@ def keys(name: str) -> dict:
              gotoseen=f"nav__pb_gotoseen_{name}", seekstop=f"nav__pb_seekstop_{name}",
              seekmark=f"nav__pb_seekmark_{name}", seekevent=f"nav__pb_seekevent_{name}",
              player=f"ch_player_{name}", picked=f"nav__pb_picked_{name}", table=f"ch_pb_finder_{name}",
-             posedef=f"nav__pb_posedef_{name}")
+             posedef=f"nav__pb_posedef_{name}", saveseen=f"nav__pb_saveseen_{name}",
+             moment=f"nav__pb_moment_{name}", momentseen=f"nav__pb_momentseen_{name}")
     # the finder's filters: pick_many keys (their choice is saved with the report's other choices)
     k.update({f"f{x}": f"rp_pb_find_{x}_{name}" for x in ("type", "team", "player", "half")})
     return k
@@ -64,9 +69,63 @@ def bookmarked(db, mid: int) -> bool:
 
 def leave() -> None:
     """Another section is showing: take the moment out of the URL, so a bookmark of that section opens that section."""
-    for k in ("frame", "event"):
+    for k in ("frame", "event", "moment"):
         if k in st.query_params:
             del st.query_params[k]
+
+
+def moment_state(name: str, it: dict) -> dict:
+    """The session state that shows saved moment `it` as it was saved: every player option, the clicked player, and
+    which moment it is (for the URL)."""
+    K = keys(name)
+    o = clean_opts(it.get("opts"))
+    return {**{K[k]: o[k] for k in DEFAULT_OPTS}, K["clicked"]: it.get("selected"), K["moment"]: it["id"]}
+
+
+def reopen(name: str, it: dict) -> None:
+    """Button callback: open saved moment `it` in the match report's Playback, exactly at its frame, with its options
+    and clicked player."""
+    nav.play(name, int(it["match"]), int(it["frame"]), also=moment_state(name, it))
+
+
+def saved_markers(name: str, mid: int, db) -> list[dict]:
+    """This match's saved moments as strip markers (type "saved", drawn as stars; `team` is unused)."""
+    out = []
+    for it in saved.moments(name, mid):
+        h = W.half_of(db, mid, int(it["frame"]))
+        if h is not None:
+            out.append({"f": int(it["frame"]), "t": "saved", "team": 0, "label": it.get("note") or it.get("title", ""),
+                        "a": None, "f1": int(it["frame"]), "p": int(h.period)})
+    return sorted(out, key=lambda x: x["f"])
+
+
+def _note_changed(ident: str, key: str) -> None:
+    saved.update_moment(ident, note=st.session_state.get(key, ""))
+
+
+def moment_list(name: str, items: list[dict], known: dict, where: str) -> None:
+    """Saved moments as rows: title (match and clock), an editable note, Open (Playback exactly as saved) and Delete.
+    `known`: match id -> label for the matches the source still has; a moment of any other match can only be
+    deleted. Widget keys start `ch_`/`btn_`, so the report's saved choices never copy them back."""
+    if not items:
+        st.caption("No saved moments yet: press ☆ under the pitch (or S) to save the frame shown, with its layers, "
+                   "options and clicked player.")
+        return
+    for it in items:
+        c1, c2, c3, c4 = st.columns([3.2, 4, 1.1, 1.1], vertical_alignment="center")
+        ok = int(it.get("match", -1)) in known
+        layers = ", ".join(it.get("opts", {}).get("layers", [])) or "no layers"
+        c1.markdown(f"**{it.get('title', '')}**  \n<span style='opacity:.7'>{layers}</span>"
+                    + ("" if ok else "  \n⚠ match not in this source"), unsafe_allow_html=True)
+        nk = f"ch_mnote_{where}_{it['id']}"
+        if nk not in st.session_state:
+            st.session_state[nk] = it.get("note", "")
+        c2.text_input("Note", key=nk, label_visibility="collapsed", placeholder="Add a note",
+                      on_change=_note_changed, args=(it["id"], nk), disabled=not ok)
+        c3.button("Open", key=f"btn_mopen_{where}_{it['id']}", on_click=reopen, args=(name, it), disabled=not ok,
+                  icon=":material/play_circle:", width="stretch")
+        c4.button("Delete", key=f"btn_mdel_{where}_{it['id']}", on_click=saved.remove_moment, args=(it["id"],),
+                  icon=":material/delete:", width="stretch")
 
 
 def lead_in(db, mid: int, frame: int, lead_s: float) -> int:
@@ -326,6 +385,9 @@ def render(name: str, db, src, mid: int) -> None:
         st.session_state[URL_FRAME] = goto
         eid = st.query_params.get("event")
         event = W.event_moment(db, mid, eid) if eid else None
+        mo = saved.moment(st.query_params.get("moment", "")) if st.query_params.get("moment") else None
+        if mo and mo.get("match") == int(mid) and st.session_state.get(K["momentseen"]) != mo["id"]:
+            st.session_state.update(moment_state(name, mo))
     if isinstance(goto, int) and (hg := W.half_of(db, mid, goto)):
         st.session_state[K["half"]] = hg.period
     c1, c2 = st.columns([3, 1.4])
@@ -390,6 +452,20 @@ def render(name: str, db, src, mid: int) -> None:
         if st.query_params.get("frame") != str(frame):
             st.session_state[URL_FRAME] = frame
             st.query_params["frame"] = str(frame)
+        # a reopened saved moment names itself in the URL until the playhead leaves its frame
+        mo_id = st.session_state.get(K["moment"])
+        if mo_id:
+            it = saved.moment(mo_id)
+            if it and int(it["frame"]) == int(frame):
+                st.session_state[K["momentseen"]] = mo_id
+                if st.query_params.get("moment") != mo_id:
+                    st.query_params["moment"] = mo_id
+            else:
+                st.session_state[K["moment"]] = None
+                if "moment" in st.query_params:
+                    del st.query_params["moment"]
+        elif "moment" in st.query_params and st.query_params.get("moment") != st.session_state.get(K["momentseen"]):
+            del st.query_params["moment"]
         ev = st.session_state.get(K["seekevent"])
         if ev and st.query_params.get("event") != ev["event_id"]:
             st.query_params["event"] = ev["event_id"]
@@ -415,7 +491,7 @@ def render(name: str, db, src, mid: int) -> None:
                                       "stop": st.session_state.get(K["seekstop"]),
                                       "marker": st.session_state.get(K["seekmark"]),
                                       "event": _event_arrow(st.session_state.get(K["seekevent"]))}, opts=opts(),
-                                style=style.player_style(), extra_markers=plist,
+                                style=style.player_style(), extra_markers=plist + saved_markers(name, mid, db),
                                 pose_player=pose_pid, pose_auto=st.session_state.get(K["clicked"]) is None,
                                 selected=st.session_state.get(K["clicked"]))
             out = pitch_player(payload, key=K["player"])
@@ -429,6 +505,16 @@ def render(name: str, db, src, mid: int) -> None:
                 # rerun; after a deselect, the player nearest the ball again)
                 if int(mid) in PO.pose_matches(db) and (c == DESELECTED or pose_pid != new_pose):
                     st.rerun(scope="fragment")
+            sv = out.get("save")
+            if isinstance(sv, dict) and isinstance(sv.get("frame"), int) and sv.get("n") != st.session_state.get(
+                    K["saveseen"]):
+                st.session_state[K["saveseen"]] = sv.get("n")
+                hs = W.half_of(db, mid, sv["frame"])
+                if hs is not None:
+                    it = saved.add_moment(name, mid, hs.period, sv["frame"], opts(), st.session_state.get(K["clicked"]),
+                                          f"{m.home} v {m.away}, {hs.clock(sv['frame'])}")
+                    st.toast(f"Saved: {it['title']}. Add a note under the player; Home lists every saved moment.")
+                    st.rerun(scope="fragment")          # the star goes on the strip
             pid = st.session_state.get(K["clicked"])
             if pid is not None:
                 names = {p["id"]: p for p in payload["players"]}
@@ -449,6 +535,9 @@ def render(name: str, db, src, mid: int) -> None:
                        "The strip under the pitch is the whole match (the other half dimmed: click it to go there): "
                        "team colours show who had the ball, grey stretches have no tracking, ticks mark key events "
                        "(click one to jump to it). Takeaways describe the frame shown when playback stopped.")
+        mine = saved.moments(name, mid)
+        with st.expander(f"Saved moments in this match ({len(mine)})", expanded=bool(mine)):
+            moment_list(name, mine, {int(mid): ""}, "pb")
 
     player_card()
     finder(K, idx, ch, fopts, sub)

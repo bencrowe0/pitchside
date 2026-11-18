@@ -417,7 +417,7 @@ TIMELINE_WORDS = {"back_deepest": ("back line", "higher", "deeper"), "back_roles
                   "width": ("block width", "wider", "narrower"), "length": ("block length", "longer", "shorter")}
 
 
-def _where(v: float, measure: str) -> str:
+def _timeline_where(v: float, measure: str) -> str:
     if measure.startswith("back_"):
         return f"{abs(v):.1f} m {'inside their own half' if v < 0 else 'into the opponents’ half'}"
     return f"{v:.1f} m"
@@ -437,7 +437,7 @@ def timeline(t: pd.DataFrame, measure: str, teams: dict, league: pd.DataFrame, m
     sample = "over all play" if with_ball else "without the ball"
     mean = d.groupby("team_id")[measure].mean()
     ids = [tid for tid in teams if tid in mean.index]
-    out = [f"Mean {word} {sample}: " + "; ".join(f"{teams[tid]} {_where(mean[tid], measure)}" for tid in ids)]
+    out = [f"Mean {word} {sample}: " + "; ".join(f"{teams[tid]} {_timeline_where(mean[tid], measure)}" for tid in ids)]
     if len(ids) == 2:
         gap = mean[ids[0]] - mean[ids[1]]
         out[0] += (" (level)" if abs(gap) < 0.05 else
@@ -463,5 +463,40 @@ def timeline(t: pd.DataFrame, measure: str, teams: dict, league: pd.DataFrame, m
                          f"(#{rank}/{len(lg)}, 1 = {up.replace('er', 'est') if up.endswith('er') else up})")
         if parts:
             out.append(f"Vs league median ({med:+.1f} m per team-match, {sample}): " + "; ".join(parts))
+    return out[:MAX]
+
+
+CHANNELS_MIN = 30     # under this many conceded entries the shares get a warning mark
+
+
+def channels(conceded: pd.DataFrame, team_id: int, team: str, n_matches: int) -> list[str]:
+    """Takeaways under "where opponents' entries arrived" (`frames.conceded_entries` for every team): entries
+    conceded per match, the share in each lane with a 90% Wilson interval, and the lane they used most against the
+    league's median share in that lane (rank 1 = most). Lanes are named from the defending team's side as well (the
+    attacker's left is its right)."""
+    from .frames import LANES
+    from .stats import _wilson
+    mine = conceded[conceded.team_id == team_id]
+    n = len(mine)
+    if not n:
+        return [f"No opponent entries into the final third or box against {team}"]
+    share = mine.lane.value_counts().reindex(LANES, fill_value=0)
+    warn = " ⚠ few entries" if n < CHANNELS_MIN else ""
+    out = [f"Opponents' entries against {team}: {n / max(n_matches, 1):.1f} per match ({n} in {n_matches}){warn}"]
+    parts = []
+    for lane in LANES:
+        lo, hi = _wilson(int(share[lane]), n)
+        parts.append(f"{lane} {100 * share[lane] / n:.0f}% ({lo:.0f}-{hi:.0f})")
+    out.append("By lane, as the opponents attack (90% range): " + "; ".join(parts))
+    top = share.idxmax()
+    ours = {"down the left": "down their right", "left channel": "their right channel", "centre": "the centre",
+            "right channel": "their left channel", "down the right": "down their left"}[top]
+    lg = conceded.groupby("team_id").lane.value_counts(normalize=True).unstack(fill_value=0)
+    if top in lg.columns and len(lg) > 1:
+        v = float(lg.at[team_id, top]) if team_id in lg.index else np.nan
+        med = float(lg[top].median())
+        rank = int((lg[top] > v).sum()) + 1
+        out.append(f"Most often {ours} ({top} as they attack): {100 * v:.0f}% vs league median {100 * med:.0f}%, "
+                   f"#{rank}/{len(lg)} (1 = most)")
     return out[:MAX]
 
