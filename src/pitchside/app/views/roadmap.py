@@ -138,7 +138,7 @@ PHASES = [
         "Ghosts: the same players 1-3 s earlier. The team's typical shape for each phase was built and parked "
         "(18 Nov): it rarely repeated from match to match, so it mostly showed the league's.",
     ]),
-    ("Phase 4: match timeline, team page gaps, saved moments", "Built (18 Nov), to try", [
+    ("Phase 4: match timeline, team page gaps, saved moments", "Built (19 Nov)", [
         "Match report Timeline: each team's back line (back-line roles, re-read after substitutions, or the four "
         "deepest) and block width through the match, twice a second, in bins of 30 s, 1, 2 or 5 min, without the ball "
         "(a defending phase) or over all play. Gaps where a bin had under 10 s of play, hollow points where positions "

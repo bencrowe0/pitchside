@@ -661,6 +661,7 @@ first and the player supports its EDA. Ben decides.
   feedback round.
 
 **Phase 4: match timeline, team page gaps, saved moments**
+- **Status (19 Nov): done.** Ben, after two feedback rounds: "close it". Open questions closed with Claude's picks: both back-line readings stay as they are (the R2 bar stays failed and recorded); the moments CSV is gitignored; the conceded-entries card keeps its half-width place.
 - **Status (18 Nov): built, Ben to try (C3).** Plan `docs/plans/2026-11-18-phase-4-timeline.md` (Ben: "Plan it now", then
   `/proceed`). Departures from below:
   - measures are spell-aware (Playback's lines after substitutions), so the Timeline equals Playback at every sampled

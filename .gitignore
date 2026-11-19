@@ -12,3 +12,5 @@ pitchside_saved.json
 pitchside_state.json
 # rendered clips
 output/
+# saved moments' notes exported to CSV (Ben's notes, per machine; Ben, 19 Nov)
+moments/

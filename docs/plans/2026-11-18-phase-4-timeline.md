@@ -29,13 +29,12 @@ player's whole `opts` plus the selected player, so a reopened moment draws what 
 
 ## Handover
 
-- **Now:** C3: all 12 tasks built; Ben tries phase 4
-- **Last done:** task 12: docs (PLAN.md, CLAUDE.md, README, Roadmap, toolkit), full suite, commit
-- **Next:** Ben's feedback round (C3); push on his yes. Open for Ben: the R2 roles bar (Findings, task 1), Q1 shading,
-  Q3 the moments CSV, the Timeline's default bin width
-- **Uncommitted:** none after the task 12 commit
-- **Running / locks:** none. Ben's own server (8601) still runs the old player code: `pitchside restart` to see phase 4
-- **Waiting on:** Ben (C3)
+- **Now:** plan finished. Ben closed phase 4 (19 Nov: "close it") after two feedback rounds
+- **Last done:** round 2 (section order, 2-minute bins); open questions closed (Decision log, 19 Nov)
+- **Next:** none here; phase 4b (clip export) gets its own plan
+- **Uncommitted:** none
+- **Running / locks:** none
+- **Waiting on:** nothing
 
 ---
 
@@ -376,6 +375,11 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - 2026-11-19 · C3 round 2 (Ben: "organise these into an intuitive order"; "default 2 min bin width") · sections in
   reading order (glance, how it unfolded, watch it, with the ball and its shots, without it, shape, one player,
   export); 2-minute bins under a new key · reverse: `report.SECTIONS` order; `measures.BIN_DEFAULT` back to 60.
+- 2026-11-19 · Open questions at close (Ben: "close it", taking Claude's picks) · Q4 / R2: both back-line readings stay
+  (the Timeline follows Playback's lines per frame; the Formations strip reads a shape per phase), the R2 bar stays
+  failed and recorded (`test_r2_roles_bar`, strict xfail); Q3: `moments/` gitignored (Ben's notes); the
+  conceded-entries card keeps its half-width place; Q1: shading shows who had the ball, with a legend; Q2: entries
+  drawn as the opponents attack · reverse: per item.
 
 ## Progress log
 
