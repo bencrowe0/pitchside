@@ -255,7 +255,7 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
   - player Overview grid lists every position from his 5-minute windows (Halloran: RW, LW, CF) with a grid per
     position;
   - Ben's question "could shape transitions between phases be an idea in itself?": filed in the Cup repo as idea O
-    (`../2026-11_analytics-cup-2/ideas/O-shape-transitions-between-phases.md`) with the stability checks.
+    (`../2026-11_analytics-cup-2/ideas/O_shape_transitions/README.md`) with the stability checks.
 - 2026-11-16, Ben's sixth look (all built):
   - **shape labels read from the drawn spots** (`formation_detect.match_lines`): players sorted by depth cut into
     each formation's lines (heights free), scored by depth tightness + 0.1 x width fit + 0.05 per line. The template

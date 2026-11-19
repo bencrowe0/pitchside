@@ -89,7 +89,7 @@ From Hadi Sotudeh's Cup talk and the build:
 
 Ben (19 Nov): idea K (each team's back line) won't be explored in the Cup repo, since pitchside covers most of it
 (Timeline back line by roles or four deepest, Formations strip, league ranks). Add the missing parts here instead
-(`../../2026-11_analytics-cup-2/ideas/K-team-back-lines.md` has the detail and references):
+(`../../2026-11_analytics-cup-2/ideas/K_back_lines/README.md` has the detail and references):
 - **Flatness**: how far the back line's players are spread in depth (deepest to highest of the back line, or SD of
   their depths), on the Timeline and the Formations strip, with league median and rank. The Cup's idea A needs it too.
 - **Back three / four / five share by phase**: how often the back line has 3, 4 or 5 players in each

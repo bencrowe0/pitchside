@@ -161,7 +161,7 @@ Everything pitchside draws on, directly or indirectly. Anything shown publicly f
   arXiv 2602.18519; code BSD-3, © UnravelSports), reimplemented; pitchside adds the facing's measured uncertainty.
 - **Estimated facing** ("Facing" layer, players without body pose): the rule "face the run above 2 m/s, else the ball"
   and its miss by speed and ball position, from the Analytics Cup entry's idea L (`../2026-11_analytics-cup-2/ideas/
-  L-facing-for-all-matches.md`), measured again here on both pose matches.
+  L_facing/README.md`), measured again here on both pose matches.
 - **Camera follow and the layer list** follow mplsoccer's unreleased `animate` branch (trails, hulls, lines,
   scoreboard, camera follow), written for the browser.
 - **Body pose** (facing, skeleton): SkillCorner's open body pose data for two A-League matches
