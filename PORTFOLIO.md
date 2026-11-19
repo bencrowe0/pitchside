@@ -25,6 +25,8 @@ playback pitch (Nov 2026): trails, velocity, block outline, formation lines re-r
 space control (Voronoi, a smooth nearest-distance surface, Fernández & Bornn's influence model), facing from body pose
 or a calibrated estimate, vision cones (Wide Open Gazes' field of view), and the clicked player's body pose moving
 beside the pitch, a scoreboard with each team's phase of play, a vertical pitch and a camera that zooms in and follows
-the ball or a clicked player; every measure computed in Python and JavaScript and tested to agree. Team measures over
-time and clip export are planned (PLAN.md); a typical-shape ghost was built and parked (it mostly showed the league's
-role spots).
+the ball or a clicked player; every measure computed in Python and JavaScript and tested to agree. A match timeline
+(Nov 2026) follows each team's back line and block width twice a second through the match, equal to what the playback
+layers draw at every sampled frame, with honest gaps, goals and substitutions marked and any minute playable; the team
+report shows where opponents got into the final third; moments can be saved with their whole view and reopened. Clip
+export is planned (PLAN.md); a typical-shape ghost was built and parked (it mostly showed the league's role spots).
