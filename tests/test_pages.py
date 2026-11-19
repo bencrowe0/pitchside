@@ -9,7 +9,7 @@ import pytest
 from conftest import ROOT
 
 PAGES = {
-    "views/report.py": ("rp_view_cup", ["Overview", "Playback", "Timeline", "In possession", "Out of possession", "Formations", "Shots",
+    "views/report.py": ("rp_view_cup", ["Overview", "Timeline", "Playback", "In possession", "Shots", "Out of possession", "Formations",
                                         "Player focus"]),
     "views/player.py": ("pl_section_cup", ["Overview", "Position", "Passing and progression", "Chance creation and shots",
                                            "Movement", "Defending", "Physical", "Match by match", "Your charts"]),
@@ -221,8 +221,10 @@ def test_the_timeline_is_quick_and_light(cup, monkeypatch, tmp_path):
     most 0.2 MB, at the default bins and at the finest (30 s)."""
     at = _app(monkeypatch, tmp_path)
     at.session_state["rp_view_cup"] = "Timeline"
-    for b in (60, 30):
-        at.session_state["rp_tl_bin_cup"] = b
+    at.run()
+    assert at.session_state["rp_tl_bin2_cup"] == 120          # Ben, 19 Nov: 2-minute bins by default
+    for b in (120, 30):
+        at.session_state["rp_tl_bin2_cup"] = b
         at.run()
         assert not at.exception, [e.value for e in at.exception]
         took = []

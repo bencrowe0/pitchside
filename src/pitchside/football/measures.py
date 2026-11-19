@@ -93,7 +93,9 @@ def _build(db, mid: int) -> pd.DataFrame:
 MEASURES = ("back_deepest", "back_roles", "length", "width")
 
 # -- the Timeline: bins of match time ---------------------------------------------------------------------------------
-BINS_S = (30, 60, 120, 300)          # bin widths offered; 60 s the default (Ben picks by seeing, at C3)
+BINS_S = (30, 60, 120, 300)          # bin widths offered
+BIN_DEFAULT = 120                    # Ben, 19 Nov: "default 2 min bin width" (the page's key is `rp_tl_bin2_`, so an
+                                     # old saved 1 min doesn't override it)
 MIN_BIN_SAMPLES = 20                 # 10 s of in-play samples for the team in the bin, else a gap (bar R3, 18 Nov)
 HOLLOW_SEEN = 0.5                    # mean seen share under this: the bin is drawn hollow, as estimated players are
 

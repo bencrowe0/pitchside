@@ -373,6 +373,9 @@ tools), Roadmap and toolkit updated; full suite green; committed; C3 asked. **Se
 - 2026-11-18 · Segmented controls wrap everywhere (theme CSS), not only section bars · every segmented control in a
   narrow column scrolled the same way · reverse: scope the rule to a keyed container around `UI.section`.
 - 2026-11-18 · Red card marks · dropped: A4 found no card events in this source · reverse: add when a source has them.
+- 2026-11-19 · C3 round 2 (Ben: "organise these into an intuitive order"; "default 2 min bin width") · sections in
+  reading order (glance, how it unfolded, watch it, with the ball and its shots, without it, shape, one player,
+  export); 2-minute bins under a new key · reverse: `report.SECTIONS` order; `measures.BIN_DEFAULT` back to 60.
 
 ## Progress log
 

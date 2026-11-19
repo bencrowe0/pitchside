@@ -641,6 +641,10 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
     `pitchside cache build` fills them for every match (`football/warm.py`, 23 s for 20 matches). First visits after:
     Timeline 0.27-0.44 s (was 3.6-8.8), Playback 0.9-2.2 (2.5-5.4), Formations 1.0-3.5 (0.9-4.2, before the league
     lines went on disk), One figure 0.3 once its PNG exists.
+- 2026-11-19, Ben: match report sections "in an intuitive order": Overview, Timeline, Playback, In possession, Shots,
+  Out of possession, Formations, Player focus, One figure (glance, how it unfolded, watch it; with the ball and where it
+  ended, without it, shape; one player; export). Timeline bins default to 2 minutes (`measures.BIN_DEFAULT`, new key
+  `rp_tl_bin2_` so a saved 1 minute doesn't override it).
 - Gotcha (18 Nov): plotly's `add_vrect`/`add_vline`/`add_hline`/`add_annotation` re-validate the whole layout per call:
   for more than a handful, build dicts and assign `fig.layout.shapes` / `fig.layout.annotations` once.
 - Gotcha (18 Nov): a second top-level `def` of the same name silently replaces the first: a new `takeaways._where`

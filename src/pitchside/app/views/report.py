@@ -50,8 +50,11 @@ nav.url_subject("match", f"rp_match_{name}", list(label))
 mid = int(c1.selectbox("Match", list(label), format_func=label.get, key=init(f"rp_match_{name}", default,
                                                                                list(label))))
 nav.url_write("match", mid)
-SECTIONS = ["Overview", PB.SECTION, "Timeline", "In possession", "Out of possession", "Formations", "Shots", "Player focus",
-            "One figure"]
+# in the order a match is read (Ben, 19 Nov: "organise these into an intuitive order"): the match at a glance, how it
+# unfolded, then watching it; each team with the ball (and where that ended: shots), without it, and its shape; one
+# player; the whole report as one image
+SECTIONS = ["Overview", "Timeline", PB.SECTION, "In possession", "Shots", "Out of possession", "Formations",
+            "Player focus", "One figure"]
 if PB.bookmarked(db, mid):          # a bookmark or back/forward to a moment opens on Playback
     st.session_state[f"rp_view_{name}"] = PB.SECTION
 # the section bar has its own full-width row (Ben, 18 Nov: "all clickable without having to scroll")
@@ -141,7 +144,7 @@ elif sec == "Timeline":
     bin_names = {30: "30 s", 60: "1 min", 120: "2 min", 300: "5 min"}
     c1, c2, c3 = st.columns([2.4, 2.6, 2.6])
     bin_s = c1.segmented_control("Bins", list(M.BINS_S), format_func=bin_names.get,
-                                 key=init(f"rp_tl_bin_{name}", 60, list(M.BINS_S))) or 60
+                                 key=init(f"rp_tl_bin2_{name}", M.BIN_DEFAULT, list(M.BINS_S))) or M.BIN_DEFAULT
     bl_opts = ["roles", "deepest"]
     bl = c2.segmented_control("Back line", bl_opts, format_func={"roles": "Back-line roles",
                               "deepest": "Four deepest"}.get, key=init(f"rp_tl_bl_{name}", "roles", bl_opts),
