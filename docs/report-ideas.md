@@ -84,3 +84,17 @@ From Hadi Sotudeh's Cup talk and the build:
 - **Opposition layout**: arrange a team's position maps in its labelled layout and move pieces to fit (his Sydney FC
   example); the Formations section's average shapes cover part of this.
 - **Game state** (leading, drawing, trailing) as another context for maps and formations.
+
+## Back lines: pieces still missing (Cup idea K, 19 Nov 2026)
+
+Ben (19 Nov): idea K (each team's back line) won't be explored in the Cup repo, since pitchside covers most of it
+(Timeline back line by roles or four deepest, Formations strip, league ranks). Add the missing parts here instead
+(`../../2026-11_analytics-cup-2/ideas/K-team-back-lines.md` has the detail and references):
+- **Flatness**: how far the back line's players are spread in depth (deepest to highest of the back line, or SD of
+  their depths), on the Timeline and the Formations strip, with league median and rank. The Cup's idea A needs it too.
+- **Back three / four / five share by phase**: how often the back line has 3, 4 or 5 players in each
+  out-of-possession phase, per team, vs the league.
+- **League reference ranges**: back-line height, depth and flatness per block against the published ranges
+  (Rico-González et al. 2022 review) and SkillCorner's block rule.
+- **Seen share on each**: every figure with its share of fully seen moments, and the deep-line bias of seen-only
+  moments (Cup `qc/diagnosis_notes.md`, back-line check).
