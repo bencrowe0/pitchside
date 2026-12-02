@@ -11,7 +11,7 @@
 A local Streamlit app for exploring football tracking and event data (tables, charts, playback with overlays, clip
 export). Built 13 Nov 2026 onwards for Ben's Analytics Cup 2.0 EDA, structured to be reused by other projects. Own repo
 (own-repo rule: a system with its own environment), untracked by football-analytics. GitHub `bencrowe0/pitchside`
-(private; Ben creates it; push only on his yes). Full plan with every phase: `PLAN.md` (agreed 13 Nov). Spec it came
+(**public since 2 Dec 2026**, Ben's switch; push only on his yes). Full plan with every phase: `PLAN.md` (agreed 13 Nov). Spec it came
 from: `../2026-11_analytics-cup-2/explore/viewer/SPEC.md`.
 
 ## Rules
