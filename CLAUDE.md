@@ -655,4 +655,10 @@ From this folder, with the venv: `pip install -r requirements.txt`, then `pitchs
 - Gotcha (18 Nov): `pitchside-check` (8602) shares `pitchside_saved.json` with Ben's server too: a ☆ pressed while
   checking writes a moment into his list. Delete it (or restore the file) after checking.
 
+- 2026-12-02, **tidied for going public** (Ben: "Yes, tidy it", to link it in the Cambridge United Data & AI Challenge
+  application): `LICENSE` (MIT), README head rewritten for an outside reader (what it does, data, status, screenshots
+  in `docs/img/`). Screenshots were taken with headless Chrome driven over CDP from a scratch node script at
+  1600 px wide (the browser pane caps its screenshots near 800 px), then cropped; Ben's `pitchside_state.json` was
+  backed up first and restored after. Making the repo public is Ben's step.
+
 _Tasks for this project go in the football tracker (`../../../TASKS.md`), not here._

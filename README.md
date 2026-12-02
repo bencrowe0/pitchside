@@ -1,32 +1,61 @@
 # pitchside
 
-A local app for exploring football tracking and event data: browse and profile tables, chart columns, find moments,
-and play them back on a pitch with overlays (trails, formation lines, Voronoi, pitch control, facing, vision cones,
-ghosts), then export clips. Built first for Ben's Analytics Cup 2.0 exploration (SkillCorner A-League data), and
-structured so other projects can plug in their own data. **Work in progress: phase 1 done and refined with Ben (13 Nov); match, player and team reports built (13 Nov) and reworked after his feedback (16 Nov), Ben to try them; next: the pitch view and playback (phase 2).**
+A local Streamlit app for exploring football tracking and event data: match, player and team reports, a match
+timeline, and an in-browser player that plays any moment back on a pitch with layers (formation lines, space control,
+trails, facing, vision cones). Built on SkillCorner's open A-League 2024/25 data, and structured so other providers
+plug in through an adapter.
 
-Not part of the Analytics Cup entry: it reads the entry's cleaned data read-only and nothing in it feeds the entry.
+![Playback: space control, formation lines and trails at 71:00 of Brisbane FC v Adelaide United](docs/img/playback.png)
+
+## What it does
+
+- **Match report:** headline numbers for both teams, game control by rolling xThreat, shots, passing, entries,
+  regains, pass networks, formations read from tracking, and a one-figure export.
+- **Timeline:** each team's back-line height and block width through the match (twice a second, binned 30 s to
+  5 min), with goals, substitutions and possession marked; click any point to play from it.
+- **Playback:** any half plays in the browser at 0.1x-10x from 30 s chunks, with a strip of the whole match, jumps to
+  a lead-in before goals, shots, runs in behind and other events, an event finder whose results become a playlist,
+  and saved moments. Layers: scoreboard with each team's phase of play, camera view, formation lines (re-read after
+  substitutions), back line, block outline, space control (smooth, Fernández & Bornn influence, or Voronoi), trails,
+  velocity, facing (from body pose where it exists, else a calibrated estimate), vision cones (Wide Open Gazes' field
+  of view) and an uncertainty halo for players the camera can't see. Every measure is computed in Python and in the
+  browser and tested to agree.
+- **Player and team reports:** percentiles against a comparison group with 90% intervals (noisy values marked, not
+  hidden), role scores weighted by how well each metric repeats match to match, position maps after Hadi Sotudeh,
+  formations per phase of play, where opponents got into the final third.
+- **Table, Explore and SQL pages** over any folder of parquet/CSV files or a DuckDB database.
+
+| Match report | Timeline |
+|---|---|
+| ![Match report overview](docs/img/match-overview.png) | ![Back-line height through the match](docs/img/timeline.png) |
+
+![Player report: pizza, positions and role scores](docs/img/player-report.png)
+
+## Data
+
+- **SkillCorner open data** (A-League 2024/25: broadcast tracking, dynamic events, phases of play; body pose for two
+  matches): https://github.com/SkillCorner/opendata and https://huggingface.co/datasets/SkillCorner/opendata-bodypose.
+  The SkillCorner adapter reads it after cleaning by the companion `analytics-cup-2` repo (`scripts/clean.py`,
+  `scripts/clean_pose.py`), to be published with that Analytics Cup 2.0 entry in December 2026.
+- **Anything else** as tables: point a `tables` source at a folder of parquet/CSV files or a DuckDB file for the
+  Table, Explore and SQL pages. A new tracking provider comes in as an adapter that passes `football/contract.py`
+  (`pitchside check-adapter <source>`).
+
+No data is stored in this repo.
 
 ## Status
 
 | Phase | What | State |
 |---|---|---|
-| 0 | Setup, library check | done (13 Nov 2026) |
-| 1 | Data layer, caching, table, explore and SQL pages, roadmap page | done (13 Nov 2026) |
-| MR | Match report (team panels, player focus, one-figure PNG), player report (pizza, role scores, percentiles with intervals, comparisons, similar players), team report (profile vs league, form, shape, flow); noisy values marked | built (13 Nov 2026) |
-| MR2 | Reports round 2: interactive plotly pitch charts with hover and click-through, takeaways, goal markers, xG-ready shot map, chosen comparison groups, sections with saved charts, team shape per formation | built (16 Nov 2026) |
-| MR3 | Reports round 3: browser back and bookmarks per report (subject in the URL), choices kept between visits, role scores for positions played, cards and cleaner look, readable scatters (no label overlap, axes fit the points), most threatening passes, shot zones | built (16 Nov 2026) |
-| MR4 | Reports round 4: takeaways compared with the group or league median, readable action buttons with player focus, unclipped hovers, one heat scale, intervals through the dot, receptions and regain zones, pass flow arrows | built (16 Nov 2026) |
-| MR5 | Reports round 5: figure and frame caching, reliability-weighted role scores with ties marked, networks on one scale, coloured comparisons, player focus takeaways, side-by-side pizza comparison | built (16 Nov 2026), Ben to try |
-| POS | Positions and formations from tracking: player position maps (whole match, in/out of possession, per phase) with the nearest SkillCorner role, an option to group players by it, and the team's formations per phase of play and per ball third (how the shape changes with height) | built (16 Nov 2026), Ben to try |
-| 2 | Playback component and pitch view | built (17 Nov 2026) as the match report's Playback section, after Ben's first look: any half of any match plays in the browser at 0.1x-10x from 30 s chunks (never the whole match), with a strip of the whole match (possession, broadcast cuts, key events; click the other half to switch), dots gliding between frames, an estimated ball drawn hollow, jumps to a lead-in before any event, skips, keys, go to a time, hover with roles and speed, click a player for his report, URL bookmarks, and takeaways at the paused frame. "Play this moment" from the reports (17 Nov) and an event finder under the pitch whose filtered list is a playlist on the strip (17 Nov) and "His moments in this match" in player focus, whose list opens as his playlist (17 Nov) are built; Ben to try, then a feedback round |
-| 3 | Overlays | round A built (17 Nov 2026), Ben to try: layer chips in the player (trails, velocity, block outline, formation lines, back line, earlier positions, uncertainty halo, scoreboard, camera view), "seen only", takeaways for the drawn back line and block; after Ben's first look (18 Nov) shapes, lines and roles are re-read after substitutions; Ben: round A finished (18 Nov). Round B built (18 Nov), Ben to try: a "Space control" layer in team colours blending through a pale neutral, in three modes: smooth (default: nearest-player distances, as granular as a Voronoi near the players and softer with distance, after Ben Griffis' frames), influence (Fernández & Bornn 2018 as databallpy implements it: rounded zones) and Voronoi; smooth and Voronoi optionally 0.5 s ahead; settings for the even colour (white or black), smoothing
-(smooth mode) and how wide a band around 50% counts as even. Each team's share of the pitch and of the half it attacks goes in the takeaways; Ben: round B done (18 Nov). Round C, first part built (18 Nov), Ben to try: a "Facing" layer (a half-ring on each dot: bright where body pose measured it, faint where estimated by a rule whose miss is measured on the two pose matches), a "Vision" layer (the clicked player's field of view, Wide Open Gazes' model, widened by his facing's uncertainty) and, on the pose matches, the clicked player's body pose in a panel right of the pitch that moves with playback and turns by dragging. After Ben's first look (18 Nov) vision is drawn exactly (no grid) and Playback opens with goals and the camera view only. Round C, second part built (18 Nov): each team's phase of play on the scoreboard, a vertical pitch, and a camera that zooms in and follows the ball or the clicked player (30, 45 or 60 m across, dots to scale). After Ben's look (18 Nov): the report opens on Overview, Playback with the scoreboard on and a heading of the final score and date; a clicked player keeps a ring and his box until clicked again (which deselects him everywhere); layer chips in groups (match, shape and space, movement, looking, estimates). A typical-shape ghost ("Usual shape") was built and removed at Ben's request (parked: `docs/plans/PARKED.md` P-phase-3-overlays-2). Ben: phase 3 done (18 Nov); phase 4 next |
-| 4 | Match timeline, team page gaps, saved moments | done (19 Nov 2026, after two feedback rounds): the match report's Timeline (each team's back line, by its back-line roles or its four deepest, and block width, twice a second through the match, in bins of 30 s to 5 min; gaps where there was too little play, hollow where mostly estimated; goals, substitutions and who had the ball marked; click a point to play from it; takeaways vs the league); the Formations strip's back line by roles or four deepest; where opponents' entries arrived (lanes, intervals, rank) in the team report's Out of possession; saved moments (☆ or S in the player saves the frame with every option and the clicked player; stars on the strip; lists under Playback and on Home with notes; CSV export). Plan: `docs/plans/2026-11-18-phase-4-timeline.md` |
-| 4b | Clip export (MP4/GIF) | |
+| 0-1 | Setup and library check; data layer, caching, Table, Explore and SQL pages | done (Nov 2026) |
+| Reports | Match, player and team reports in five feedback rounds; positions and formations from tracking | done (Nov 2026) |
+| 2 | Playback: chunked in-browser player, match strip, event jumps, event finder, "Play this moment" from any chart | done (17 Nov 2026) |
+| 3 | Playback layers: shape, space control, movement, facing, vision, body pose, vertical pitch, following camera | done (18 Nov 2026) |
+| 4 | Match timeline, back-line switch, opponents' entries, saved moments | done (19 Nov 2026) |
+| 4b | Clip export (MP4/GIF) | next |
 | 5 | Docs and portfolio | |
 
-The full plan, with each phase's checks: `PLAN.md`.
+The full plan, with each phase's checks and decisions: `PLAN.md` and `CLAUDE.md` (the project's working notes).
 
 ## How it's built
 
@@ -56,8 +85,8 @@ To keep it a click away: `pitchside open` starts it in the background (no consol
 opens http://localhost:8601, which can be bookmarked. A report's URL names its match, player or team
 (`/player?player=38673`), so a bookmark opens that report, and the browser's back button steps back through them.
 The last choices are kept in `pitchside_state.json` beside `pitchside.toml`, saved charts in `pitchside_saved.json`. `pitchside restart` picks up edits to imported modules (page
-edits show on a browser refresh); `pitchside stop` stops it. Its log is `.cache/server.log`. On Ben's machine a desktop
-shortcut and a Start menu folder (open, restart, stop) run these with the venv's `pythonw.exe`.
+edits show on a browser refresh); `pitchside stop` stops it. Its log is `.cache/server.log`. On Windows, desktop and Start
+menu shortcuts can run these with the venv's `pythonw.exe` (no console window).
 
 ## Library check (13 Nov 2026)
 
@@ -184,4 +213,5 @@ Everything pitchside draws on, directly or indirectly. Anything shown publicly f
 
 ## Licence
 
-MIT. Code borrowed from SkillCorner's viewer keeps SkillCorner's MIT notice.
+MIT (`LICENSE`). Code borrowed from SkillCorner's viewer would keep SkillCorner's MIT notice; none is borrowed today
+(library check above).
